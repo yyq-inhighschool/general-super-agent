@@ -1,7 +1,33 @@
 # general-super-agent
 面向本地 Agent 的永续单会话控制层：一个对话聊到底，API 出口永远有界，外置记忆按需回查，缓存/状态/失败路径可审计。Design Manifesto / WIP，尚无实测指标。Persistent single-conversation control plane for local Agents: bounded API egress, external memory, cache-aware context pruning, auditable state &amp; recovery. WIP — no verified benchmarks yet.
 # general-super-agent
+## ⚠️ Known Bugs & WIP Disclaimer
 
+**当前项目处于 Pre-MVP / WIP 阶段，存在已知 Bug 与未闭合边界，不应用于生产、实盘或无人值守长期运行。**
+
+已确认/待修问题包括但不限于：
+
+### 契约与架构层
+- 消息顺序、工具循环与内部检查点边界仍有未完全锁死的时序场景；
+- 压缩/检查点必然触发前缀缓存重建，重建成本与降级路径尚未实测；
+- 摘要与状态卡存在信息损失；模型“自检”可能同源共谋，需确定性 `auditBlockOnLoss` 类红线校验；
+- 检索结果防滚雪球、模型不调工具直接硬编路径等幻觉风险尚未完全封堵；
+- Fail-Closed 目前只是插件/出口层合作式保护，不能防恶意插件/子进程绕过；
+- 多文件原子替换、崩溃恢复扫描、WAL/事务化存档回查尚未完整落地；
+- JIT 预热、路由锁窗、provider 窗口/缓存 TTL 表尚未实现；
+- tokenizer 偏差、供应商 cached 字段差异、无缓存字段时的降级口径仍在验证。当前版本不等于完全版本，我将在修复所有已知bug之后再进行上架，该readme仅供您提出宝贵意见，不作实际生产参考，谢谢
+
+### 实现与运行环境层
+- 导出/导入、手动建库、旧版本兼容与恢复演练尚未完整自动化；
+- 客户端/宿主崩溃、后台被杀、工作区迁移时仍可能依赖人工恢复；
+- 路径白名单、TOCTOU、半写索引/坏 JSONL、孤儿临时文件等恢复边界未全量测试；
+- 当前无经过审计的真实 API `usage` A/B 数据，不声明任何省 token、命中率或连续性指标。
+
+### 处理原则
+- 修不了的边界写入 `docs/KNOWN_BUGS.md` 与 Known Limitations，不假装不存在；
+- 所有未验证数字标 `MISSING`，不编数据、不滑窗挑样本、不混模型口径；
+- 优先修：缓存炸弹/裸发全历史、状态丢失、编造事实、恢复锁死四类 P0；
+- 每个修复必须附最小复现与回归断言；未通过前不扩展多 SA/WAL/CAS/DAG。
 > **让一个对话聊一辈子：不换窗、不丢连续感、API 出口永远有界、不炸缓存。**
 
 面向本地 Agent 的**永续单会话控制层 / 上下文控制平面**。
