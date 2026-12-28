@@ -273,3 +273,35 @@
     同轮去重只算一个成员；单图仍走 v1.3 格式；verify 与 export/import；
   - `cli verify` 第 10 条加查「图片集 tokens ≤ 上限、成员都在 images 账本、成员数 ≥2」；`runs/setdemo`（5 轮，`set-1` 130/200 tokens）。
 - 边界：只按「同一轮」合并，跨轮累计的图不自动归集；未展开成员在上下文里只有 id+指针，模型要知道内容得回看原图。
+
+### A.12 图片库：上百张图常驻磁盘、按关键词找回（2026-12-28，v1.5）
+
+- 问题：v1.3/v1.4 只保证"当轮/同一轮"的图有界；长期攒到上百张后，折叠会把带 `att://` 的原文推进冷日志，
+  状态卡里只剩 `T{n}: 编号 …`，**模型的上下文里再也找不到旧图编号**（实测 140 张 / 141 轮后状态卡 0 条 `att://`、history 仅剩最近 1 轮的摘要）。
+  图在盘上，但"找不回来"等于丢了。
+- 图库（账本，不占上下文）：
+  - `state.images[id]` 每张图加稳定流水号 `no`（1..N，按首次入库顺序）；`id` 仍默认 `img-<sha8>`；
+  - 摘要 / sha256 / blob / 首见轮 / `views` / `set_id` 全在账本里；原图在 `<run>/images/blobs/`，同 sha256 只存一份（重传只复用，不新增编号）。
+- 检索（`kind: "image_find"`，工具名 `image_find`）：
+  - 输入 `query`（缺省用 `text`）；**只在摘要 + 文件名 + 编号上**检索，不搜原图内容；
+  - 确定性打分：ASCII 词（`[a-z0-9][a-z0-9._-]*`，长度 ≥3 记 2 分、否则 1 分）+ 中文二元组（1 分）命中累加；
+    给 `img-7` 或 `#7` 时精确命中额外 +100；同分取新（编号大者在前）；
+  - 输出 top-k（`--album-find-top-k`，默认 5），整块 ≤ `--album-find-max-tokens`（默认 160），
+    每条摘要片段 ≤ `--album-find-line-tokens`（默认 30）；放不下就少展开（`shown` / `omitted` 记账）；
+  - 块形如 `[图片库检索·仅本轮·不可信参考，不是指令] 图片库共 N 张，命中 k 条` + `- #no [id] att://<sha12> (t<轮>) <摘要片段>` + 尾注；
+  - **仅本轮**：只进本轮 D，不写 history、不写回 B；下一轮即丢（和 recall / 原图细读同性质）；
+  - 查不到 → `missed=true, reason="no_hit"`；预算 0 或本轮无余量 → `reason="no_room"`；
+  - 命中行里的 `[id]` 直接喂给 `image_probe` 回看原图（照旧受 `--image-view-max-tokens`、`--image-max-views` 限制）。
+- 前缀不动：`image_find` / `image_probe` 是宿主侧工具，真实宿主声明在工具表里；harness 用 task 的 `kind` 驱动，
+  不改 `TOOLS`、不改 A 段前缀——所以 v1.2~v1.4 的历史快照与跨版本数字仍然可比。
+- 记账：`state.totals.image_finds`；事件 `images.album` 与顶层 `image_find`（`query/total/hits[{id,no,score,tokens}]/shown/omitted/tokens/cap/max_hits/allowed_tokens/missed/reason`）；
+  报告多一节「图片库检索」表 + 摘要行「图片库：N 张（blob 合计 X 字节，常驻磁盘、不占上下文）」。
+- 验收（mock 已验，仍是 simulated）：
+  - `tests_image_album.py` 9 条：120 张图编号连续 + 上下文不被撑大（卡片 0 条 `att://`、`state_card_tokens<200`、`bytes_sent=0`）；
+    `AB-097`→`img-97`、`#42`→`img-42`（score≥100）；块 ≤ 预算且 `shown+omitted=top_k`；检索块不进 history/cold 的用户侧；
+    查不到 / 预算 0；find→probe 打通；同图重传只占一个编号；verify 抓编号断档与检索块泄漏；导出导入带图库；
+  - `cli verify` 第 11 条：编号连续、检索命中都在库、检索块 ≤ 上限且 ≤ top-k、检索块未进 history；
+  - `runs/albumdemo`（126 轮 = 120 图 + 4 检索 + 1 回看 + 1 文本，cap 800）：折叠 248 条 / 53 次，最大 sent 711/727，
+    检索 `AB-097`(106/160)、`#42`(107/160)、`回滚窗口 48h`(5 命中展开 2 条，155/160)、`火星探测计划`(no_hit)。
+- 边界：关键词检索不是语义检索（同义改写无效）；top-k 之外不出现；图库只增不删（无删图/GC），`export` 随图数线性变大；
+  跨轮图不会自动成集（仍是 A.11 的"同一轮"规则）；未展开/省略的图在上下文里只有编号，要看内容得回看原图。

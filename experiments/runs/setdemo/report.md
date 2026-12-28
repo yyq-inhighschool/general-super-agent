@@ -1,9 +1,9 @@
-# 千轮实验报告（最小 harness v1.4）
+# 千轮实验报告（最小 harness v1.5）
 
 > **警告：本报告为 MOCK / SIMULATED 模式。** usage 为估算（usage_source=simulated），cached 为 MISSING（未模拟命中），api_prompt_tokens 为 MISSING。**只证明管道与数据格式，不构成真实 API 证明。**
 
 - 会话：`conv-b0be92e8298b`，已完成 5 轮，初始 cap=800，当前 cap=800（硬顶 1600），card_cap=auto，停止原因：无
-- 模型：`mock`；脚本 hash：`9321391b026b1b3f`；降级策略：`trim_card,escalate_cap`
+- 模型：`mock`；脚本 hash：`4c83a24e2ca91fa8`；降级策略：`trim_card,escalate_cap`
 - 分词器：`char`；状态卡锚定：未锚定 0 行，拒入 0 次（anchor 账 0 条 / 证据账 9 条）
 - 超限次数（本地 sent > limit）：**0**；真实 API 超 cap：**0**；折叠 0 条 / 0 次压缩事件；Guard 拦截：0；cap 升级：0
 - 标定：samples=0（<10 不生效，窗口 50），rolling max_ratio=1.0，历史最大=1.0，margin=0.1
@@ -11,6 +11,7 @@
 - 回查片段硬上限：500 tokens；untrusted 标记：是
 - 图片：3 张入账（文字摘要进上下文，原图字节不进请求）；原图回看 2 次（整 run 上限 8）；摘要上限 80 tokens / 单次细读上限 200 tokens
 - 图片集：1 个（多图合一块，每块 ≤ 200 tokens、最多展开 8 张；未展开的只记数，仍可按编号回看）
+- 图片库：3 张（blob 合计 12706 字节，常驻磁盘、不占上下文）；关键词检索 0 次（仅 image_find 轮，块 ≤ 160 tokens、top-5）
 - 失败/重试请求：0 次（**未纳入预算**；若供应商对这些请求计费，实际成本会高于报告累计值）
 - 累计 tokens：prompt=1721，completion=50，cached=0（mock 下 cached 恒 0，不代表真实命中）
 

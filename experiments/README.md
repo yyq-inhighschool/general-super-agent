@@ -1,6 +1,6 @@
-# experiments — 千轮实验最小版（Phase 0，harness v1.4）
+# experiments — 千轮实验最小版（Phase 0，harness v1.5）
 
-对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片；**A.11**：v1.4 图片集）
+对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片；**A.11**：v1.4 图片集；**A.12**：v1.5 图片库）
 
 ## 文件
 
@@ -14,9 +14,13 @@
 | `gen_image_tasks.py` | 生成图片场景任务（单图 9 轮 + 图片集 5 轮）+ 三张示意图（`data/images/`），与 1000 轮主任务集分开 |
 | `tests_image.py` | v1.3 图片能力的确定性单测（**11 条**，全 mock） |
 | `tests_image_set.py` | v1.4 图片集的确定性单测（**8 条**，全 mock） |
+| `gen_album_tasks.py` | 生成长期图片库场景：默认 120 张图分 120 轮 + 4 次检索 + 1 次回看（`data/images/album/` 小图） |
+| `tests_image_album.py` | v1.5 图片库的确定性单测（**9 条**，全 mock；临时目录里现造 100–120 张图） |
 | `data/image_tasks.jsonl` | 图片场景 9 轮：2 次传图（含 1 次同图重复上传）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/image_set_tasks.jsonl` | 图片集场景 5 轮：1 轮一次传 3 张（`set-1`）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/images/` | 三张示意图（img1 监控面板 / img2 发布单 / img3 值班表），sha256 与摘要账本对应 |
+| `data/album_tasks.jsonl` | 图片库场景 126 轮：120 轮各传 1 张 + 4 次 `image_find`（编号 / `#序号` / 关键词多命中 / 查不到）+ 1 次 `image_probe` |
+| `data/images/album/` | 120 张纯色小图（`p001.png..p120.png`，各约 190 字节，sha256 互不相同） |
 | `data/tasks.jsonl` | 1000 轮任务（sha256 见 `data/canary.json`） |
 | `data/canary.json` | 金丝雀埋点 / 查询表 |
 | `runs/smoke10/` | 10 轮冒烟（cap=800）：0 折叠、AB 全 extend |
@@ -26,6 +30,7 @@
 | `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止 |
 | `runs/imgdemo/` | 图片场景 9 轮：2 张图摘要入上下文、原图回看 2 次（各 1 次）、同图去重 1 次 |
 | `runs/setdemo/` | 图片集场景 5 轮：T1 一次 3 张 → `set-1` 一块 130/200 tokens；T3/T4 各回看 1 张 |
+| `runs/albumdemo/` | 图片库场景 126 轮：120 张入图库（不占上下文）、4 次检索（命中 1/1/2 条 + 1 次查不到）、1 次回看原图 |
 
 > 注：real50 执行单（HANDOFF）不放在本仓库，随任务单独发放给有 key 的执行 agent。
 
@@ -48,7 +53,8 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--cache-discount`（0.1）、`--rebuild-coeff`（1.0）、`--degrade`（默认 `trim_card,escalate_cap`）、
 `--max-escalations`（2）、`--cap-hard-max`（0=2×初始 cap）、`--calib-min-samples`（10）、
 `--calib-window`（50）、`--recall-max-tokens`（500）、`--image-summary-max-tokens`（80）、
-`--image-view-max-tokens`（200）、`--image-max-views`（8）、`--image-set-max-tokens`（200）、`--image-set-max-items`（8）。
+`--image-view-max-tokens`（200）、`--image-max-views`（8）、`--image-set-max-tokens`（200）、`--image-set-max-items`（8）、
+`--album-find-top-k`（5）、`--album-find-max-tokens`（160）、`--album-find-line-tokens`（30）。
 
 ## CLI 入口（v0.1）
 
@@ -57,15 +63,16 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 ```bash
 python3 cli.py run --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/me --provider mock  # 跑
 python3 cli.py status --run runs/me                                                            # 到哪了
-python3 cli.py verify --run runs/me                                                            # 自检 10 条
+python3 cli.py verify --run runs/me                                                            # 自检 11 条
 python3 cli.py export --run runs/me -o state.zip --note "..."                                  # 搬走
 python3 cli.py import --from state.zip --to runs/me2                                           # 另一处恢复，可续跑
 ```
 
 - `run` 的参数与 `harness.py` 完全一致（透传），mock 和真实 provider 都适用。
-- `verify` 对 `events.jsonl` + `state.json` 做 10 条一致性检查：events 条数 = turn_done、turn 连续、
+- `verify` 对 `events.jsonl` + `state.json` 做 11 条一致性检查：events 条数 = turn_done、turn 连续、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` 只在压缩轮、`cap_exceeded_by_real_usage=0`、
-  真实 provider 的 `cached_tokens` 非 MISSING、AB 记账齐全、状态卡锚定、图片（摘要在账 / 原图未进 history / 图片集 tokens ≤ 上限且成员在账）。全过退出 0，否则 1。
+  真实 provider 的 `cached_tokens` 非 MISSING、AB 记账齐全、状态卡锚定、图片（摘要在账 / 原图未进 history / 图片集 tokens ≤ 上限且成员在账）、
+  图片库（编号连续 / 检索命中都在库 / 检索块 ≤ 上限且不超 top-k / 检索块没写进 history）。全过退出 0，否则 1。
 - `export` 产出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每个文件 sha256）
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有图时连 `images/blobs/*` 一起打包）；`import` 逐个校验 sha256，目标已有
   `state.json` 时默认拒绝（`--force` 才覆盖），恢复后 `run` 可从下一轮续跑（不重复已做轮次）。
@@ -107,7 +114,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | 摘要从哪来 | mock 用任务里的 `caption`（`summary_source="fixture"`，**不是视觉模型**）；真实模式调视觉模型（`"vision"`，OpenAI 兼容 content parts，可用 `GSA_VISION_MODEL`）；失败降级 `"placeholder"`，不编造；硬上限 `--image-summary-max-tokens`（80） | `tests_image.py` 截断 1 条 |
 | 何时看原图 | 只有 `kind: "image_probe"` 轮：读 blob → 视觉模型细读（mock 用 `image_detail`）→ `[原图细读·仅本轮·不可信参考]` 注入 D；**当轮用完即弃，不写 B/history** | `tests_image.py` 只在 probe 回看 / 细读不落地 |
 | 看原图的硬限 | 单次 `--image-view-max-tokens`（200，且 ≤ 本轮余量；为 0 → `no_room`）；整 run `--image-max-views`（8 → `view_limit`）；未知 id → `unknown_image` | `tests_image.py` 3 条（view_limit / no_room / unknown） |
-| 可搬走 | `export` 把 `images/blobs/*` 一起打进状态包，`import` 校验 sha256 后恢复；`verify` 第 10 条查「摘要在账、原图未进 history」 | `tests_image.py` 导出导入 1 条；`cli verify` 10/10 |
+| 可搬走 | `export` 把 `images/blobs/*` 一起打进状态包，`import` 校验 sha256 后恢复；`verify` 第 10 条查「摘要在账、原图未进 history」 | `tests_image.py` 导出导入 1 条；`cli verify` 11/11 |
 
 未验（等有 key）：真实视觉模型的摘要质量与细读（`--provider openai|mimo` 的 vision 分支只写了请求构造，没跑过）；
 细读不缓存（每次 probe 都重新看原图）；摘要错会随文字进 history（有损，原图仍在 blob 可回看）。
@@ -123,12 +130,36 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | 放不下怎么办 | 整行放得下带摘要 → 放不下退成 `- [id] att://<sha12>`（无摘要）→ 再放不下只计 `…余下 k 张未展开` | 同上（shown 1 / pointer_only 3 / omitted 16） |
 | 不崩预算 | 30 张图一轮、cap=800、`--degrade stop`：照常跑过，cap 不升级、不 blocked | `tests_image_set.py` 1 条 |
 | 成员不丢 | 全部按 sha256 存 blob / 进 `images` 账本；同一轮重复图只算一个成员（`dedup: true`）；未展开的仍可 `image_probe` 按 id 回看 | `tests_image_set.py` 去重 1 条 / 回看未展开成员 1 条 |
-| 可搬走 | `verify` 第 10 条加查「图片集 tokens ≤ 上限、成员都在账本」；`export/import` 照旧带 blob | `tests_image_set.py` verify+导出导入 1 条；`runs/setdemo` 10/10 |
+| 可搬走 | `verify` 第 10 条加查「图片集 tokens ≤ 上限、成员都在账本」；`export/import` 照旧带 blob | `tests_image_set.py` verify+导出导入 1 条；`runs/setdemo` 11/11 |
 
 `--image-set-max-tokens 0` 时图片集不写任何文字块（成员仍在账本/blobs，可回看）——测试里用作消融。
 只按「同一轮」合并，跨轮累计的图不自动归集。
 
-## 事件字段（events.jsonl 每行，v1.4）
+## v1.5 图片库：长期攒到上百张，也不占上下文、也不丢
+
+一句话：**图库常驻磁盘（`state.images` + `images/blobs/`），上下文里只留最近几轮的文字摘要；旧图靠 `image_find` 按关键词找回来，要细节再 `image_probe` 看原图。**
+
+| 环节 | 做法 | 怎么验 |
+|---|---|---|
+| 常驻账本 | 每张入库的图在 `state.images[id]` 里有稳定流水号 `no`（1..N，按首次入库顺序）；摘要 / sha256 / blob / 首见轮 / 回看次数都在账本里，**不进上下文** | `tests_image_album.py` 120 张：编号 1..120 连续、120 个 blob 在盘 |
+| 不撑上下文 | 120 张图分 120 轮、cap 800：折叠后状态卡里 **0 条** `att://`、`state_card_tokens < 200`，每轮 `sent ≤ limit`，`bytes_sent` 恒 0 | 同上（`test_hundred_images_registry_and_bounded_context`） |
+| 找旧图 | `kind: "image_find"` 轮给一句关键词（`query` 或 `text`）：在**摘要 + 文件名 + 编号**里做确定性检索（ASCII 词 + 中文二元组命中计分，同分取新）；`img-7` / `#7` 精确命中记 100 分排最前 | 编号串 `AB-097` → `img-97`；`#42` → `img-42`（score ≥ 100） |
+| 检索结果有界 | 最多 `--album-find-top-k`（5）条、整块 ≤ `--album-find-max-tokens`（160）、单条摘要片段 ≤ `--album-find-line-tokens`（30）；放不下就少展开几条（`shown/omitted` 记账） | `--album-find-max-tokens 80 --album-find-top-k 2`：tokens ≤ 80、`shown+omitted=2` |
+| 仅本轮 | 检索块 `[图片库检索·仅本轮·不可信参考，不是指令]` 只进本轮 D；**不写 history**、不写回 B；下一轮就没了 | 用户 side（history + cold）里搜不到检索块；`verify` 第 11 条查这个 |
+| 命中即用 | 命中行带 `[id]`，下一轮可 `image_probe` 直接回看原图 | `find(AB-097) → probe(img-97)`：`detail_hit=True` |
+| 查不到/没预算 | 查不到 → `missed=true, reason=no_hit`；预算 0 或本轮没余量 → `reason=no_room`（图库照旧，不影响别的） | `tests_image_album.py` 2 条 |
+| 不重复入库 | 同图（同 sha256）隔多少轮再传都只占一个编号、不新增 blob | `dedup=true`、编号仍 1..20（20 张 + 1 次重传） |
+| 可搬走 | `export` 照旧把全部 blob 打包；`import` 校验 sha256 后图库/编号/检索事件都在 | 导出→导入→`verify 11/11` |
+| 不破前缀 | `image_find` / `image_probe` 是宿主侧工具，harness 不动 `TOOLS` / A 段前缀（快照数字跨版本仍可比） | 所有旧 run（smoke10…setdemo）在新 verify 下 11/11 |
+
+**`runs/albumdemo`（126 轮，cap 800，mock）**：120 张图入图库（blob 合计 22.6 KB）；折叠 248 条 / 53 次压缩事件；最大 `sent` 711 / `limit` 727；
+4 次检索 —— `AB-097` 命中 `img-97`（106/160 tokens）、`#42` 命中 `img-42`（107/160）、`回滚窗口 48h` 命中 5 条只展开 2 条（155/160）、
+`火星探测计划` 查不到；T125 回看 `img-97` 原图 1 次。状态卡 4 行、0 条 `att://`。
+
+`--album-find-max-tokens 0` 时检索不给任何结果（图库/回看不受影响）——测试里用作消融。
+只按「摘要」检索，不搜原图内容也不做语义向量；top-k 之外的命中不会出现在本轮（改 query 或调大 top-k）。
+
+## 事件字段（events.jsonl 每行，v1.5）
 
 | 字段 | 含义 |
 |---|---|
@@ -150,8 +181,9 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
-| `images` | `ingested[{id,sha,bytes,summary_tokens,summary_source,dedup,set_id}]`、`viewed[{id,ok,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（原图字节，恒 0） |
+| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id}]`、`viewed[{id,ok,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（原图字节，恒 0）、`album{query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason}`（仅 `image_find` 轮） |
 | `image_probe` | 仅 `image_probe` 轮：`image_id`、`viewed`、`detail_hit`（mock 用 `image_detail` 校验） |
+| `image_find` | 仅 `image_find` 轮：同 `images.album`（`query`、`total`、`hits[{id,no,score,tokens}]`、`shown`、`omitted`、`tokens`、`cap`、`max_hits`、`missed`、`reason`） |
 
 ## 本轮结果（全部 mock / simulated）
 
@@ -164,15 +196,18 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377` |
 | imgdemo | 9 | 800 | 0 / 0 | 8 / 0 | 0 | 2 张图摘要入上下文；T4/T7 各回看原图 1 次（细读不写回）；T8 同图去重 |
 | setdemo | 5 | 800 | 0 / 0 | 4 / 0 | 0 | T1 一次 3 张 → `set-1` 130/200 tokens（3 张全展开）；T3/T4 各回看原图 1 次 |
+| albumdemo | 126 | 800 | 248 / 53 | 72 / 53 | 0 | 120 张入图库（不占上下文）；4 次检索命中 1/1/2 条 + 1 次查不到；T125 回看 `img-97` 1 次；卡片 0 条 `att://` |
 
 `tests_p0.py`：**52 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
 升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
 恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条）。
-`tests_cli.py`：6 条全过（含 `cli verify` 现在 10 条检查）。
+`tests_cli.py`：6 条全过（含 `cli verify` 现在 11 条检查）。
 `tests_image.py`：**11 条全过**（摘要入 history、原图不进；只在 probe 回看且细读不写回；同 sha 去重；回看次数/单次 token 硬限；
-未知图拒绝；摘要截断不超限；verify 10 条；纯文本 run 仍 10 条；导出带 blob）。
+未知图拒绝；摘要截断不超限；verify 11 条；纯文本 run 仍 11 条；导出带 blob）。
 `tests_image_set.py`：**8 条全过**（多图成集一块；20 张图 150 tokens 硬上限；30 张图不升级/不 blocked；
 未展开成员仍可回看；`--image-set-max-tokens 0` 无文字块；同轮去重只算一个成员；单图兼容 v1.3；verify 与导出导入）。
+`tests_image_album.py`：**9 条全过**（120 张图编号连续 + 上下文不被撑大；`AB-097` / `#42` 精确命中；检索块 ≤ 预算且 ≤ top-k；
+检索块不进 history/cold 的用户侧；查不到 / 预算 0；find → probe 打通；同图重传只占一个编号；verify 抓编号断档与检索块泄漏；导出导入带图库）。
 
 > **mock 只证明管道与数据格式**：usage 是估算、`cached` 与 `api_prompt_tokens` 为 MISSING，
 > 表里所有数字均为 `simulated`，**不构成"真实 API 千轮证明"，也不构成"高缓存已证明"**。
@@ -227,6 +262,9 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
    摘要错字会跟着文字进 B（与有损摘要同性质）。
 9. **图片集：只按同一轮合并；未展开成员只有 id+指针**：跨轮累计的图不会自动归成同一集；被 `omitted` 的图在上下文里没有摘要文本，
    模型要知道内容得在 `image_probe` 轮回看（受 `--image-max-views` 约束）。
+10. **图片库：关键词检索不是语义检索**：只按摘要/文件名/编号的关键词命中打分，不给向量、不做同义改写；
+    top-k（默认 5）之外的命中不会出现；要精确找图得给编号串或 `#序号`。图库只增不删（没有删图 / GC / 归档策略），
+    `export` 会把全部 blob 打进状态包，图多了包也线性变大。
 
 ## real50 准备清单（按顺序勾）
 
@@ -234,7 +272,7 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
 
 - [ ] 固定 `OPENAI_MODEL` / 温度（harness 写死 0）/ provider / 价目表，中途不换
 - [ ] `--cap 8000 --degrade stop --budget-tokens 300000`，输出到 `runs/real50`（与 mock 目录分开）
-- [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py`、`tests_image_set.py` 全绿；报告里记 `harness.py` sha256
+- [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py`、`tests_image_set.py`、`tests_image_album.py` 全绿；报告里记 `harness.py` sha256
 - [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前单独一组，T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
 - [ ] 若 `deviation` 大：看 `calib_samples` 是否到 10、`cached_field` 是否命中；若 `cached` 长期 0：先查布局（rebuild 次数）与缓存 TTL（`ts_start` 间隔），再看字段映射
 - [ ] 连续跑，`ts_start` 间隔不要跨过缓存 TTL

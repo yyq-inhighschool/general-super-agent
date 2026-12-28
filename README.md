@@ -79,7 +79,7 @@
 - 不是自动交易 / 自动支付 / 自动点按外挂；
 - 不是堆多 Agent、向量库、WAL/CAS/DAG 的 PPT 工程；
 - 不是靠编造命中率与节省倍数制造热度的仓库；
-- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测），**尚无一条真实 API 数据**；不是已实现产品。
+- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测 + 9 条图片库单测），**尚无一条真实 API 数据**；不是已实现产品。
 
 ## 6. Roadmap
 
@@ -90,12 +90,13 @@
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.4（mock 10 / 50 / 1000 轮、图片 9 轮与图片集 5 轮管道通过，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测），
+**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.5（mock 10 / 50 / 1000 轮、图片 9 轮、图片集 5 轮、图片库 126 轮管道通过，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测 + 9 条图片库单测），
 4 个 P0（经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口）已修，并补了 AB 前缀连续性记账、标定最小样本/滚动窗口、cached 多供应商映射、回查片段硬上限与 untrusted 标记、cap 升级硬顶；
 v1.2 又落了四件无 key 也能做的：状态卡 `fact_id/evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复扫描、`--tokenizer tiktoken` 真分词器、冷日志专属 probe 与 `--recall-max-tokens 0` 消融；对外入口是 `experiments/cli.py`（`run/status/verify/export/import`）；
 v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见实验 README 与协议 A.9）。
 v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文的是文字摘要（`--image-summary-max-tokens`，默认 80）；只在 `image_probe` 轮才回看原图，细读结果仅当轮注入、用完丢弃（`--image-max-views` 默认 8、`--image-view-max-tokens` 默认 200）；`cli verify` 第 10 条查「摘要在账、原图未进 history」（见协议 A.10）。
 v1.4 加**图片集**：同一轮 ≥2 张图标成一个图片集，合成一个硬上限 200 tokens 的文字块（最多展开 8 张；放不下就退成 id+指针，再放不下只计数），图再多也不会把上下文撑爆（见协议 A.11）。
+v1.5 加**图片库**：图再攒到上百张也只常驻磁盘（`state.images` 编号 1..N + `images/blobs/`），不占上下文；找旧图用 `image_find` 按关键词检索摘要（top-5、块 ≤ 160 tokens、仅本轮、不写 history），命中带 `[id]` 再 `image_probe` 看原图；`cli verify` 第 11 条查图库（见协议 A.12）。
 **下一步是 real50**，在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 
 **v1.3/v1.4 图片示例**（`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看；三张一起上传时合成图片集 `set-1`（见 `runs/setdemo`，130/200 tokens）：
@@ -119,9 +120,11 @@ v1.4 加**图片集**：同一轮 ≥2 张图标成一个图片集，合成一�
 旧图被折叠，摘要里的 `att://` 指针还在，图片没有丢。
 真要看清细节，才在 `image_probe` 轮回看原图：单次 ≤ 200 tokens、整 run ≤ 8 次，看完即弃，不写回历史。
 多张图一起进来，就标成一个**图片集**：一块文字、整块 ≤ 200 tokens、最多展开 8 张，放不下的只记编号——图再多也撑不爆上下文。
+**长期攒到上百张也一样**：图库只占磁盘（编号 1..N + blob），每轮带的是文字不是图；要找旧图，`image_find` 按关键词在摘要里检索，回来几行带编号的摘要（top-5、整块 ≤ 160 tokens、只在本轮），再拿编号 `image_probe` 看原图。
+126 轮传 120 张图（cap 800）：状态卡里 **0 条** `att://`、单轮最大 sent 711/727 tokens，检索 `AB-097` / `#42` 一次命中（`runs/albumdemo`）。
 
 > 原图只在生成摘要时被看一次，此后每次请求带的是文字，不是像素。
-> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo` / `runs/setdemo`，mock fixture）；示例图见上文「v1.3/v1.4 图片示例」与 [`experiments/README.md`](experiments/README.md)。
+> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo` / `runs/setdemo` / `runs/albumdemo`，mock fixture）；示例图见上文「v1.3/v1.4 图片示例」与 [`experiments/README.md`](experiments/README.md)。
 
 ---
 

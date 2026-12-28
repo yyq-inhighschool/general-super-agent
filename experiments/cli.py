@@ -95,6 +95,10 @@ def cmd_status(ns):
     sets = st.get("image_sets", {}) or {}
     if sets:
         print("图片集    : %d 个（越界 0 个）" % len(sets))
+    if imgs:
+        total = sum(int(v.get("bytes") or 0) for v in imgs.values())
+        print("图片库    : %d 张 / blob %d 字节（常驻磁盘、不占上下文）；关键词检索 %d 次" % (
+            len(imgs), total, st.get("totals", {}).get("image_finds", 0)))
     return 0
 
 
@@ -233,6 +237,31 @@ def cmd_verify(ns):
             bad_sets.append(sid + ":too_small")
     ck("图片：摘要在账、原图未进 history", not miss_img and not miss_blob and not leak and not bad_sets,
        "无摘要=%s 丢原图=%s 泄漏轮=%s 图片集=%s" % (miss_img[:3], miss_blob[:3], leak[:3], bad_sets[:3]))
+    bad_album = []
+    no_missing = [i for i, v in imgs.items() if not isinstance(v.get("no"), int)]
+    nos = sorted(v.get("no") for v in imgs.values() if isinstance(v.get("no"), int))
+    if no_missing:
+        bad_album.append("无编号=%s" % no_missing[:3])
+    elif imgs and nos != list(range(1, len(imgs) + 1)):
+        bad_album.append("编号不连续")
+    leak_find = [h.get("turn") for h in st.get("history", [])
+                 if h.get("role") == "user" and _H.ALBUM_FIND_HEAD in (h.get("text") or "")]
+    if leak_find:
+        bad_album.append("检索块入history=%s" % leak_find[:3])
+    for e in evs:
+        al = ((e.get("images") or {}).get("album") or {})
+        if not al:
+            continue
+        for h in (al.get("hits") or []):
+            if h.get("id") not in imgs:
+                bad_album.append("%s:命中不在库" % h.get("id"))
+        cap, tok = al.get("cap"), al.get("tokens")
+        if isinstance(tok, int) and cap is not None and tok > cap:
+            bad_album.append("t%s:tokens=%s>%s" % (e.get("turn"), tok, cap))
+        if (al.get("shown") or 0) > (al.get("max_hits") or 10 ** 9):
+            bad_album.append("t%s:超过top_k" % e.get("turn"))
+    ck("图片库：编号连续、检索命中在库、块不超上限", not bad_album,
+       "; ".join(str(x) for x in bad_album[:3]))
 
     npass = sum(1 for _, ok, _ in checks if ok)
     print("verify %s：%d/%d 通过" % (run, npass, len(checks)))

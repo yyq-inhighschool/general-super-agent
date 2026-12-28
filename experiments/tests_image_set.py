@@ -158,7 +158,7 @@ def test_set_cap_zero_leaves_no_text_block():
         assert t1 == "这一批截图一起登记。", t1
         assert len(st["images"]) == 3
         p = cli("verify", "--run", out)
-        assert "10/10 通过" in p.stdout, p.stdout
+        assert "11/11 通过" in p.stdout, p.stdout
 
 
 def test_dedupe_within_set():
@@ -189,14 +189,14 @@ def test_verify_and_export_import_on_set_run():
     with tempfile.TemporaryDirectory() as td:
         out = run_harness(os.path.join(td, "r"), SET_TASKS, 5)
         p = cli("verify", "--run", out)
-        assert "10/10 通过" in p.stdout, p.stdout
+        assert "11/11 通过" in p.stdout, p.stdout
         pack = os.path.join(td, "s.zip")
         cli("export", "--run", out, "-o", pack)
         dst = os.path.join(td, "restored")
         cli("import", "--from", pack, "--to", dst)
         assert len(os.listdir(os.path.join(dst, "images", "blobs"))) == 3
         p = cli("verify", "--run", dst)
-        assert "10/10 通过" in p.stdout, p.stdout
+        assert "11/11 通过" in p.stdout, p.stdout
 
 
 if __name__ == "__main__":

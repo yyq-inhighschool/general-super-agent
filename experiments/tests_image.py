@@ -134,7 +134,7 @@ def test_verify_ten_checks_on_image_run():
     with tempfile.TemporaryDirectory() as td:
         out = run_harness(os.path.join(td, "r"))
         p = cli("verify", "--run", out)
-        assert "10/10 通过" in p.stdout, p.stdout
+        assert "11/11 通过" in p.stdout, p.stdout
         assert "PASS 图片：摘要在账、原图未进 history" in p.stdout
 
 
@@ -145,7 +145,7 @@ def test_text_only_run_still_ten_checks():
                             "--out", out, "--provider", "mock"], cwd=HERE, capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
         p = cli("verify", "--run", out)
-        assert "10/10 通过" in p.stdout, p.stdout
+        assert "11/11 通过" in p.stdout, p.stdout
 
 
 def test_export_import_carries_blobs():
@@ -157,7 +157,7 @@ def test_export_import_carries_blobs():
         cli("import", "--from", pack, "--to", dst)
         assert len(os.listdir(os.path.join(dst, "images", "blobs"))) == 2
         p = cli("verify", "--run", dst)
-        assert "10/10 通过" in p.stdout, p.stdout
+        assert "11/11 通过" in p.stdout, p.stdout
 
 
 def test_clip_text_never_exceeds():
