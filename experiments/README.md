@@ -11,7 +11,6 @@
 | `tests_p0.py` | P0 与 v1.1.1 细目的确定性单测（**52 条**，不调 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
 | `tests_cli.py` | CLI 的确定性单测（6 条，全 mock） |
-| `HANDOFF_real50.md` | **交给有 key 的 agent 的 real50 执行单**（自检、命令、五列验收、口径、故障对照） |
 | `data/tasks.jsonl` | 1000 轮任务（sha256 见 `data/canary.json`） |
 | `data/canary.json` | 金丝雀埋点 / 查询表 |
 | `runs/smoke10/` | 10 轮冒烟（cap=800）：0 折叠、AB 全 extend |
@@ -19,6 +18,8 @@
 | `runs/t50/` | 50 轮（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
 | `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，293 次压缩事件 = 293 次 rebuild，0 次 cap 升级 |
 | `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止 |
+
+> 注：real50 执行单（HANDOFF）不放在本仓库，随任务单独发放给有 key 的执行 agent。
 
 ## 运行
 
