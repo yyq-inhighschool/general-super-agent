@@ -1,0 +1,5 @@
+{"turn": 1, "kind": "image", "text": "三张截图一起传上来（监控面板、发布单、值班表），登记成一个图片集。", "attachments": [{"id": "img-1", "path": "images/img1.png", "caption": "监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h", "mime": "image/png"}, {"id": "img-2", "path": "images/img2.png", "caption": "发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30", "mime": "image/png"}, {"id": "img-3", "path": "images/img3.png", "caption": "值班表截图：主值班 ops-7，备份 ops-9，窗口 11-30", "mime": "image/png"}]}
+{"turn": 2, "kind": "text", "text": "核对：图片集里的 ALT-77、v2.3.1 和 ops-7 已入台账。"}
+{"turn": 3, "kind": "image_probe", "image_id": "img-2", "text": "细看图片集里第二张原图：状态是什么？", "image_detail": "状态：pending（待审批）"}
+{"turn": 4, "kind": "image_probe", "image_id": "img-3", "text": "值班表原图里 backup 是谁？", "image_detail": "backup：ops-9（备份）"}
+{"turn": 5, "kind": "text", "text": "好，先到这里。"}

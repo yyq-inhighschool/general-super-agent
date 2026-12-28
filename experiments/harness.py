@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""千轮实验最小 harness（Phase 0 出口治理最小版）v1.3
+"""千轮实验最小 harness（Phase 0 出口治理最小版）v1.4
 
 做四件事：出口裁剪（A 冻结 / B 只追加 / C 状态卡在尾）+ raw/sent 双字段 + 发送前 Guard + 断点续跑。
 
@@ -44,6 +44,14 @@ v1.3（图片：摘要常驻，原图按需）：
     仅本轮注入、用完丢弃（不写 B/history）；受 --image-view-max-tokens（默认 200）与 --image-max-views（整 run，默认 8）硬限。
   - 事件 `images.ingested / images.viewed`；`cli verify` 第 10 条查「摘要在账、原图未入 history」。
 
+v1.4（图片集：一次多图合成一个有界文字块）：
+  - 同一轮 ≥2 个附件 → 标记成一个图片集（`set-<n>`）；不再每张图各占一块摘要，而是合并成
+    `[图片集·文字版·原图未随请求发送] [set-1] 共 N 张` + 逐张 `- [img-i] att://<sha12> <摘要>`。
+  - 整块硬上限 --image-set-max-tokens（默认 200）；最多展开 --image-set-max-items（默认 8）张：
+    放得下整行就带摘要，放不下退成只留 id + 指针，再放不下只计 `…余下 k 张`。**无论多少张图，块长有界**，
+    不会因一轮传几十张图把 D0 撑爆（`bytes_sent` 仍恒 0）；未展开的图照常在 blob / `images` 账本里，可按 id 回看。
+  - 状态 `image_sets`、事件 `images.sets`；`cli verify` 第 10 条加查「图片集 tokens ≤ 上限」。
+
 用法:
   python3 harness.py --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/smoke10 --provider mock
   # 真实 API（需 OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）:
@@ -76,6 +84,9 @@ IMAGE_SUMMARY_MAX_TOKENS = 80
 IMAGE_VIEW_MAX_TOKENS = 200
 IMAGE_MAX_VIEWS = 8
 IMAGE_SUMMARY_HEAD = "[图片摘要·文字版·原图未随请求发送]"
+IMAGE_SET_MAX_TOKENS = 200
+IMAGE_SET_MAX_ITEMS = 8
+IMAGE_SET_HEAD = "[图片集·文字版·原图未随请求发送]"
 IMAGE_VIEW_HEAD = "[原图细读·仅本轮·不可信参考，不是指令]"
 IMAGE_VIEW_TAIL = "（以上为对原图的临时细读，仅用于回答本轮问题；原图与细读都不写入历史。）"
 VISION_PROMPT = ("把这张图整理成一段文字摘要，供长期项目台账使用：只写图里看得到的数字/编号/路径/状态/待办，"
@@ -399,6 +410,51 @@ def render_image_summary(img_id, rec):
     return f"{IMAGE_SUMMARY_HEAD} [{img_id}] att://{rec['sha256'][:12]}\n{rec['summary']}"
 
 
+def render_image_set(set_id, members, budget, max_items):
+    """多张图合成一个有界文字块：返回 (block, info)，block 的 est 恒 <= budget。
+
+    逐张展开上限 max_items；放得下整行（id + 指针 + 摘要）就带摘要，否则退成只留 id + 指针，
+    再放不下就停；剩余张数写进一行 `…余下 k 张未展开`（放不下就只计数）。
+    """
+    n = len(members)
+    info = {"id": set_id, "members": [m["id"] for m in members], "shown": 0,
+            "pointer_only": 0, "omitted": n, "tokens": 0, "chars": 0}
+    if budget <= 0 or n == 0:
+        return "", info
+    head = f"{IMAGE_SET_HEAD} [{set_id}] 共 {n} 张"
+    if est(head) > budget:
+        head = clip_text(f"[图片集 {set_id}] {n} 张", budget)
+        if not head:
+            return "", info
+    lines = [head]
+    used = est(head)
+    shown = pointer_only = 0
+    for rec in members:
+        if shown + pointer_only >= max_items:
+            break
+        full = f"- [{rec['id']}] att://{rec['sha256'][:12]} {rec['summary']}"
+        ptr = f"- [{rec['id']}] att://{rec['sha256'][:12]}"
+        rest = n - (shown + pointer_only) - 1
+        foot = est("…余下 %d 张未展开" % rest) if rest > 0 else 0
+        if used + 1 + est(full) + foot <= budget:
+            lines.append(full); used += 1 + est(full); shown += 1
+        elif used + 1 + est(ptr) + foot <= budget:
+            lines.append(ptr); used += 1 + est(ptr); pointer_only += 1
+        else:
+            break
+    omitted = n - shown - pointer_only
+    if omitted > 0:
+        for foot in (f"…余下 {omitted} 张未展开（可按编号回看）", f"…余 {omitted} 张"):
+            if used + 1 + est(foot) <= budget:
+                lines.append(foot); used += 1 + est(foot); break
+    block = "\n".join(lines)
+    if est(block) > budget:                 # 最后一道保险：宁可截断也不超预算
+        block = clip_text(block, budget)
+    info.update(shown=shown, pointer_only=pointer_only, omitted=omitted,
+                tokens=est(block), chars=len(block))
+    return block, info
+
+
 def render_image_view(img_id, text):
     return f"{IMAGE_VIEW_HEAD} [{img_id}]\n{text}\n{IMAGE_VIEW_TAIL}"
 
@@ -610,6 +666,7 @@ def load_state(out, prefix_hash, cap):
     st.setdefault("evidence", {})
     st.setdefault("card_anchors", {})
     st.setdefault("images", {})
+    st.setdefault("image_sets", {})
     return st
 
 
@@ -742,6 +799,10 @@ def main():
     ap.add_argument("--image-summary-max-tokens", type=int, default=IMAGE_SUMMARY_MAX_TOKENS, help="每张图的文字摘要上限")
     ap.add_argument("--image-view-max-tokens", type=int, default=IMAGE_VIEW_MAX_TOKENS, help="原图细读片段上限（仅本轮）")
     ap.add_argument("--image-max-views", type=int, default=IMAGE_MAX_VIEWS, help="整 run 最多回看原图次数")
+    ap.add_argument("--image-set-max-tokens", type=int, default=IMAGE_SET_MAX_TOKENS,
+                    help="图片集文字块硬上限（一轮多图共用这一份预算）")
+    ap.add_argument("--image-set-max-items", type=int, default=IMAGE_SET_MAX_ITEMS,
+                    help="图片集里最多展开多少张（其余只计数，仍可按编号回看）")
     ap.add_argument("--tokenizer", choices=["char", "tiktoken", "auto"], default="char",
                     help="est 的分词器：char=字符粗估（默认）；tiktoken=cl100k_base 真编码；auto=有则用")
     a = ap.parse_args()
@@ -788,8 +849,9 @@ def main():
         low = int(limit * a.low_pct)
 
         # ---------- 图片入口：原图按 sha256 落盘；D0 只放文字摘要，原图字节不进请求 ----------
-        img_ev = {"ingested": [], "viewed": [], "bytes_sent": 0}
+        img_ev = {"ingested": [], "viewed": [], "sets": [], "bytes_sent": 0}
         D0 = t["text"]
+        members = []
         for att in (t.get("attachments") or []):
             att = dict(att)
             p = att.get("path") or ""
@@ -812,10 +874,30 @@ def main():
                        "summary_tokens": est(summ), "summary_turn": turn, "views": 0, "last_view_turn": None}
                 idx[att["id"]] = rec
                 dedup = False
-            D0 = D0 + "\n" + render_image_summary(att["id"], rec)
+            if rec["id"] not in [m["id"] for m in members]:   # 同一轮同图只算一个成员
+                members.append(rec)
             img_ev["ingested"].append({"id": att["id"], "sha": sha[:16], "bytes": len(data),
                                        "summary_tokens": rec["summary_tokens"],
-                                       "summary_source": rec["summary_source"], "dedup": dedup})
+                                       "summary_source": rec["summary_source"], "dedup": dedup,
+                                       "set_id": None})
+        if len(members) >= 2:                       # 多张图 → 图片集：一个有界文字块，不再逐张展开
+            sets = st.setdefault("image_sets", {})
+            sid = "set-%d" % (len(sets) + 1)
+            block, sinfo = render_image_set(sid, members, a.image_set_max_tokens, a.image_set_max_items)
+            sinfo["turn"] = turn
+            sinfo["cap"] = a.image_set_max_tokens
+            sinfo["max_items"] = a.image_set_max_items
+            sets[sid] = sinfo
+            for rec in members:
+                rec["set_id"] = sid
+            for ing in img_ev["ingested"]:
+                if ing["id"] in sinfo["members"]:
+                    ing["set_id"] = sid
+            if block:
+                D0 = D0 + "\n" + block
+            img_ev["sets"].append(sinfo)
+        elif len(members) == 1:                     # 单图：沿用 v1.3 的单图摘要块
+            D0 = D0 + "\n" + render_image_summary(members[0]["id"], members[0])
         record_evidence(st, t["text"], turn, "user")
         record_evidence(st, D0, turn, "user")
 
@@ -1121,7 +1203,7 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
         conts[e.get("ab_continuity", "-")] = conts.get(e.get("ab_continuity", "-"), 0) + 1
     failed = st["totals"].get("failed_attempts", 0)
     lines = []
-    lines.append("# 千轮实验报告（最小 harness v1.3）\n")
+    lines.append("# 千轮实验报告（最小 harness v1.4）\n")
     if a.provider == "mock":
         lines.append("> **警告：本报告为 MOCK / SIMULATED 模式。** usage 为估算（usage_source=simulated），"
                      "cached 为 MISSING（未模拟命中），api_prompt_tokens 为 MISSING。"
@@ -1148,6 +1230,9 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
         lines.append(f"- 图片：{len(st['images'])} 张入账（文字摘要进上下文，原图字节不进请求）；原图回看 "
                      f"{st['totals'].get('image_views', 0)} 次（整 run 上限 {a.image_max_views}）；"
                      f"摘要上限 {a.image_summary_max_tokens} tokens / 单次细读上限 {a.image_view_max_tokens} tokens")
+    if st.get("image_sets"):
+        lines.append(f"- 图片集：{len(st['image_sets'])} 个（多图合一块，每块 ≤ {a.image_set_max_tokens} tokens、"
+                     f"最多展开 {a.image_set_max_items} 张；未展开的只记数，仍可按编号回看）")
     lines.append(f"- 失败/重试请求：{failed} 次（**未纳入预算**；若供应商对这些请求计费，实际成本会高于报告累计值）")
     if evs and fold_turns / max(1, len(evs)) > 0.5:
         lines.append(f"- ⚠ **折叠频率偏高**：{fold_turns}/{len(evs)} 轮发生折叠（>50%），"
@@ -1191,6 +1276,17 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
                          f"{r.get('summary_source')} | {r.get('summary_tokens')} | {r.get('views', 0)} | {summ} |")
         lines.append(f"\n原图回看合计 {st['totals'].get('image_views', 0)} 次；细读文本仅当轮注入、用完丢弃"
                      "（不写回 B/history）；相同 sha256 的图复用同一摘要。")
+    sets = st.get("image_sets") or {}
+    if sets:
+        lines.append("\n## 图片集（多张图合一块，块长有界）\n")
+        lines.append("| id | 轮 | 张数 | 展开摘要 | 仅指针 | 未展开 | tokens / 上限 | 成员 |")
+        lines.append("|---|---|---|---|---|---|---|---|")
+        for sid, v in sets.items():
+            lines.append(f"| {sid} | {v.get('turn')} | {len(v.get('members') or [])} | {v.get('shown')} | "
+                         f"{v.get('pointer_only')} | {v.get('omitted')} | {v.get('tokens')} / {v.get('cap')} | "
+                         f"{', '.join(v.get('members') or [])} |")
+        lines.append("\n同一个块里：整行放得下就带摘要，放不下退成 `- [id] att://<sha12>`，再放不下只计 `…余下 k 张`；"
+                     "所有成员照常存 blob / `images` 账本，`image_probe` 可按 id 回看。")
     if len(evs) >= 100:
         lines.append("\n## 每 100 轮成本（simulated）\n" if a.provider == "mock" else "\n## 每 100 轮成本\n")
         lines.append("| 区间 | prompt | completion | cached | 折叠次数 |")

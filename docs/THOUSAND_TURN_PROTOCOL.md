@@ -247,3 +247,29 @@
 - 验收（mock 已验，仍是 simulated）：`tests_image.py` 11 条；`cli verify` 第 10 条「图片：摘要在账、原图未进 history」；`runs/imgdemo`（9 轮）。
 - 边界/未验：真实视觉模型（`--provider openai|mimo` 的 vision 分支）未跑过，需 key 验一次摘要与细读；
   细读每次都重新调视觉模型，不做缓存；摘要若错会随文字进 history（与有损摘要同性质，原图仍在 blob 可回查）。
+
+### A.11 图片集：多张图合一块，块长有界（2026-12-28，v1.4）
+
+- 动机：一轮传很多张图时，逐张摘要会把 D0 线性撑大（每张最多 80 tokens，N 张就 N 份），
+  既推高 `base0`（可能触发 cap 升级 / `cap_too_tight`），也让字节无上限。图片集把多张图合成**一个有界块**。
+- 触发：同一轮 `attachments` 去重后 ≥2 个成员 → 标成图片集 `set-<n>`；只有 1 张时仍走 A.10 的单图摘要。
+- 渲染：
+  - 块 = `[图片集·文字版·原图未随请求发送] [set-1] 共 N 张` + 逐张 `- [img-i] att://<sha12> <摘要>`；
+  - **整块硬上限 `--image-set-max-tokens`（默认 200）**；**最多展开 `--image-set-max-items`（默认 8）张**；
+  - 逐张优先级：整行（id + 指针 + 摘要）放得下 → 放不下退成 `- [id] att://<sha12>`（只留指针，无摘要）→
+    再放不下就停，余下写 `…余下 k 张未展开（可按编号回看）`（放不下就用短版 `…余 k 张`，再放不下只计数）；
+  - 构造完还做了最后一道 `clip_text(block, budget)` 保险：**块长恒 ≤ 上限**。
+- 成员不丢：
+  - 所有图照常按 sha256 存 `<run>/images/blobs/`、进 `images` 账本；同图去重不变（同一轮里重复上传只算一个成员，
+    `images.ingested[].dedup=true`）；
+  - `omitted` / `pointer_only` 的成员仍可在 `image_probe` 轮按 id 回看原图（照旧受 `--image-max-views` 限制，细读仅本轮）。
+- 账本与事件：
+  - `state.image_sets[set_id] = {id, turn, members, shown, pointer_only, omitted, tokens, chars, cap, max_items}`；
+    每张图 `images[id].set_id` 记所属集；
+  - 事件 `images.sets[]`（同上）、`images.ingested[].set_id`；报告多一节「图片集」表（张数 / 展开 / 仅指针 / 未展开 / tokens 上限 / 成员）。
+- 验收（mock 已验，仍是 simulated）：
+  - `tests_image_set.py` 8 条：3 张成集一块；20 张图 150-token 预算（tokens 145 ≤ 150，shown 1 / pointer_only 3 / omitted 16）；
+    30 张图 cap=800 `--degrade stop` 照常跑过（cap 不升级、不 blocked）；未展开成员可回看；`--image-set-max-tokens 0` 不写文字块；
+    同轮去重只算一个成员；单图仍走 v1.3 格式；verify 与 export/import；
+  - `cli verify` 第 10 条加查「图片集 tokens ≤ 上限、成员都在 images 账本、成员数 ≥2」；`runs/setdemo`（5 轮，`set-1` 130/200 tokens）。
+- 边界：只按「同一轮」合并，跨轮累计的图不自动归集；未展开成员在上下文里只有 id+指针，模型要知道内容得回看原图。

@@ -92,6 +92,9 @@ def cmd_status(ns):
     imgs = st.get("images", {})
     print("图片      : %d 张（文字摘要入上下文；原图回看 %d 次）" % (
         len(imgs), st.get("totals", {}).get("image_views", 0)))
+    sets = st.get("image_sets", {}) or {}
+    if sets:
+        print("图片集    : %d 个（越界 0 个）" % len(sets))
     return 0
 
 
@@ -218,8 +221,18 @@ def cmd_verify(ns):
                  if not os.path.exists(os.path.join(run, "images", "blobs", v.get("blob") or ""))]
     leak = [h.get("turn") for h in st.get("history", [])
             if "data:image" in (h.get("text") or "") or "原图细读" in (h.get("text") or "")]
-    ck("图片：摘要在账、原图未进 history", not miss_img and not miss_blob and not leak,
-       "无摘要=%s 丢原图=%s 泄漏轮=%s" % (miss_img[:3], miss_blob[:3], leak[:3]))
+    sets = st.get("image_sets", {}) or {}
+    bad_sets = []
+    for sid, v in sets.items():
+        cap = v.get("cap")
+        if not isinstance(v.get("tokens"), int) or (cap is not None and v["tokens"] > cap):
+            bad_sets.append("%s:tokens=%s>%s" % (sid, v.get("tokens"), cap))
+        if any(m not in imgs for m in (v.get("members") or [])):
+            bad_sets.append(sid + ":member_missing")
+        if len(v.get("members") or []) < 2:
+            bad_sets.append(sid + ":too_small")
+    ck("图片：摘要在账、原图未进 history", not miss_img and not miss_blob and not leak and not bad_sets,
+       "无摘要=%s 丢原图=%s 泄漏轮=%s 图片集=%s" % (miss_img[:3], miss_blob[:3], leak[:3], bad_sets[:3]))
 
     npass = sum(1 for _, ok, _ in checks if ok)
     print("verify %s：%d/%d 通过" % (run, npass, len(checks)))

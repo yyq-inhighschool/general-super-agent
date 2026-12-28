@@ -79,7 +79,7 @@
 - 不是自动交易 / 自动支付 / 自动点按外挂；
 - 不是堆多 Agent、向量库、WAL/CAS/DAG 的 PPT 工程；
 - 不是靠编造命中率与节省倍数制造热度的仓库；
-- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，52 条单测 + 6 条 CLI 单测 + 11 条图片单测），**尚无一条真实 API 数据**；不是已实现产品。
+- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测），**尚无一条真实 API 数据**；不是已实现产品。
 
 ## 6. Roadmap
 
@@ -90,19 +90,20 @@
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.3（mock 10 / 50 / 1000 轮与图片 9 轮管道通过，52 条单测 + 6 条 CLI 单测 + 11 条图片单测），
+**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.4（mock 10 / 50 / 1000 轮、图片 9 轮与图片集 5 轮管道通过，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测），
 4 个 P0（经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口）已修，并补了 AB 前缀连续性记账、标定最小样本/滚动窗口、cached 多供应商映射、回查片段硬上限与 untrusted 标记、cap 升级硬顶；
 v1.2 又落了四件无 key 也能做的：状态卡 `fact_id/evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复扫描、`--tokenizer tiktoken` 真分词器、冷日志专属 probe 与 `--recall-max-tokens 0` 消融；对外入口是 `experiments/cli.py`（`run/status/verify/export/import`）；
 v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见实验 README 与协议 A.9）。
 v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文的是文字摘要（`--image-summary-max-tokens`，默认 80）；只在 `image_probe` 轮才回看原图，细读结果仅当轮注入、用完丢弃（`--image-max-views` 默认 8、`--image-view-max-tokens` 默认 200）；`cli verify` 第 10 条查「摘要在账、原图未进 history」（见协议 A.10）。
+v1.4 加**图片集**：同一轮 ≥2 张图标成一个图片集，合成一个硬上限 200 tokens 的文字块（最多展开 8 张；放不下就退成 id+指针，再放不下只计数），图再多也不会把上下文撑爆（见协议 A.11）。
 **下一步是 real50**，在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 
-**v1.3 图片示例**（`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看：
+**v1.3/v1.4 图片示例**（`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看；三张一起上传时合成图片集 `set-1`（见 `runs/setdemo`，130/200 tokens）：
 
-| 监控面板 `img1.png` | 发布单 `img2.png` |
-|---|---|
-| ![监控面板](experiments/data/images/img1.png) | ![发布单](experiments/data/images/img2.png) |
-| 入上下文：`监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h`；T4 回看原图 → `rollback（回滚）` | 入上下文：`发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30`；T7 回看原图 → `pending（待审批）` |
+| 监控面板 `img1.png` | 发布单 `img2.png` | 值班表 `img3.png` |
+|---|---|---|
+| ![监控面板](experiments/data/images/img1.png) | ![发布单](experiments/data/images/img2.png) | ![值班表](experiments/data/images/img3.png) |
+| 入上下文：`监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h`；T4 回看原图 → `rollback（回滚）` | 入上下文：`发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30`；T7 回看原图 → `pending（待审批）` | 入上下文：`值班表截图：主值班 ops-7，备份 ops-9，窗口 11-30`；图片集 T4 回看原图 → `backup：ops-9（备份）` |
 
 完整技术契约、消息生命周期、探针口径、Fail-Closed 与验收标准见 [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md)；相邻项目与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)；千轮实验协议与最小 harness 见 [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) 与 [experiments/](experiments/)。
 
@@ -117,9 +118,10 @@ v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文�
 图片进来，先按 sha256 存进本地 blob；上下文里只留**一行文字摘要**（≤ 80 tokens）。
 旧图被折叠，摘要里的 `att://` 指针还在，图片没有丢。
 真要看清细节，才在 `image_probe` 轮回看原图：单次 ≤ 200 tokens、整 run ≤ 8 次，看完即弃，不写回历史。
+多张图一起进来，就标成一个**图片集**：一块文字、整块 ≤ 200 tokens、最多展开 8 张，放不下的只记编号——图再多也撑不爆上下文。
 
 > 原图只在生成摘要时被看一次，此后每次请求带的是文字，不是像素。
-> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo`，mock fixture）；示例图见上文「v1.3 图片示例」与 [`experiments/README.md`](experiments/README.md)。
+> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo` / `runs/setdemo`，mock fixture）；示例图见上文「v1.3/v1.4 图片示例」与 [`experiments/README.md`](experiments/README.md)。
 
 ---
 
