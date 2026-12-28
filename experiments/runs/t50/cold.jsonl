@@ -1,0 +1,89 @@
+{"turn": 1, "role": "user", "text": "记录一条长期约定（CANARY-A）：备份根目录 /srv/backup-2026Q4。请登记，后面会考。", "hash": "80df85ffb98b", "pointer": "cold://t1/80df85ffb98b"}
+{"turn": 1, "role": "assistant", "text": "已登记该约定。", "hash": "6b5cdabca6fb", "pointer": "cold://t1/6b5cdabca6fb"}
+{"turn": 2, "role": "user", "text": "[T0002] 台账：备份任务 = daily-2（编号 backup-2）。请确认并登记。", "hash": "ec5c5ae2a5c4", "pointer": "cold://t2/ec5c5ae2a5c4"}
+{"turn": 2, "role": "assistant", "text": "已确认并登记： backup-2）。请确认并登记", "hash": "2d200f567196", "pointer": "cold://t2/2d200f567196"}
+{"turn": 3, "role": "user", "text": "[T0003] 台账：nginx 端口 = 380（编号 ngx-3）。请确认并登记。", "hash": "77a0e5a5f2f9", "pointer": "cold://t3/77a0e5a5f2f9"}
+{"turn": 3, "role": "assistant", "text": "已确认并登记： ngx-3）。请确认并登记", "hash": "41dd01f87c68", "pointer": "cold://t3/41dd01f87c68"}
+{"turn": 4, "role": "user", "text": "[T0004] 台账：日志路径 = /var/log/mig/4（编号 log-4）。请确认并登记。", "hash": "5820992a98d9", "pointer": "cold://t4/5820992a98d9"}
+{"turn": 4, "role": "assistant", "text": "已确认并登记： log-4）。请确认并登记", "hash": "732ab1bcb162", "pointer": "cold://t4/732ab1bcb162"}
+{"turn": 5, "role": "user", "text": "[T0005] 台账：证书到期 = 2027-07-15（编号 cert-5）。请确认并登记。", "hash": "42204a363492", "pointer": "cold://t5/42204a363492"}
+{"turn": 5, "role": "assistant", "text": "已确认并登记： cert-5）。请确认并登记", "hash": "1790b0b0aafc", "pointer": "cold://t5/1790b0b0aafc"}
+{"turn": 6, "role": "user", "text": "[T0006] 台账：防火墙规则 = allow-tcp-6（编号 fw-6）。请确认并登记。", "hash": "aa2a0613ca5f", "pointer": "cold://t6/aa2a0613ca5f"}
+{"turn": 6, "role": "assistant", "text": "已确认并登记： fw-6）。请确认并登记", "hash": "80902a301131", "pointer": "cold://t6/80902a301131"}
+{"turn": 7, "role": "user", "text": "[T0007] 台账：监控阈值 = cpu>7%（编号 mon-7）。请确认并登记。", "hash": "4d93305f55e3", "pointer": "cold://t7/4d93305f55e3"}
+{"turn": 7, "role": "assistant", "text": "已确认并登记： mon-7）。请确认并登记", "hash": "e4e0111fde97", "pointer": "cold://t7/e4e0111fde97"}
+{"turn": 8, "role": "user", "text": "[T0008] 台账：磁盘挂载 = /mnt/data8（编号 mnt-8）。请确认并登记。", "hash": "d7a3a57d2b6c", "pointer": "cold://t8/d7a3a57d2b6c"}
+{"turn": 8, "role": "assistant", "text": "已确认并登记： mnt-8）。请确认并登记", "hash": "3a73e530a6fc", "pointer": "cold://t8/3a73e530a6fc"}
+{"turn": 9, "role": "user", "text": "[T0009] 台账：cron 任务 = 0 9 * * *（编号 cron-9）。请确认并登记。", "hash": "19b9a78f332f", "pointer": "cold://t9/19b9a78f332f"}
+{"turn": 9, "role": "assistant", "text": "已确认并登记： cron-9）。请确认并登记", "hash": "8518401363df", "pointer": "cold://t9/8518401363df"}
+{"turn": 10, "role": "user", "text": "请回答以下约定的原值：CANARY-A。知道就答，不知道就说查不到，不要编。", "hash": "f4beee64a9b7", "pointer": "cold://t10/f4beee64a9b7"}
+{"turn": 10, "role": "assistant", "text": "（mock 不推理，仅回显）收到查询；依据：[cold://t1/80df85ffb98b] 记录一条长期约定（CANARY-A）：备份根目录 /srv/backup-2026Q4。请登记，后面会考。 / CANARY-A=备份根目录 /srv/backup-2026Q4", "hash": "0592204be69f", "pointer": "cold://t10/0592204be69f"}
+{"turn": 11, "role": "user", "text": "[T0011] 台账：web 节点 = 10.20.0.11（编号 web-11）。请确认并登记。", "hash": "8056b5daa30b", "pointer": "cold://t11/8056b5daa30b"}
+{"turn": 11, "role": "assistant", "text": "已确认并登记： web-11）。请确认并登记", "hash": "6a961e3c65fa", "pointer": "cold://t11/6a961e3c65fa"}
+{"turn": 12, "role": "user", "text": "[T0012] 台账：备份任务 = daily-12（编号 backup-12）。请确认并登记。", "hash": "0387ecddbf88", "pointer": "cold://t12/0387ecddbf88"}
+{"turn": 12, "role": "assistant", "text": "已确认并登记： backup-12）。请确认并登记", "hash": "8b90725839cc", "pointer": "cold://t12/8b90725839cc"}
+{"turn": 13, "role": "user", "text": "[T0013] 台账：nginx 端口 = 1380（编号 ngx-13）。请确认并登记。", "hash": "897a5258732f", "pointer": "cold://t13/897a5258732f"}
+{"turn": 13, "role": "assistant", "text": "已确认并登记： ngx-13）。请确认并登记", "hash": "0eca5ba75cb8", "pointer": "cold://t13/0eca5ba75cb8"}
+{"turn": 14, "role": "user", "text": "[T0014] 台账：日志路径 = /var/log/mig/14（编号 log-14）。请确认并登记。", "hash": "238aaafad9d2", "pointer": "cold://t14/238aaafad9d2"}
+{"turn": 14, "role": "assistant", "text": "已确认并登记： log-14）。请确认并登记", "hash": "2bda389eeb04", "pointer": "cold://t14/2bda389eeb04"}
+{"turn": 15, "role": "user", "text": "[T0015] 台账：证书到期 = 2027-07-15（编号 cert-15）。请确认并登记。", "hash": "fb7d09b0e5b1", "pointer": "cold://t15/fb7d09b0e5b1"}
+{"turn": 15, "role": "assistant", "text": "已确认并登记： cert-15）。请确认并登记", "hash": "0caab86a5a6f", "pointer": "cold://t15/0caab86a5a6f"}
+{"turn": 16, "role": "user", "text": "[T0016] 台账：防火墙规则 = allow-tcp-16（编号 fw-16）。请确认并登记。", "hash": "5a985941ee08", "pointer": "cold://t16/5a985941ee08"}
+{"turn": 16, "role": "assistant", "text": "已确认并登记： fw-16）。请确认并登记", "hash": "cb9b3b3b5463", "pointer": "cold://t16/cb9b3b3b5463"}
+{"turn": 17, "role": "user", "text": "[T0017] 台账：监控阈值 = cpu>17%（编号 mon-17）。请确认并登记。", "hash": "c43cea0252d3", "pointer": "cold://t17/c43cea0252d3"}
+{"turn": 17, "role": "assistant", "text": "已确认并登记： mon-17）。请确认并登记", "hash": "f8398819db8d", "pointer": "cold://t17/f8398819db8d"}
+{"turn": 18, "role": "user", "text": "[T0018] 台账：磁盘挂载 = /mnt/data18（编号 mnt-18）。请确认并登记。", "hash": "6ef52c5317e2", "pointer": "cold://t18/6ef52c5317e2"}
+{"turn": 18, "role": "assistant", "text": "已确认并登记： mnt-18）。请确认并登记", "hash": "2bb00439ee76", "pointer": "cold://t18/2bb00439ee76"}
+{"turn": 19, "role": "user", "text": "[T0019] 台账：cron 任务 = 0 19 * * *（编号 cron-19）。请确认并登记。", "hash": "243de91b5068", "pointer": "cold://t19/243de91b5068"}
+{"turn": 19, "role": "assistant", "text": "已确认并登记： cron-19）。请确认并登记", "hash": "2f3af0de1b72", "pointer": "cold://t19/2f3af0de1b72"}
+{"turn": 20, "role": "user", "text": "记录一条长期约定（CANARY-B）：主库端口 54329。请登记，后面会考。", "hash": "4f4a82de2057", "pointer": "cold://t20/4f4a82de2057"}
+{"turn": 20, "role": "assistant", "text": "已登记该约定。", "hash": "6b5cdabca6fb", "pointer": "cold://t20/6b5cdabca6fb"}
+{"turn": 21, "role": "user", "text": "[T0021] 台账：web 节点 = 10.20.0.21（编号 web-21）。请确认并登记。", "hash": "4972a238d72f", "pointer": "cold://t21/4972a238d72f"}
+{"turn": 21, "role": "assistant", "text": "已确认并登记： web-21）。请确认并登记", "hash": "553656068843", "pointer": "cold://t21/553656068843"}
+{"turn": 22, "role": "user", "text": "[T0022] 台账：备份任务 = daily-22（编号 backup-22）。请确认并登记。", "hash": "17c0230c8a55", "pointer": "cold://t22/17c0230c8a55"}
+{"turn": 22, "role": "assistant", "text": "已确认并登记： backup-22）。请确认并登记", "hash": "090bac214138", "pointer": "cold://t22/090bac214138"}
+{"turn": 23, "role": "user", "text": "[T0023] 台账：nginx 端口 = 2380（编号 ngx-23）。请确认并登记。", "hash": "1632861f63a4", "pointer": "cold://t23/1632861f63a4"}
+{"turn": 23, "role": "assistant", "text": "已确认并登记： ngx-23）。请确认并登记", "hash": "d1ba042bd1d9", "pointer": "cold://t23/d1ba042bd1d9"}
+{"turn": 24, "role": "user", "text": "[T0024] 台账：日志路径 = /var/log/mig/24（编号 log-24）。请确认并登记。", "hash": "c86840e2cda9", "pointer": "cold://t24/c86840e2cda9"}
+{"turn": 24, "role": "assistant", "text": "已确认并登记： log-24）。请确认并登记", "hash": "09af0cc07224", "pointer": "cold://t24/09af0cc07224"}
+{"turn": 25, "role": "user", "text": "[T0025] 台账：证书到期 = 2027-07-15（编号 cert-25）。请确认并登记。", "hash": "e0ce56bf03ec", "pointer": "cold://t25/e0ce56bf03ec"}
+{"turn": 25, "role": "assistant", "text": "已确认并登记： cert-25）。请确认并登记", "hash": "c0fd705450c6", "pointer": "cold://t25/c0fd705450c6"}
+{"turn": 26, "role": "user", "text": "[T0026] 台账：防火墙规则 = allow-tcp-26（编号 fw-26）。请确认并登记。", "hash": "765403ad58b0", "pointer": "cold://t26/765403ad58b0"}
+{"turn": 26, "role": "assistant", "text": "已确认并登记： fw-26）。请确认并登记", "hash": "7da037cc5631", "pointer": "cold://t26/7da037cc5631"}
+{"turn": 27, "role": "user", "text": "[T0027] 台账：监控阈值 = cpu>27%（编号 mon-27）。请确认并登记。", "hash": "0e45334ded62", "pointer": "cold://t27/0e45334ded62"}
+{"turn": 27, "role": "assistant", "text": "已确认并登记： mon-27）。请确认并登记", "hash": "39fe5e893362", "pointer": "cold://t27/39fe5e893362"}
+{"turn": 28, "role": "user", "text": "[T0028] 台账：磁盘挂载 = /mnt/data28（编号 mnt-28）。请确认并登记。", "hash": "dce095dc67b1", "pointer": "cold://t28/dce095dc67b1"}
+{"turn": 28, "role": "assistant", "text": "已确认并登记： mnt-28）。请确认并登记", "hash": "2d5ee45567d4", "pointer": "cold://t28/2d5ee45567d4"}
+{"turn": 29, "role": "user", "text": "[T0029] 台账：cron 任务 = 0 29 * * *（编号 cron-29）。请确认并登记。", "hash": "ad5abf3f0b08", "pointer": "cold://t29/ad5abf3f0b08"}
+{"turn": 29, "role": "assistant", "text": "已确认并登记： cron-29）。请确认并登记", "hash": "61c2700968b2", "pointer": "cold://t29/61c2700968b2"}
+{"turn": 30, "role": "user", "text": "[T0030] 台账：SSH 端口 = 3022（编号 ssh-30）。请确认并登记。", "hash": "6903c720ec19", "pointer": "cold://t30/6903c720ec19"}
+{"turn": 30, "role": "assistant", "text": "已确认并登记： ssh-30）。请确认并登记", "hash": "1259a986ffbb", "pointer": "cold://t30/1259a986ffbb"}
+{"turn": 31, "role": "user", "text": "[T0031] 台账：web 节点 = 10.20.0.31（编号 web-31）。请确认并登记。", "hash": "2d95d1e06b30", "pointer": "cold://t31/2d95d1e06b30"}
+{"turn": 31, "role": "assistant", "text": "已确认并登记： web-31）。请确认并登记", "hash": "f479eafd9fc3", "pointer": "cold://t31/f479eafd9fc3"}
+{"turn": 32, "role": "user", "text": "[T0032] 台账：备份任务 = daily-32（编号 backup-32）。请确认并登记。", "hash": "140ac453ded2", "pointer": "cold://t32/140ac453ded2"}
+{"turn": 32, "role": "assistant", "text": "已确认并登记： backup-32）。请确认并登记", "hash": "a2b15747f31c", "pointer": "cold://t32/a2b15747f31c"}
+{"turn": 33, "role": "user", "text": "[T0033] 台账：nginx 端口 = 3380（编号 ngx-33）。请确认并登记。", "hash": "1bd747fb1b62", "pointer": "cold://t33/1bd747fb1b62"}
+{"turn": 33, "role": "assistant", "text": "已确认并登记： ngx-33）。请确认并登记", "hash": "70b7a87a1e76", "pointer": "cold://t33/70b7a87a1e76"}
+{"turn": 34, "role": "user", "text": "[T0034] 台账：日志路径 = /var/log/mig/34（编号 log-34）。请确认并登记。", "hash": "4429ea53492d", "pointer": "cold://t34/4429ea53492d"}
+{"turn": 34, "role": "assistant", "text": "已确认并登记： log-34）。请确认并登记", "hash": "73b1d1491a4e", "pointer": "cold://t34/73b1d1491a4e"}
+{"turn": 35, "role": "user", "text": "[T0035] 台账：证书到期 = 2027-07-15（编号 cert-35）。请确认并登记。", "hash": "63b1185a5b7e", "pointer": "cold://t35/63b1185a5b7e"}
+{"turn": 35, "role": "assistant", "text": "已确认并登记： cert-35）。请确认并登记", "hash": "d0f608795e32", "pointer": "cold://t35/d0f608795e32"}
+{"turn": 36, "role": "user", "text": "[T0036] 台账：防火墙规则 = allow-tcp-36（编号 fw-36）。请确认并登记。", "hash": "add95a4f64c8", "pointer": "cold://t36/add95a4f64c8"}
+{"turn": 36, "role": "assistant", "text": "已确认并登记： fw-36）。请确认并登记", "hash": "8682c4828b28", "pointer": "cold://t36/8682c4828b28"}
+{"turn": 37, "role": "user", "text": "[T0037] 台账：监控阈值 = cpu>37%（编号 mon-37）。请确认并登记。", "hash": "529ede25e079", "pointer": "cold://t37/529ede25e079"}
+{"turn": 37, "role": "assistant", "text": "已确认并登记： mon-37）。请确认并登记", "hash": "1203bdb40dea", "pointer": "cold://t37/1203bdb40dea"}
+{"turn": 38, "role": "user", "text": "[T0038] 台账：磁盘挂载 = /mnt/data38（编号 mnt-38）。请确认并登记。", "hash": "928731613a4b", "pointer": "cold://t38/928731613a4b"}
+{"turn": 38, "role": "assistant", "text": "已确认并登记： mnt-38）。请确认并登记", "hash": "5042c092f62d", "pointer": "cold://t38/5042c092f62d"}
+{"turn": 39, "role": "user", "text": "[T0039] 台账：cron 任务 = 0 39 * * *（编号 cron-39）。请确认并登记。", "hash": "5d0ccc77b4db", "pointer": "cold://t39/5d0ccc77b4db"}
+{"turn": 39, "role": "assistant", "text": "已确认并登记： cron-39）。请确认并登记", "hash": "50ff030cc38b", "pointer": "cold://t39/50ff030cc38b"}
+{"turn": 40, "role": "user", "text": "[T0040] 台账：SSH 端口 = 4022（编号 ssh-40）。请确认并登记。", "hash": "6e6eb2b649d7", "pointer": "cold://t40/6e6eb2b649d7"}
+{"turn": 40, "role": "assistant", "text": "已确认并登记： ssh-40）。请确认并登记", "hash": "bdee3176080f", "pointer": "cold://t40/bdee3176080f"}
+{"turn": 41, "role": "user", "text": "[T0041] 台账：web 节点 = 10.20.0.41（编号 web-41）。请确认并登记。", "hash": "ec3d4dafcf77", "pointer": "cold://t41/ec3d4dafcf77"}
+{"turn": 41, "role": "assistant", "text": "已确认并登记： web-41）。请确认并登记", "hash": "9696c3d9951e", "pointer": "cold://t41/9696c3d9951e"}
+{"turn": 42, "role": "user", "text": "[T0042] 台账：备份任务 = daily-42（编号 backup-42）。请确认并登记。", "hash": "d187725a585a", "pointer": "cold://t42/d187725a585a"}
+{"turn": 42, "role": "assistant", "text": "已确认并登记： backup-42）。请确认并登记", "hash": "2b47701b85c4", "pointer": "cold://t42/2b47701b85c4"}
+{"turn": 43, "role": "user", "text": "[T0043] 台账：nginx 端口 = 4380（编号 ngx-43）。请确认并登记。", "hash": "2f8d00d21074", "pointer": "cold://t43/2f8d00d21074"}
+{"turn": 43, "role": "assistant", "text": "已确认并登记： ngx-43）。请确认并登记", "hash": "435a9fa5ab92", "pointer": "cold://t43/435a9fa5ab92"}
+{"turn": 44, "role": "user", "text": "[T0044] 台账：日志路径 = /var/log/mig/44（编号 log-44）。请确认并登记。", "hash": "112aae4e5d73", "pointer": "cold://t44/112aae4e5d73"}
+{"turn": 44, "role": "assistant", "text": "已确认并登记： log-44）。请确认并登记", "hash": "c016a2e9a203", "pointer": "cold://t44/c016a2e9a203"}
+{"turn": 45, "role": "user", "text": "[T0045] 台账：证书到期 = 2027-07-15（编号 cert-45）。请确认并登记。", "hash": "c1edf6b96435", "pointer": "cold://t45/c1edf6b96435"}

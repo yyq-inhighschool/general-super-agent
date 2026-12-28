@@ -1,0 +1,196 @@
+# experiments — 千轮实验最小版（Phase 0，harness v1.2）
+
+对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件）
+
+## 文件
+
+| 文件 | 作用 |
+|---|---|
+| `gen_tasks.py` | 生成 1000 轮单一长期项目任务（服务器迁移台账）+ 5 条金丝雀 + 查询轮次，确定性可复现 |
+| `harness.py` | 最小出口治理：A 前缀冻结 / B 只追加 / C 在尾部 + 经济学门禁 + 真实 usage 对账 + 冷日志回查 + 降级阶梯 + 断点续跑 + 预算硬帽 |
+| `tests_p0.py` | P0 与 v1.1.1 细目的确定性单测（**52 条**，不调 API） |
+| `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
+| `tests_cli.py` | CLI 的确定性单测（6 条，全 mock） |
+| `HANDOFF_real50.md` | **交给有 key 的 agent 的 real50 执行单**（自检、命令、五列验收、口径、故障对照） |
+| `data/tasks.jsonl` | 1000 轮任务（sha256 见 `data/canary.json`） |
+| `data/canary.json` | 金丝雀埋点 / 查询表 |
+| `runs/smoke10/` | 10 轮冒烟（cap=800）：0 折叠、AB 全 extend |
+| `runs/tight500/` | 10 轮紧 cap（cap=500）：2 次压缩事件、probe 回查注入 1 条 |
+| `runs/t50/` | 50 轮（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
+| `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，293 次压缩事件 = 293 次 rebuild，0 次 cap 升级 |
+| `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止 |
+
+## 运行
+
+```bash
+python3 gen_tasks.py --turns 1000 --out data
+python3 tests_p0.py
+
+# 冒烟（mock，只验管道；usage 为估算）
+python3 harness.py --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/smoke10 --provider mock
+
+# 真实 API（需 OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）
+# 真实运行必须带 --degrade stop：任何 cap 升级都算违规，直接停
+python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50 \
+    --provider openai --budget-tokens 300000 --degrade stop
+```
+
+参数：`--cap`、`--margin`（0.10）、`--soft-pct`（0.75）、`--low-pct`（0.55）、`--card-cap`（0=自动）、
+`--cache-discount`（0.1）、`--rebuild-coeff`（1.0）、`--degrade`（默认 `trim_card,escalate_cap`）、
+`--max-escalations`（2）、`--cap-hard-max`（0=2×初始 cap）、`--calib-min-samples`（10）、
+`--calib-window`（50）、`--recall-max-tokens`（500）。
+
+## CLI 入口（v0.1）
+
+`harness.py` 是实验夹具；第一版用的入口是 `cli.py`（`gsa`，5 个子命令）：
+
+```bash
+python3 cli.py run --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/me --provider mock  # 跑
+python3 cli.py status --run runs/me                                                            # 到哪了
+python3 cli.py verify --run runs/me                                                            # 自检 8 条
+python3 cli.py export --run runs/me -o state.zip --note "..."                                  # 搬走
+python3 cli.py import --from state.zip --to runs/me2                                           # 另一处恢复，可续跑
+```
+
+- `run` 的参数与 `harness.py` 完全一致（透传），mock 和真实 provider 都适用。
+- `verify` 对 `events.jsonl` + `state.json` 做 8 条一致性检查：events 条数 = turn_done、turn 连续、
+  conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` 只在压缩轮、`cap_exceeded_by_real_usage=0`、
+  真实 provider 的 `cached_tokens` 非 MISSING、AB 记账齐全。全过退出 0，否则 1。
+- `export` 产出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每个文件 sha256）
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`；`import` 逐个校验 sha256，目标已有
+  `state.json` 时默认拒绝（`--force` 才覆盖），恢复后 `run` 可从下一轮续跑（不重复已做轮次）。
+- 单测：`python3 tests_cli.py`（6 条，全 mock）。
+
+## v1.2 四件（无 key 也能落地，已进代码 + 单测）
+
+| # | 能力 | 做法 | 怎么验 |
+|---|---|---|---|
+| 1 | 状态卡锚定 | 每条入卡行登记 `fact_id` + `evidence_hash`（= 被折叠原文 / 种子原话的 sha256[:12]），锚点只能指向 `state.evidence` 账本里真实出现过的消息 hash；证据不在账 → 拒入（`totals.card_rejected`）；`verify_card()` 查未锚定行（折叠摘要行除外） | `tests_p0.py` 锚定 5 条；`cli verify` 第 9 条 |
+| 2 | 单写队列 + 崩溃恢复 | 一个 run 目录一把 `write.lock`（pid 写在里面，死锁自动清）；写序 cold → events → state（`state.json` 原子替换 = 提交点）；启动时 `Writer.recover()` 丢掉 `turn > state.turn_done` 的未提交行和半截行，记 `recovery.jsonl` | `tests_p0.py` 恢复 4 条 |
+| 3 | 真分词器 | `--tokenizer tiktoken` 用 cl100k_base 编码算 `est()`；默认 `char` 保持与历史快照数字一致；`auto` = 装了就用 | `tests_p0.py` 3 条（没装 tiktoken 自动 SKIP） |
+| 4 | 冷日志专属 probe | `data/tasks.jsonl` 在 T450/T700/T850/T950 问一条**早被折叠、只在 cold.jsonl 里**的旧台账编号（`ngx-33` / `cert-55` / `mon-77` / `ngx-123`）；与"卡里也有"的金丝雀分开记；`--recall-max-tokens 0` 当消融 | 见下：开注入 4/4 命中，关闭 0/4 |
+
+**冷日志 probe 的消融（mock）**：`t1000`（开回查）4/4 `in_state_card=False, recalled=True, in_answer=True`；
+`--recall-max-tokens 0` 重跑 4/4 `recalled=False, in_answer=False`。这才构成「回查有收益」的管道证据（仍是 simulated）。
+顺带修了 mock 的一个污染：以前 mock 回复会回显 probe id（针本身就是 id），导致停掉回查也"答对"。
+
+## 事件字段（events.jsonl 每行，v1.2）
+
+| 字段 | 含义 |
+|---|---|
+| `sent_tokens` / `sent_est` | **发送前本地估算**（≤ `limit`） |
+| `cap` / `limit` | 硬上限 / 本地估算上限（= `cap / max(1+margin, calib_ratio)`） |
+| `api_prompt_tokens` | API 返回的 `prompt_tokens`；mock 下为 `null`（MISSING） |
+| `deviation_tokens` / `deviation_pct` | 真实 − 估算；mock 为 `null` |
+| `cap_exceeded_by_real_usage` | 真实 `prompt_tokens > cap` 时为 true（必须当事故记） |
+| `cached_tokens` / `cached_field` | 只取 API 字段；无字段写 `null`（MISSING）；`cached_field` 记命中哪条映射 |
+| `cache_fields_seen` | usage 里所有含 cache 的键（字段名没对上时排查用） |
+| `folds` / `fold_trigger` | 本轮折叠条数 / `cap_hard` \| `econ_gate` \| `below_gate` \| `none` |
+| `state_card_tokens` / `b_tokens` / `card_overflow` | 卡与 B 的估算，卡是否超硬上限 |
+| `degraded` / `cap_escalated` / `cap_before` | Guard 降级路径与升级记账 |
+| `ab_continuity` / `ab_bytes` | A+B 字节前缀连续性（`first/same/extend/rebuild`）与字节数 |
+| `retries` / `failed_attempts` | 重试次数 / 失败请求数（**未纳入预算**，报告单列） |
+| `calib_max_ratio` / `calib_samples` | 当前生效比率与已积累样本数（<10 时按 1.0） |
+| `recall` | `called`、`allowed_tokens`、`injected[{id,pointer,chars,snippet}]`、`missed`、`skipped_budget`、`injected_tokens`、`untrusted_marked` |
+| `probe` | 每个靶子（金丝雀 id 或冷日志 needle）：`in_state_card / in_recent_b / in_cold / recalled / recall_pointer / in_answer` |
+| `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
+| `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
+| `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
+
+## 本轮结果（全部 mock / simulated）
+
+| 运行 | 轮数 | cap | 折叠条 / 压缩事件 | AB extend / rebuild | 超限 | 说明 |
+|---|---|---|---|---|---|---|
+| smoke10 | 10 | 800 | 0 / 0 | 9 / 0 | 0 | 10 轮不触发压缩 |
+| tight500 | 10 | 500 | 18 / 2 | 7 / 2 | 0 | 第 10 轮 probe 注入 114 tokens（allowed 207），回查命中 |
+| t50 | 50 | 800 | 89 / 8 | 41 / 8 | 0 | 5 次 `econ_gate` + 3 次 `cap_hard` |
+| t1000 | 1000 | 800 | 1998 / 288 | 711 / 287 | 0 | 每 100 轮 prompt ≈ 44–48k，线性；T10/T600/T1000 金丝雀回查注入 1/4/5 条，T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级 |
+| strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377` |
+
+`tests_p0.py`：**52 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
+升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
+恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条）。
+`tests_cli.py`：6 条全过（含 `cli verify` 现在 9 条检查）。
+
+> **mock 只证明管道与数据格式**：usage 是估算、`cached` 与 `api_prompt_tokens` 为 MISSING，
+> 表里所有数字均为 `simulated`，**不构成"真实 API 千轮证明"，也不构成"高缓存已证明"**。
+> 真实结论只看 `--provider openai` 或 `--provider mimo` 跑出的 `usage_source=api_usage`。
+
+## provider：openai / mimo（都走 OpenAI 兼容协议）
+
+`--provider openai` 是"按 OpenAI 协议发请求"，不是"只能调 OpenAI"；任何 OpenAI 兼容端点都行。
+`--provider mimo` 是同一协议下的小米 MiMo 预设（2026-12 核对官方文档）：
+
+| 项 | MiMo 值 | 备注 |
+|---|---|---|
+| Base URL（默认） | `https://api.xiaomimimo.com/v1` | 设了 `OPENAI_BASE_URL` 以环境变量为准 |
+| 模型（默认） | `mimo-v2.6-flash` | pro 更贵；`OPENAI_MODEL` 可覆盖 |
+| Key | `OPENAI_API_KEY` | 控制台按量计费的 `sk-xxx`；`Authorization: Bearer` 官方支持 |
+| 请求体 | `max_completion_tokens: 256` + `thinking: {"type":"disabled"}` | MiMo 不认 `max_tokens`；v2.6 默认开思考会**强制 temperature=1.0** 并输出 reasoning tokens，故显式关闭 |
+| 缓存字段 | `usage.prompt_tokens_details.cached_tokens` | 与 OpenAI 同名，`extract_cached()` 第一个映射就命中 |
+
+价目（2026-12 国内按量，元/百万 token）：v2.6-flash 输入未命中 1.00 / 命中 0.02 / 输出 2.00；
+v2.6-pro 为 3.00 / 0.025 / 6.00。real50 用 flash 约几毛钱。
+
+```bash
+export OPENAI_API_KEY=sk-xxx        # MiMo 控制台 key
+python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50_mimo \
+  --provider mimo --budget-tokens 300000 --degrade stop
+```
+
+注意：MiMo 的 v2.6 系列"思考模式不支持自定义 temperature"，已通过 `thinking.type=disabled` 关掉；
+real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `cached_field` 为
+`prompt_tokens_details.cached_tokens`。
+
+## P0 状态
+
+| P0 | 状态 | 做法 | 怎么验 |
+|---|---|---|---|
+| 1 经济学门禁 + 状态卡硬预算 | 已修 | soft/low 双水位；`(H−L)·d·R > H·coeff` 才主动压；卡硬上限 + 优先级裁剪；`cap_too_tight_for_compaction` | `tests_p0.py`；tight500 / strict350 |
+| 2 真实 usage 对账 | 已修（待真实数据） | `sent` 只作发送前估算；记 `api_prompt_tokens`/偏差；`cap_exceeded_by_real_usage`；标定需 ≥10 样本 + 滚动窗口；cached 多映射 | `tests_p0.py`；需 real50 产出真实偏差 |
+| 3 冷日志最小回查 | 已修 | probe 轮按金丝雀检索 cold，片段 ≤500 tokens 且 ≤ 本轮余量，包 `<retrieved_log>` 标 untrusted，不写回 B | tight500 / t1000 的 probe 表 |
+| 4 Guard 降级出口 | 已修 | `trim_card → escalate_cap（受 max-escalations 与 cap_hard_max 双顶）→ stop`；prefix 变化直接 fail-closed | strict350；`tests_p0.py` 升级硬顶 3 条 |
+
+## 剩余 Known Bugs（不阻塞 real50）
+
+1. **probe 作答未自动评分**：只记 `in_answer`（事实串是否出现在回复里），"答非所问 / 编造"仍需人工看 `answer_excerpt`。
+2. **mock 不模拟缓存**：`cached_tokens` 恒 MISSING，缓存命中只能在 real50 里看。
+3. **重试/失败请求未入预算**：只记次数；若供应商计费，实际成本会高于报告累计值（报告已单列提示）。
+4. **工具尾 R 未实现**：当前任务无工具调用；接工具时 R 必须放 D 之后、不写回 B。
+5. **锚定只覆盖"入卡"**：拒入逻辑已就位（`admit_card_line`），但当前 harness 没有"模型提案改卡"的输入通道，
+   所以 `card_rejected` 在 mock 里恒 0——接真实模型后若有"模型建议写卡"的路径，要走同一个函数。
+6. **单写锁不防多进程"读-改-写"竞争**：锁只挡并发写者；没做乐观版本号（state.version）。当前单进程顺序跑够用。
+
+## real50 准备清单（按顺序勾）
+
+口径细则见 `docs/THOUSAND_TURN_PROTOCOL.md` A.7。
+
+- [ ] 固定 `OPENAI_MODEL` / 温度（harness 写死 0）/ provider / 价目表，中途不换
+- [ ] `--cap 8000 --degrade stop --budget-tokens 300000`，输出到 `runs/real50`（与 mock 目录分开）
+- [ ] 跑前 `python3 tests_p0.py` 全绿；报告里记 `harness.py` sha256
+- [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前单独一组，T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
+- [ ] 若 `deviation` 大：看 `calib_samples` 是否到 10、`cached_field` 是否命中；若 `cached` 长期 0：先查布局（rebuild 次数）与缓存 TTL（`ts_start` 间隔），再看字段映射
+- [ ] 连续跑，`ts_start` 间隔不要跨过缓存 TTL
+- [ ] **回查真假分开记**：只有 `recall.injected` 非空 + `pointer` 以 `cold://` 开头 + `probe.in_state_card == false` + `in_answer == true` 才记真回查；`in_state_card == true` 答对只算状态卡命中。cap 8000 跑 50 轮若未触发压缩，`recall.injected` 为空是预期，报告写「未验证」而不是成功/失败
+- [ ] **失败请求口径**：`--budget-tokens` 只覆盖成功响应 usage，不是财务硬上限；报告里的「失败/重试请求 N 次（未纳入预算）」必须保留，供应商计费时用账单补记或写明未计入
+- [ ] probe 轮人工复核 `answer_excerpt`：答对 / 说查不到 / 编造
+- [ ] 只有 200/1000 才做回查收益证明：先补「状态卡里没有、只在冷日志里的旧路径/旧命令」细节 probe，并加 `--recall-max-tokens 0` 消融对照（开注入答对 + 关注入答不出）
+
+跑完后拆标定窗口的速查（按 `events.jsonl`）：
+
+```bash
+python3 - <<'PY'
+import json, statistics as st
+evs=[json.loads(l) for l in open('runs/real50/events.jsonl',encoding='utf-8')]
+evs=[e for e in evs if e.get('usage_source')=='api_usage']  # mock 的 calib_samples 恒 0，别拿来分组
+print('real events:', len(evs))
+# 事件里的 calib_samples 是“响应后”的样本数；请求时样本数 = 该值-1，
+# 所以 T1-T10 的请求都按 1.0 放行（样本数 <= 10 归入标定前）。
+for name,sub in [('T1-T10 标定前',[e for e in evs if (e.get('calib_samples') or 0) <= 10]),
+                 ('T11+ 标定后',[e for e in evs if (e.get('calib_samples') or 0) > 10])]:
+    d=[e['deviation_pct'] for e in sub if e.get('deviation_pct') is not None]
+    print(name, 'n=',len(sub), 'dev% median=', st.median(d) if d else 'MISSING',
+          'max=', max(d) if d else 'MISSING',
+          'real_over=', sum(1 for e in sub if e.get('cap_exceeded_by_real_usage')))
+PY
+```

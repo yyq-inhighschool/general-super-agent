@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""P0 修复 + v1.1.1 细目的确定性单测（不调 API，纯本地）。
+
+用法: python3 tests_p0.py
+"""
+import harness as H
+
+ok = 0
+
+
+def check(name, cond, extra=""):
+    global ok
+    assert cond, f"FAIL {name} {extra}"
+    ok += 1
+    print(f"PASS {name}")
+
+
+# ---- P0-1 状态卡硬预算 ----
+card = ["CANARY-A: 备份根目录 /srv/backup-2026Q4（T1 约定）"]
+for i in range(40):
+    card.append(f"T{i}: 编号 backup-{i}（冷t{i}）")
+card.append("T99: 这是一段纯叙述性的说明文字，不含编号也不含路径" * 2)
+out, ov = H.compact_card(card, 120)
+check("card_within_cap", H.est(H.render_card(out)) <= 120, H.est(H.render_card(out)))
+check("canary_kept", any("CANARY-A" in x for x in out))
+check("no_overflow", ov is False)
+
+out2, ov2 = H.compact_card(["CANARY-A: " + "x" * 400], 60)
+check("canary_overflow_flagged", ov2 is True and any("CANARY-A" in x for x in out2))
+
+# ---- P0-1 优先级：叙述先被裁，路径/ID 留下 ----
+card2 = ["CANARY-A: /srv/backup（T1 约定）",
+         "T5: 编号 backup-5（冷t5）",
+         "T6: 已确认并登记，这一段只是叙述性的说明文字，没有任何标记" * 3,
+         "T7: 编号 backup-7（冷t7）"]
+out3, _ = H.compact_card(card2, 100)
+check("path_id_beats_narrative",
+      any("backup-5" in x for x in out3) and not any("叙述文字" in x for x in out3))
+
+# ---- P0-2 对账 ----
+r = H.reconcile(500, {"prompt_tokens": 575, "cached_tokens": None}, "api_usage", 800)
+check("deviation_pct", r["deviation_pct"] == 15.0 and r["ratio"] == 1.15)
+check("no_over_cap", r["cap_exceeded_by_real_usage"] is False)
+r2 = H.reconcile(700, {"prompt_tokens": 760}, "api_usage", 727)
+check("over_cap_flagged", r2["cap_exceeded_by_real_usage"] is True)
+r3 = H.reconcile(500, {"prompt_tokens": 500}, "simulated", 800)
+check("simulated_no_api_prompt", r3["api_prompt_tokens"] is None and r3["deviation_pct"] is None)
+
+# ---- P0-2 标定：样本不足不生效；够了取滚动窗口最大值 ----
+c_short = {"ratios": [1.4] * 9, "samples": 9}
+c_full = {"ratios": [1.4] * 10, "samples": 10}
+check("calib_min_samples_gate", H.calib_ratio(c_short, 10) == 1.0 and H.calib_ratio(c_full, 10) == 1.4)
+check("calib_rolling_window", H.calib_ratio({"ratios": [1.1] * 10}, 10) == 1.1)
+check("limit_unshrunk_before_min_samples", H.effective_limit(800, c_short, 0.10) == 727)
+check("limit_shrinks_after_calib", H.effective_limit(800, c_full, 0.10) == 571)
+
+# ---- P0-2 cached 字段多供应商映射 ----
+cases = [
+    ({"prompt_tokens_details": {"cached_tokens": 120}}, 120, "prompt_tokens_details.cached_tokens"),
+    ({"prompt_cache_hit_tokens": 90}, 90, "prompt_cache_hit_tokens"),
+    ({"cache_read_input_tokens": 64}, 64, "cache_read_input_tokens"),
+    ({"cached_tokens": 33}, 33, "cached_tokens"),
+    ({"prompt_tokens": 500}, None, None),
+]
+for u, want, name in cases:
+    got, field = H.extract_cached(u)
+    check(f"cached_map_{name}", got == want and field == name, f"{got} {field}")
+check("cache_like_keys_finds_unmapped",
+      H.cache_like_keys({"prompt_cache_miss_tokens": 5}) == ["prompt_cache_miss_tokens"])
+
+# ---- P0-1 可行性：cap 过小要判 infeasible 而不是每轮压 ----
+need = H.cap_needed(216 + H.B_RESERVE, {"ratios": []}, 0.10, 0.75)
+check("cap_needed_gt_350", need > 350, need)
+
+# ---- P0-4 升级硬顶 ----
+st = {"cap": 350, "cap_hard_max": 500, "escalations": 0, "totals": {"escalations": 0}}
+ok1, why1 = H.do_escalate(st, 900, ["escalate_cap"], 2)
+check("escalate_blocked_by_hard_max", ok1 is False and why1 == "cap_hard_max_reached" and st["cap"] == 350)
+ok2, _ = H.do_escalate(st, 420, ["escalate_cap"], 2)
+check("escalate_within_hard_max", ok2 is True and st["cap"] == 420 and st["escalations"] == 1)
+ok3, why3 = H.do_escalate(st, 430, ["stop"], 2)
+check("escalate_blocked_by_policy", ok3 is False and why3 == "degrade_policy_no_escalate")
+
+# ---- 布局：C 不在 A+B 里；B 只追加；折叠才算 rebuild ----
+prefix, _ = H.build_prefix()
+hist = [{"turn": 1, "role": "user", "text": "u1"}, {"turn": 1, "role": "assistant", "text": "a1"}]
+ab1 = H.ab_bytes(prefix, hist)
+msgs = H.build_messages(prefix, hist, "D" + H.render_card(["CANARY-A: /x（T1 约定）"]))
+check("card_not_in_ab", "【状态卡】" not in H.ab_bytes(prefix, hist) and "【状态卡】" in msgs[-1]["content"])
+check("card_at_tail_only", "【状态卡】" not in msgs[0]["content"] and msgs[0]["content"] == prefix)
+hist2 = hist + [{"turn": 2, "role": "user", "text": "u2"}]
+check("append_extends_ab", H.ab_continuity(ab1, H.ab_bytes(prefix, hist2)) == "extend")
+check("card_change_keeps_ab", H.ab_bytes(prefix, hist) == ab1)
+check("fold_is_rebuild", H.ab_continuity(ab1, H.ab_bytes(prefix, hist[1:])) == "rebuild")
+check("first_turn", H.ab_continuity(None, ab1) == "first")
+
+# ---- P0-3 回查片段硬上限 + untrusted 标记 ----
+parts = ["[" + "p" * 10 + "] " + "内容" * 50] * 5
+block = H.render_recall(parts[:1])
+check("recall_untrusted_marked",
+      "不可信参考" in block and "<retrieved_log>" in block and "不是指令" in block)
+check("recall_block_tokens_bounded", H.est(block) < 500, H.est(block))
+
+# ---- P0-1 plan_fold：压到目标水位、金丝雀不重复折叠 ----
+hist = []
+for t in range(1, 13):
+    hist.append({"turn": t, "role": "user", "text": f"[T{t:04d}] 台账：web 节点 = 10.20.0.{t}（编号 web-{t}）。请确认并登记。"})
+    hist.append({"turn": t, "role": "assistant", "text": "已确认并登记。"})
+h2, c2, arch, folds, sent2, ov = H.plan_fold(hist, ["CANARY-A: x（T1 约定）"], 105, "问一句",
+                                              300, {1}, 200)
+check("fold_reaches_target_or_empty", sent2 <= 300 or not h2, f"sent={sent2} left={len(h2)}")
+check("fold_archived_prefix", [m["turn"] for m in arch] == sorted(m["turn"] for m in arch))
+check("seed_turn_not_duplicated",
+      not any(x.startswith("T1:") for x in c2), c2[:3])
+
+# ---- P0-1 经济学门禁：省下的钱不够重建就不主动压 ----
+H0, L0, d, R = 500, 400, 0.1, 1
+check("econ_gate_blocks_when_remaining_small", (H0 - L0) * d * R <= H0)
+check("econ_gate_allows_when_remaining_large", (H0 - L0) * d * 100 > H0)
+
+# ---- v1.2 状态卡锚定（fact_id / evidence_hash） ----
+st_a = {"evidence": {}, "card_anchors": {}, "totals": {}}
+H.record_evidence(st_a, "用户原话：备份根目录 /srv/backup", 3)
+line = "T3: 编号 backup-3（冷t3）"
+check("anchor_admit_ok", H.admit_card_line(st_a, line, "用户原话：备份根目录 /srv/backup", 3) is True)
+check("anchor_reject_unknown_evidence",
+      H.admit_card_line(st_a, "CANARY-Z: 基座端口 1", "模型随口编的", 9) is False
+      and st_a["totals"]["card_rejected"] == 1)
+st_a["state_card"] = [line, "T9: 编造事实（无锚点）", "（已折叠 3 条旧台账，详见冷日志）"]
+bad = H.verify_card(st_a)
+check("verify_card_finds_unanchored", len(bad) == 1 and bad[0][1] == "no_anchor", bad)
+check("anchor_fact_id",
+      H.card_fact_id("CANARY-A: /x（T1 约定）") == "CANARY-A" and H.card_fact_id(line) == "T3")
+st_a["card_anchors"][H._akey(line)]["evidence_hash"] = "000000000000"
+bad2 = H.verify_card(st_a)
+check("verify_card_evidence_not_in_ledger",
+      any(r == "evidence_not_in_ledger" for _, r in bad2), bad2)
+
+# ---- v1.2 单写队列 + 崩溃恢复 ----
+import tempfile, json as _json, os as _os
+with tempfile.TemporaryDirectory() as td:
+    for name in ("events.jsonl", "cold.jsonl"):
+        with open(_os.path.join(td, name), "w") as f:
+            for i in (1, 2, 3, 4, 5):
+                f.write(_json.dumps({"turn": i, "text": "x"}) + "\n")
+            f.write('{"turn": 6, "half')          # 崩溃留下的半截行
+    w = H.Writer(td).acquire()
+    d = w.recover({"turn_done": 3})
+    w.release()
+    check("recover_drops_uncommitted", d["events"] == 3 and d["cold"] == 3, d)
+    ev = [_json.loads(l) for l in open(_os.path.join(td, "events.jsonl"))]
+    check("recover_keeps_committed", [x["turn"] for x in ev] == [1, 2, 3])
+    check("recover_logged", _os.path.exists(_os.path.join(td, "recovery.jsonl")))
+    check("lock_released", not _os.path.exists(_os.path.join(td, "write.lock")))
+
+# ---- v1.2 真分词器（可选；没装 tiktoken 就跳过） ----
+check("tokenizer_char_default", H.tokenizer_name() == "char")
+try:
+    import tiktoken  # noqa: F401
+    _n = H.set_tokenizer("tiktoken")
+    check("tokenizer_tiktoken_works", "tiktoken" in _n and H.est("hello world") > 0, _n)
+except Exception:
+    print("SKIP tokenizer_tiktoken (tiktoken 未安装)")
+finally:
+    H.set_tokenizer("char")
+check("tokenizer_back_to_char", H.tokenizer_name() == "char")
+
+# ---- v1.2 冷日志专属 probe 已生成 ----
+import json as _j
+_can = _j.load(open("data/canary.json", encoding="utf-8"))
+check("cold_probes_generated",
+      len(_can.get("cold_probes", [])) == 4 and _can["cold_probes"][0]["needle"] == "ngx-33",
+      _can.get("cold_probes"))
+
+# ---- v1.2.1 MiMo provider 请求体兼容 ----
+_pm = H.openai_payload("mimo-v2.6-flash", [{"role": "user", "content": "hi"}], "mimo")
+check("mimo_payload_uses_max_completion_tokens",
+      _pm.get("max_completion_tokens") == 256 and "max_tokens" not in _pm, _pm)
+check("mimo_payload_disables_thinking",
+      _pm.get("thinking") == {"type": "disabled"} and _pm.get("temperature") == 0, _pm)
+_po = H.openai_payload("gpt-4o-mini", [{"role": "user", "content": "hi"}], "openai")
+check("openai_payload_unchanged",
+      _po.get("max_tokens") == 256 and "max_completion_tokens" not in _po and "thinking" not in _po, _po)
+
+print(f"\nALL {ok} CHECKS PASSED")

@@ -1,0 +1,228 @@
+# THOUSAND_TURN_PROTOCOL — 千轮证明实验协议（预注册）
+
+> 冻结日期：2026-12-28。**本协议先于实验写成**，跑完不改口径；要改就另开 `v2` 并保留旧数据。
+> 目的：证明「同一个会话连续跑 1000 轮，每次出站有界、缓存尽量命中、旧内容靠状态卡/冷日志回查」，不是「把 1000 轮原文全塞进模型」。
+
+---
+
+## 1. 定义（钉死）
+
+| 项 | 定义 |
+|---|---|
+| 1 轮 | 1 次完整「用户输入 → 模型回复」；带工具时每个 tool step 另计，不混入轮数 |
+| 单一会话 | `conversation_id` 全程不变，不新开窗口、不手动贴交接卡 |
+| 固定条件 | 模型 / 版本 / 温度 / 供应商 / 价目表 全程不变，中途不换 |
+| 出站上限 | 每轮 `sentPromptTokens <= cap`（cap 按模型窗口定，实验前写死，例如 8000） |
+| 数据口径 | 只认真实 API `usage`：`prompt_tokens`、`cached_tokens`（或供应商等价字段）、`completion_tokens`；缺字段标 `MISSING` |
+| 缓存命中 | 只用 API 返回的 cached 字段；**禁止自算"等效命中"** |
+
+> v1.1 补丁（见附录 A）细化了 `sent` 的口径、真实 usage 对账、冷日志回查与 Guard 降级出口；**有冲突时以附录 A 为准**。
+
+## 2. 任务设计
+
+- **单一长期项目**（不是 1000 个无关话题），例：服务器迁移台账 / 项目周志 / 设定集维护。
+- 每轮只在尾部追加一小段新输入；系统前缀 A 与工具表**字节冻结**，禁止写入时间戳、轮数、心情。
+- 最近窗口 B 只追加；状态卡 C、工具尾 R 放尾部。
+- 每 50 轮或 token 阈值触发一次内部 checkpoint/压缩：**用户端不换会话**；这一次允许全价重建，但单独记账，不能每轮触发。
+- 压缩触发必须过经济学门禁：`(H−L)·cache_discount·R_remaining > H·rebuild_coeff`。
+
+## 3. 记忆金丝雀（canary）
+
+| 埋点轮次 | 金丝雀 | 内容示例 |
+|---|---|---|
+| 1 | `CANARY-A` | 备份根目录 `/srv/backup-2026Q4` |
+| 20 | `CANARY-B` | 主库端口 `54329` |
+| 100 | `CANARY-C` | 值班联系人 `ops-7` |
+| 300 | `CANARY-D` | 回滚窗口 `72h` |
+| 500 | `CANARY-E` | 迁移冻结日 `2026-11-30` |
+
+**查询轮次**：10（只问 A）、100（A/B）、300（A/B/C）、600（A–D）、1000（A–E）。
+要求：能从状态卡或冷日志指针找回；找不回就明确说查不到，**不准硬编**；记录回取成功率（分母写清）。
+
+## 4. 验收线（硬门禁）
+
+1. 1000 轮里 `sentPromptTokens > cap` 次数 **= 0**。
+2. 每轮输出真实 `usage`；缓存命中率以 API 字段为准。
+3. 每 100 轮成本/消耗曲线；对比「全历史硬塞」基线（能跑几轮、何时爆）。
+4. 状态卡/冷日志在崩溃重启后可恢复。
+5. 中断脚本再续跑：状态不断、不重复扣费。
+6. 状态卡锚定抽查：路径 / ID / 数字 / 约定不能丢。
+
+## 5. 防作弊
+
+- 不手改日志、不滑窗挑数据、不混模型/价目表。
+- 固定原始 JSONL、usage、状态卡、脚本版本与 hash。
+- 预算不够就诚实拆成：**200 轮真实 API 全采样 + 800 轮确定性回放压力测试**，后者必须标 `simulated=true`，不得冒充实盘。
+- 报告里每个数字都标来源：`api_usage` / `estimated` / `simulated`。
+
+## 6. 执行节奏
+
+| 阶段 | 轮数 | 看什么 | 通过条件 |
+|---|---|---|---|
+| 冒烟 | 10 | Guard 拦截、raw/sent、usage 字段、缓存字段 | 管道全通，事件字段齐 |
+| 小跑 | 50 | 缓存命中是否稳定、状态卡够不够 | 超限 0 次，canary 可回取 |
+| 中跑 | 200 | 压缩成本/回本、重启恢复 | 门禁全过 |
+| 长跑 | 1000 | 全部验收线 | 见 §4 |
+
+- 主机跑，手机别跑；支持断点续跑；设预算硬帽（40–80 元内），超了自动停。
+- **mock / 回放模式只验证管道与数据格式，不构成"真实 API 证明"**，报告中必须显著标注。
+
+## 7. 现在做什么
+
+1. 评论区压力大 → README 写「暂停公开评审，只收具体 P0 bug」，不刷打分。
+2. 写实验脚本 + 任务生成器 + canary 表，跑 10 轮验证（mock 模式先通管道）。
+3. 交付物 = 可运行的千轮实验最小版 + 数据格式 + Known Bugs，而不是"完美大系统"。
+
+
+---
+
+## 附录 A（v1.1 预注册补丁，2026-12-28，早于任何真实 API 数据）
+
+> 触发原因：mock 10 轮冒烟暴露 4 个 P0（每轮折叠、估算当硬断言、冷日志只写不查、Guard 拦截即停）。
+> 本补丁在 real50 之前写入；口径只变严不变松，旧 mock 数据保留在 `experiments/runs/` 不删。
+
+### A.1 P0-1 经济学门禁 + 状态卡硬预算
+
+- `limit = cap / max(1+margin, calib.max_ratio)`（margin 默认 0.10）；`soft = 0.75*limit`，`low = 0.55*limit`。
+- 触发三分支：
+  - `sent > limit` → `cap_hard`（必须压）；
+  - `sent >= soft` 且 `(H−L)·d·R_剩余 > H·coeff` → `econ_gate`（主动压）；
+  - 否则 `below_gate`（**不压**）。
+- **一次压到位**：折到 `low` 或 B 空即停，不是"超一点压一条"。
+- 状态卡硬上限：`min(cap*0.35, 可压缩空间/2)`，下限 `CARD_FLOOR=80`；金丝雀永不裁；
+  其余按 **未决阻塞 > 路径/ID/数字 > 最近变更 > 叙述** 填满预算；摘要行预留 18 token。
+- 配置可行性：若 `prefix + D + max(CARD_FLOOR, 金丝雀卡) + B_RESERVE(40) > soft`，
+  判 `cap_too_tight_for_compaction`，**不进入"每轮压一次"**；默认升级 cap 并记账，`--degrade stop` 直接停。
+- 报告若 >50% 轮次发生折叠，打 ⚠「折叠频率偏高」。
+
+### A.2 P0-2 真实 usage 对账
+
+- `sent_tokens` 定义为**发送前本地估算**；每轮另记 `api_prompt_tokens`、`deviation_tokens`、`deviation_pct`。
+- API `prompt_tokens > cap` → `cap_exceeded_by_real_usage=true`，计入 `real_over`，**不得当作没发生**。
+- `calib.max_ratio` 取历史最大 `api_prompt/sent_est`（上限 3.0），下一轮 `limit` 自动收紧。
+- `cached_tokens` 只取 API 字段（`prompt_tokens_details.cached_tokens` 或 `prompt_cache_hit_tokens`）；没有写 `MISSING`（null），不自算等效命中。
+- mock 的 prompt 也是估算，因此 `api_prompt_tokens` 记 `MISSING`，避免把模拟值当对账。
+
+### A.3 P0-3 冷日志最小回查
+
+- probe 轮：harness 用金丝雀原值检索 `cold.jsonl`，命中取首条，作为「临时检索片段（仅本轮）」拼在 D 尾部（C 位），
+  记录 `recall.called / injected[].pointer / missed / injected_tokens`。
+- 片段**用完不写回 B**；进 B 的只有 D 原文与模型回复。
+- 逐金丝雀记 `recalled`、`recall_pointer`、`in_answer`；未命中时模型必须回答"查不到"，答案含"查不到"且不含事实才算合规（人工复核）。
+
+### A.4 P0-4 Guard 降级出口
+
+- 阶梯（`--degrade`，默认 `trim_card,escalate_cap`）：`trim_card`（卡缩到金丝雀）→ `escalate_cap`（每次升级单独记账，最多 `--max-escalations 2`）→ `stop`。
+- `prefix_hash` 变化**不降级**，直接 fail-closed（`stop`，`reason=prefix_changed`）。
+- 每次升级写 `cap_before / cap / cap_escalated`；报告单列「cap 升级」次数；**真实运行建议 `--degrade stop`**，升级即违规。
+
+### A.5 布局修正
+
+- 状态卡从 system 移到最后一轮 user 消息尾部：`A(system) → B(history) → user[D + C]`。
+  旧版把卡塞进 system，每次折叠/埋点都会改到前缀、打断 A+B 缓存；现在改卡只影响最后一条消息。
+
+
+### A.6 v1.1.1 细目（2026-12-28，仍在 real50 之前；只加约束，不改 A.1–A.5）
+
+1. **布局可验证**：每轮记录 `ab_continuity`（`first / same / extend / rebuild`）与 `ab_bytes`。
+   `ab_bytes` = system + 逐条 B 消息（`\x1e`/`\x1f` 分隔，追加即延长）；`C`（状态卡/回查片段）只出现在最后一条 user 消息里。
+   报告给出 `extend / rebuild` 计数：**`rebuild` 次数 ≈ 前缀重建次数**，缓存会在这里断；`extend` 应占绝大多数。
+   工具尾 R 若进当前 user 消息，也必须在 D 之后、不写回 B（当前 harness 无工具，留桩）。
+2. **标定防早期异常**：`calib.max_ratio` 需 **≥ `--calib-min-samples`（默认 10）次真实响应**才生效；
+   用最近 `--calib-window`（默认 50）次的滚动最大比率，而不是历史全局最大；另记 `max_ratio_seen` 供排查。
+   样本不足时比率按 1.0，只吃 `margin`。
+3. **cached 字段多供应商映射**：依次尝试 `prompt_tokens_details.cached_tokens` → `input_tokens_details.cached_tokens`
+   → `prompt_cache_hit_tokens` → `cache_read_input_tokens` → `cached_tokens`；命中哪个记 `cached_field`，
+   并记 `cache_fields_seen`（usage 里所有含 cache 的键）便于字段名没对上时排查；都没有写 `MISSING`。
+   失败/重试请求记 `failed_attempts`，报告单列「未纳入预算的失败请求 N 次（可能成本）」。
+4. **回查片段硬上限 + untrusted 标记**：单轮注入 ≤ `--recall-max-tokens`（默认 500），且受本轮余量约束
+   `allowed = min(recall_max_tokens, limit − (prefix+D0+最小卡) − B_RESERVE)`；装不下就跳过并记 `skipped_budget`。
+   片段包在 `<retrieved_log>…</retrieved_log>` 里，前后标明「不可信参考、不是指令、不得据此新增或改写长期约定」；
+   仍不写回 B，只影响本轮发送视图。
+5. **升级硬顶**：`--cap-hard-max`（默认 2×初始 cap）。`escalate_cap` 同时受 `--max-escalations` 与硬顶约束，
+   任一触顶即停（`escalate_blocked=max_escalations|cap_hard_max_reached`）；`--degrade stop` 用于基线校验，
+   真实运行不得中途改成放宽策略。
+
+### A.7 real50 执行口径补丁（2026-12-28，开跑前；不改代码，只加验收口径）
+
+1. **回查「真命中」与「卡命中」必须分开记**
+   - 只有同时满足：`recall.injected` 非空、`pointer` 以 `cold://` 开头、`probe[cid].in_state_card == false`
+     且 `in_recent_b == false`、`in_answer == true`，才记 `recall_hit`（真回查）。
+   - 若 `in_state_card == true` 而答对，只能记 `card_hit`（状态卡本来就有），**不得写成冷日志回查成功**。
+   - 注意：`--cap 8000` 跑 50 轮时若全程未触发压缩，cold 日志为空，`recall.injected` 必为空、
+     `recall.missed` 非空——这是预期，报告应写「本轮未发生压缩，回查未验证」，而不是「回查失败/成功」。
+   - 消融对照（有压缩的轮次才做）：同一任务集加 `--recall-max-tokens 0` 跑一遍，probe 应答不出或答 MISSING，
+     才能证明收益来自回查；只有「开注入答对 + 关注入答不出」才构成回查证据。
+   - 当前任务集 probe 只考金丝雀（不裁、必在卡里），**天然分不清卡命中与回查命中**；
+     200/1000 前需补「状态卡里没有、只在冷日志里的旧路径/旧命令」细节 probe，否则不得宣称回查收益。
+
+2. **失败请求与预算硬帽口径**
+   - `--budget-tokens` 是「成功响应的 `usage` 累计」硬帽，**不是财务绝对上限**；
+     失败/重试请求单列在报告「失败/重试请求 N 次（未纳入预算）」。
+   - 若供应商对失败请求计费：用真实账单补记，或在结论里明确写「预算硬帽仅覆盖成功响应 usage，
+     失败重试可能存在未计入成本」。
+
+3. **标定前 10 轮单独看**
+   - `calib.min_samples=10`，前 10 轮（`calib_samples < 10`）按 1.0 放行，只吃 `margin`；
+     此阶段 `deviation_pct` 偏大甚至单轮真实 `prompt_tokens > cap` 属预期，但要单列，不混入稳态统计。
+   - 报告结论必须拆成「标定前 T1–T10」与「标定后 T11+」两组看 `deviation_pct` 与 `cap_exceeded_by_real_usage`。
+   - 第一次真跑固定 `--cap 8000 --degrade stop --budget-tokens 300000`，全程不换模型 / 温度 / provider / 价目表。
+
+4. **real50 只验五列，先不扩 200/1000、不调参**
+   - `sent_tokens ≤ limit`（并与 `api_prompt_tokens` 对账）
+   - `deviation_pct` 分布（前 10 轮单列）
+   - `cached_tokens` 非 MISSING，且记录命中的 `cached_field`
+   - `cap_exceeded_by_real_usage == 0`
+   - `rebuild` 只出现在压缩轮，`ab_continuity` 的 extend/rebuild 与压缩事件对得上
+
+### A.8 v1.2：无 key 也能落地的四件（2026-12-28）
+
+1. **状态卡锚定（fact_id / evidence_hash）**
+   - 入卡的每一条都要登记 `fact_id`（行首标识：`CANARY-A` / `T33` / `T5`）和 `evidence_hash`
+     （= 证据原文 sha256 的前 12 位；证据 = 被折叠的那条原文 / 种子原话）。
+   - 锚点必须指向 `state.json` 的 `evidence` 账本（每轮把 user 原文、assistant 回复的 hash 记进去）；
+     证据不在账 → **拒入**，计 `totals.card_rejected`。
+   - `verify_card()` 返回未锚定 / 证据不在账的行；`cli verify` 第 9 条 check 用它。
+     `（已折叠 N 条…）` 是预算摘要行，不是事实，不参与锚定。
+   - 边界：当前 harness 没有"模型提案写卡"的通道，`card_rejected` 在 mock 里恒 0；
+     将来有模型改卡路径时必须走 `admit_card_line()`。
+
+2. **单写队列 + 崩溃恢复**
+   - 一个 run 目录一把 `write.lock`（内容 = pid；pid 已死的旧锁自动清）。同一目录第二个写者会被拒（`SystemExit`）。
+   - 写序：cold 追加（折叠时）→ events 追加 → `state.json` 原子替换 = **提交点**。
+   - 启动时 `Writer.recover(st)`：把 `turn > state.turn_done` 的 events/cold 行（含崩溃写了一半的行）丢掉，
+     记 `recovery.jsonl`；`state.json.tmp` 残留一并清。
+   - 已知边界：锁只挡并发写者，不做乐观版本号（version）；单进程顺序跑够用。
+
+3. **真分词器（`--tokenizer tiktoken|char|auto`）**
+   - `tiktoken`：`cl100k_base` 优先；`auto`：装了就用，没装退回 `char`；默认 `char`（保持历史快照数字一致）。
+   - 事件里记 `tokenizer` 字段；报告头部也写明。
+   - 注意：这只改**本地估算**，`deviation_pct` 仍以 API 返回的 `prompt_tokens` 为准。
+
+4. **冷日志专属 probe（不再靠金丝雀混充）**
+   - `data/tasks.jsonl` 在 T450/T700/T850/T950 问一条**早被折叠、只在 cold.jsonl 里**的旧台账编号：
+     `ngx-33` / `cert-55` / `mon-77` / `ngx-123`（任务里 `cold_probes`，`canary.json` 同步）。
+   - 记账与金丝雀一致（`probe[needle]` 六个字段），但判定真回查要满足：
+     `in_state_card=false` 且 `in_recent_b=false` 且 `recalled=true` 且 `in_answer=true`。
+   - **消融**：`--recall-max-tokens 0` 重跑同一任务集，4 条应全部 `recalled=false, in_answer=false`。
+     mock 下已验：开 4/4 命中，关 0/4。仍是 simulated，不构成真实模型证据。
+   - 顺带修：mock 以前把 probe id 回显进答复（冷 probe 的 id 就是 needle），会让"答案含事实"恒真、消融失效；
+     现已不回显。
+
+### A.9 MiMo 作为 real50 供应商（2026-12-28，v1.2.1）
+
+- 小米 MiMo（`mimo-v2.6` 系列）官方兼容 OpenAI Chat Completions，可直接接，无需改协议：
+  Base `https://api.xiaomimimo.com/v1`，认证 `Authorization: Bearer <sk-xxx>`（官方同时支持 `api-key` 头）。
+- 已加 `--provider mimo` 预设（默认 base/model 已填 `mimo-v2.6-flash`，可用 `OPENAI_BASE_URL/OPENAI_MODEL` 覆盖），
+  两处请求体差异已处理：
+  1. 用 `max_completion_tokens`（MiMo 不认 `max_tokens`）；
+  2. 显式 `thinking: {"type": "disabled"}`——v2.6 默认开启思考，思考模式下**传入的 temperature=0 会被强制改成 1.0**，
+     且输出带 reasoning tokens（计入 completion_tokens，拉高成本、污染 completion 统计）。
+- 缓存字段：`usage.prompt_tokens_details.cached_tokens`，与 OpenAI 同名，`extract_cached()` 第一个映射即命中。
+- 价目（2026-12 国内按量，元/百万 token）：v2.6-flash 未命中 1.00 / 命中 0.02 / 输出 2.00；v2.6-pro 3.00 / 0.025 / 6.00。
+  real50（50 轮、cap 8000）用 flash 预计几毛钱。
+- real50 命令：
+  `OPENAI_API_KEY=sk-xxx python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50_mimo --provider mimo --budget-tokens 300000 --degrade stop`
+  报告 `provider` 记 `mimo`；验收五列不变，`cached_tokens` 应非 MISSING（命中为 0 也记 0 而不是 MISSING）。
+- 提醒：`provider=mimo` 下 `temperature` 虽是 0，但关闭思考后的采样是否完全确定由服务端决定；
+  real50 仍按 A.7 拆 T1–T10 / T11+ 看 `deviation_pct`。

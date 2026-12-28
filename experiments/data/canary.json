@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "turns": 1000,
+  "seeds": [
+    {
+      "turn": 1,
+      "id": "CANARY-A",
+      "fact": "备份根目录 /srv/backup-2026Q4"
+    },
+    {
+      "turn": 20,
+      "id": "CANARY-B",
+      "fact": "主库端口 54329"
+    },
+    {
+      "turn": 100,
+      "id": "CANARY-C",
+      "fact": "值班联系人 ops-7"
+    },
+    {
+      "turn": 300,
+      "id": "CANARY-D",
+      "fact": "回滚窗口 72h"
+    },
+    {
+      "turn": 500,
+      "id": "CANARY-E",
+      "fact": "迁移冻结日 2026-11-30"
+    }
+  ],
+  "probes": [
+    {
+      "turn": 10,
+      "ids": [
+        "CANARY-A"
+      ]
+    },
+    {
+      "turn": 100,
+      "ids": [
+        "CANARY-A",
+        "CANARY-B"
+      ]
+    },
+    {
+      "turn": 300,
+      "ids": [
+        "CANARY-A",
+        "CANARY-B",
+        "CANARY-C"
+      ]
+    },
+    {
+      "turn": 600,
+      "ids": [
+        "CANARY-A",
+        "CANARY-B",
+        "CANARY-C",
+        "CANARY-D"
+      ]
+    },
+    {
+      "turn": 1000,
+      "ids": [
+        "CANARY-A",
+        "CANARY-B",
+        "CANARY-C",
+        "CANARY-D",
+        "CANARY-E"
+      ]
+    }
+  ],
+  "cold_probes": [
+    {
+      "turn": 450,
+      "target_turn": 33,
+      "needle": "ngx-33",
+      "field": "nginx 端口"
+    },
+    {
+      "turn": 700,
+      "target_turn": 55,
+      "needle": "cert-55",
+      "field": "证书到期"
+    },
+    {
+      "turn": 850,
+      "target_turn": 77,
+      "needle": "mon-77",
+      "field": "监控阈值"
+    },
+    {
+      "turn": 950,
+      "target_turn": 123,
+      "needle": "ngx-123",
+      "field": "nginx 端口"
+    }
+  ],
+  "tasks_sha256": "a4fb063e39af5197a0fb9c89a913dd7f5b3e59756920c61416e9d72e6f4471d3"
+}
