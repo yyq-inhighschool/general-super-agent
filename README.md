@@ -79,7 +79,7 @@
 - 不是自动交易 / 自动支付 / 自动点按外挂；
 - 不是堆多 Agent、向量库、WAL/CAS/DAG 的 PPT 工程；
 - 不是靠编造命中率与节省倍数制造热度的仓库；
-- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测 + 9 条图片库单测 + 11 条图库表单测 + 10 条图库分类单测），**尚无一条真实 API 数据**；不是已实现产品。
+- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 107 条单测），**尚无一条真实 API 数据**；不是已实现产品。
 
 ## 6. Roadmap
 
@@ -90,25 +90,13 @@
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.7（mock 10 / 50 / 1000 轮、图片 9 轮、图片集 5 轮、图片库 126 轮、图库有界 127 轮、图库分类 127 轮管道通过，52 条单测 + 6 条 CLI 单测 + 11 条图片单测 + 8 条图片集单测 + 9 条图片库单测 + 11 条图库表单测 + 10 条图库分类单测），
-4 个 P0（经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口）已修，并补了 AB 前缀连续性记账、标定最小样本/滚动窗口、cached 多供应商映射、回查片段硬上限与 untrusted 标记、cap 升级硬顶；
-v1.2 又落了四件无 key 也能做的：状态卡 `fact_id/evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复扫描、`--tokenizer tiktoken` 真分词器、冷日志专属 probe 与 `--recall-max-tokens 0` 消融；对外入口是 `experiments/cli.py`（`run/status/verify/export/import`）；
-v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见实验 README 与协议 A.9）。
-v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文的是文字摘要（`--image-summary-max-tokens`，默认 80）；只在 `image_probe` 轮才回看原图，细读结果仅当轮注入、用完丢弃（`--image-max-views` 默认 8、`--image-view-max-tokens` 默认 200）；`cli verify` 第 10 条查「摘要在账、原图未进 history」（见协议 A.10）。
-v1.4 加**图片集**：同一轮 ≥2 张图标成一个图片集，合成一个硬上限 200 tokens 的文字块（最多展开 8 张；放不下就退成 id+指针，再放不下只计数），图再多也不会把上下文撑爆（见协议 A.11）。
-v1.5 加**图片库**：图再攒到上百张也只常驻磁盘（`state.images` 编号 1..N + `images/blobs/`），不占上下文；找旧图用 `image_find` 按关键词检索摘要（top-5、块 ≤ 160 tokens、仅本轮、不写 history），命中带 `[id]` 再 `image_probe` 看原图；`cli verify` 第 11 条查图库（见协议 A.12）。
-v1.6 治**图库堆积把缓存撑爆**：图库唯一账本移到磁盘上的语义表（每图一行：编号 / id / 标签 / 摘要 / 状态，**不进上下文**，每轮只追加变化行、超限自动压实）；`state.images` 只留最近 64 条热区、原图只留最近 96 张（更老的删原图、表行保留），`state.json` 与 `images/blobs/` 都不再随图库张数线性涨；表只在模型自己调 `image_find`（按关键词取行）或 `image_probe`（原图已清则按表那一行转述）时才取用（见协议 A.13）。
-v1.7 给**语义表分类分区**：每张图带 `cat`（值班 / 告警 / 发布 / 监控 / 其他，规则确定性），表拆成 `<run>/album/<cat>.tsv` 每类一个文件 + 每类一行的索引 `_index.tsv`；`image_find` 先 `mode=cats` 只取**分类目录**（每类一行、块 ≤ 120 tokens、不展开图片），再 `cat=<类>` **只打开那一类**去查（块 ≤ 160 tokens），一次读取最多是一类，不会一次把整库拖进上下文；不带 `cat` 的全库检索仍可用，命中跨类时附一行分布提示收窄（见协议 A.14）。
-**下一步是 real50**，在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
+**Phase 0 进展（2026-12-28，harness v1.7）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **107 条**单测全过（`tests_p0` 52、`tests_cli` 6、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 11、`tests_image_cats` 10），9 个 run 的 `cli verify` 均 11/11。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。
 
-**v1.3/v1.4 图片示例**（`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看；三张一起上传时合成图片集 `set-1`（见 `runs/setdemo`，130/200 tokens）：
+- **v1.1–v1.2**：4 个 P0 已修（经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口）；补 AB 前缀连续性记账、滚动窗口标定、cached 多供应商映射、回查片段硬上限与 untrusted 标记、cap 升级硬顶；状态卡 `fact_id / evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复扫描、`--tokenizer tiktoken`、冷日志专属 probe 与 `--recall-max-tokens 0` 消融。
+- **v1.2.1**：`--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见协议 A.9）。
+- **v1.3 → v1.7 图片**：原图不进请求、摘要常驻（v1.3）→ 多图合成有界图片集（v1.4）→ 图库常驻磁盘 + `image_find` 检索（v1.5）→ 语义表 + 热区 64 / 原图 96 + 按表转述（v1.6）→ 分类分区、先目录再读单类（v1.7）。完整说明见下面「你的图片去了哪里？」一节，细节与测试清单位于 [`experiments/README.md`](experiments/README.md) 与协议 A.10–A.14。
 
-| 监控面板 `img1.png` | 发布单 `img2.png` | 值班表 `img3.png` |
-|---|---|---|
-| ![监控面板](experiments/data/images/img1.png) | ![发布单](experiments/data/images/img2.png) | ![值班表](experiments/data/images/img3.png) |
-| 入上下文：`监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h`；T4 回看原图 → `rollback（回滚）` | 入上下文：`发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30`；T7 回看原图 → `pending（待审批）` | 入上下文：`值班表截图：主值班 ops-7，备份 ops-9，窗口 11-30`；图片集 T4 回看原图 → `backup：ops-9（备份）` |
-
-完整技术契约、消息生命周期、探针口径、Fail-Closed 与验收标准见 [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md)；相邻项目与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)；千轮实验协议与最小 harness 见 [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) 与 [experiments/](experiments/)。
+**下一步是 real50**：在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 
 ---
 
@@ -118,19 +106,76 @@ v1.7 给**语义表分类分区**：每张图带 `cat`（值班 / 告警 / 发�
 
 <p align="center"><sub>每次对话请求里携带的原图字节</sub></p>
 
-图片进来，先按 sha256 存进本地 blob；上下文里只留**一行文字摘要**（≤ 80 tokens）。
-旧图被折叠，摘要里的 `att://` 指针还在，图片没有丢。
-真要看清细节，才在 `image_probe` 轮回看原图：单次 ≤ 200 tokens、整 run ≤ 8 次，看完即弃，不写回历史。
-多张图一起进来，就标成一个**图片集**：一块文字、整块 ≤ 200 tokens、最多展开 8 张，放不下的只记编号——图再多也撑不爆上下文。
-**长期攒到上百张也一样**：图库只占磁盘（编号 1..N + blob），每轮带的是文字不是图；要找旧图，`image_find` 按关键词在摘要里检索，回来几行带编号的摘要（top-5、整块 ≤ 160 tokens、只在本轮），再拿编号 `image_probe` 看原图。
-**攒到上千张也不爆缓存**：图库改成磁盘上的语义表（每图一行：编号 / id / 标签 / 摘要 / 状态），**表不随每轮请求带上**，模型要哪张自己调 `image_find` / `image_probe`；`state.json` 只留最近 64 条热区、原图缓存只留最近 96 张（更老的删原图、表行保留），原图没了就按表里那一行转述回答。
-**表再大也不一次读进来**：表按分类分区（值班 / 告警 / 发布 / 监控 / 其他），先取**分类目录**（每类一行、≤ 120 tokens），再指定分类**只读那一类**去查（≤ 160 tokens）——一次读取只落在一类里。
-126 轮传 120 张图（cap 800，v1.5 快照）：状态卡里 **0 条** `att://`、单轮最大 sent 711/727 tokens，检索 `AB-097` / `#42` 一次命中（`runs/albumdemo`）；
-127 轮（v1.6）：语义表 120 行、热区 64 / 冷 32 / 清原图 24，最大 sent 714/727，第 127 轮回看已清理的第 1 张走表转述 120/200 tokens（`runs/gcdemo`）；
-127 轮（v1.7）：120 张分 3 类（发布 50 / 值班 45 / 告警 25），T121 分类目录 99/120 tokens，T122 值班检索只扫 45 行（159/160）、T123 发布只扫 50 行（156/160），T125 全库检索附分布 3 类（141/160），最大 sent 671/727（`runs/catsdemo`）。
+一张图进来之后，系统里只留下三样东西：**磁盘上的一份原图 blob**、**上下文里的一行文字摘要**、**图库表里的一行记录**。原图只在两个时刻被真正看一眼：生成摘要时，以及模型明确要求回看时——此后每一次请求带的是文字，不是像素。
 
-> 原图只在生成摘要时被看一次，此后每次请求带的是文字，不是像素。
-> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo` / `runs/setdemo` / `runs/albumdemo` / `runs/gcdemo` / `runs/catsdemo`，mock fixture）；示例图见上文「v1.3/v1.4 图片示例」与 [`experiments/README.md`](experiments/README.md)。
+### 一张图是怎么走的
+
+```text
+原图 ── sha256 ──▶ images/blobs/<sha16>.png        磁盘常驻，字节永不进请求
+        │
+        ├─ ① 摘要 ─────▶ 本轮 D0 与后续 history     一行文字，≤ 80 tokens
+        ├─ ② 同轮 ≥2 张 ▶ 图片集 set-<n>             一个块 ≤ 200 tokens，最多展开 8 张
+        └─ ③ 入库 ─────▶ album/<cat>.tsv 一行        磁盘账本，不进上下文
+
+模型按需调取（宿主侧工具，不占 A 段前缀、不改 TOOLS）：
+  image_find(mode="cats")            → 分类目录：每类一行，≤ 120 tokens，不读分区
+  image_find(cat="发布", query="…")  → 只打开 发布.tsv 检索，命中块 ≤ 160 tokens
+  image_probe(id)                    → 原图在盘：细读原图；已清理：按表行转述
+                                       两种都是 ≤ 200 tokens、整 run ≤ 8 次、用完即弃
+```
+
+### 每一步的硬上限
+
+| 环节 | 进上下文的内容 | 上限 | 落盘位置 |
+|---|---|---|---|
+| 收图 | — | — | `images/blobs/<sha16>.<ext>`（同图只存一份，重传认回原编号） |
+| 摘要 | `[图片摘要·文字版·原图未随请求发送] [img-1] att://<sha12>` + 摘要 | ≤ 80 tokens | 随本轮进 `history`；记录进 `state.images` |
+| 图片集 | 整行摘要 → 放不下退成 `[id] att://<sha12>` → 再放不下只计 `…余下 k 张` | 整块 ≤ 200 tokens、最多展开 8 张 | 成员全部入账，未展开的照样能按 id 回看 |
+| 图库表 | 不进上下文 | 0 tokens | `album/<cat>.tsv` + 每类一行的 `album/_index.tsv` |
+| `image_find` | 命中的少数几行，仅本轮 | 目录 ≤ 120；命中块 ≤ 160（top-5），单行 ≤ 30 | 不写 history / cold / 状态卡，下一轮即消失 |
+| `image_probe` | 原图细读，或表行转述，仅本轮 | ≤ 200 tokens（且 ≤ 本轮余量）；整 run ≤ 8 次 | 不写回任何历史 |
+
+**一次请求里到底带什么**（`[A 稳定前缀] [B 已提交历史] [D0 本轮输入 + 摘要] [C 状态卡]`）：
+原图字节 **0**（每个事件 `images.bytes_sent` 恒为 0）；状态卡里 **0 条** `att://`；语义表 **0 行**——只有 `image_find` 那一轮，命中的那几行才以有界块出现在 D 里。
+
+### 图库越攒越大，为什么不爆
+
+| 机制 | 数值 | 效果 |
+|---|---|---|
+| 语义表是唯一账本 | 一图一行：`编号 / id / sha / 标签 / 摘要 / 状态` | 不进 A/B/状态卡/D0；每轮只追加变化行，单类数据行超过 `max(50, 2×该类有效行)` 才整类压实重写 |
+| 热区 | 最近 **64** 条 | `state.images` 恒定 ≤ 64 条（≈ 29 KB），`state.json` 不再随图库张数线性涨 |
+| 原图缓存 | 最近 **96** 张 | 更老的删原图、**保留表行**（状态 `purged`），释放磁盘；回看时按摘要转述，编号/标签不丢 |
+| 分类分区 | 值班 / 告警 / 发布 / 监控 / 其他 | 先 `mode=cats` 看目录（每类一行），再 `cat=<类>` **只打开那一个分区文件**；`rows_scanned` 只计该类 |
+
+旧版本 run 兼容：v1.6 的单表 `album.tsv` 续跑时自动迁成分区（旧文件留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的旧 run 也自动迁表；无表的旧快照 `verify` 仍 11/11。
+
+### 示例：三张图（mock fixture）
+
+| 监控面板 `img1.png` | 发布单 `img2.png` | 值班表 `img3.png` |
+|---|---|---|
+| ![监控面板](experiments/data/images/img1.png) | ![发布单](experiments/data/images/img2.png) | ![值班表](experiments/data/images/img3.png) |
+| 摘要（入上下文）：`监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h` | 摘要：`发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30` | 摘要：`值班表截图：主值班 ops-7，备份 ops-9，窗口 11-30` |
+| `image_probe` 回看 → `第三行按钮文字：rollback（回滚）` | `image_probe` 回看 → `状态：pending（待审批）` | 图片集 `set-1` 里 `image_probe` 回看 → `backup：ops-9（备份）` |
+
+三张一起上传时合成图片集 `set-1`（见 `runs/setdemo`，整块 130/200 tokens）。
+
+### 实测（mock fixture，cap 800）
+
+| run | 轮数 | 场景 | 关键数字 |
+|---|---|---|---|
+| `imgdemo` | 9 | 单图摘要 + 2 次回看 + 同图去重 | 原图回看 2 次、同图只占一个编号 |
+| `setdemo` | 5 | 一次 3 张 → `set-1` | 图片集块 130/200 tokens |
+| `albumdemo` | 126 | v1.5 图库：120 张 + 4 次检索 + 1 次回看 | 状态卡 0 条 `att://`；最大 sent 711/727；`AB-097`→`img-97`（106/160）、`#42`→`img-42`（107/160）、`回滚窗口 48h` 命中 5 展开 2（155/160）、`火星探测计划` 查不到 |
+| `gcdemo` | 127 | v1.6 语义表 + 热区 + 原图 GC | 120 行；热区 64 / 冷 32 / 清原图 24；表 200 数据行 46.7 KB；原图 96 张 18.1 KB；`state.json` 75.8 KB（`images` 28.8 KB，v1.5 为 45.4 KB）；最大 sent 714/727；T127 已清理的 `img-1` 走表转述 120/200 tokens |
+| `catsdemo` | 127 | v1.7 分类分区：3 类 | 发布 50 / 值班 45 / 告警 25；T121 目录 99/120（`rows_scanned=0`）、T122 值班 159/160（扫 45）、T123 发布 156/160（扫 50）、T124 告警最近 124/160（扫 25）、T125 全库 141/160（分布 3 类）；最大 sent 671/727 |
+
+### 边界（不能吹的部分）
+
+- **全是 mock**：摘要与细读来自任务里的 `caption` / `image_detail`（`summary_source="fixture"`），不是视觉模型认出来的；真实视觉分支（`--provider openai|mimo`）只写了请求构造，没跑过。上面的“0 字节”是账本保证，真实 API 尚未实测。
+- **检索是关键词不是语义**：`keys` 与 `image_find` 用确定性关键词打分（ASCII 词 + 中文二元组，编号串精确命中加分），同义改写查不到；`cat` 按规则先命中先得，不是聚类，分错不会自动纠正（仍可全库检索）。
+- **表只增不删**：没有删图 / 归档接口；原图有上限（96），表行一直保留。
+- **删了原图只剩一行**：`purged` 行只能按摘要转述，回答不了摘要之外的细节。
+- 细节、参数、事件字段与每一条测试的断言见 [`experiments/README.md`](experiments/README.md) 与协议 [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.md)。
 
 ---
 
