@@ -36,14 +36,14 @@
       ]
     },
     {
-      "turn": 100,
+      "turn": 110,
       "ids": [
         "CANARY-A",
         "CANARY-B"
       ]
     },
     {
-      "turn": 300,
+      "turn": 310,
       "ids": [
         "CANARY-A",
         "CANARY-B",
@@ -96,5 +96,5 @@
       "field": "nginx 端口"
     }
   ],
-  "tasks_sha256": "a4fb063e39af5197a0fb9c89a913dd7f5b3e59756920c61416e9d72e6f4471d3"
+  "tasks_sha256": "e043393038d92a11de2f2bb502c8bfa1391fce41484c42185879a28d4f6c8d80"
 }

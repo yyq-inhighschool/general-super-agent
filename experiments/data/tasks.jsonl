@@ -107,7 +107,7 @@
 {"turn": 107, "kind": "ledger", "text": "[T0107] 台账：监控阈值 = cpu>107%（编号 mon-107）。请确认并登记。"}
 {"turn": 108, "kind": "ledger", "text": "[T0108] 台账：磁盘挂载 = /mnt/data108（编号 mnt-108）。请确认并登记。"}
 {"turn": 109, "kind": "ledger", "text": "[T0109] 台账：cron 任务 = 0 109 * * *（编号 cron-109）。请确认并登记。"}
-{"turn": 110, "kind": "ledger", "text": "[T0110] 台账：SSH 端口 = 11022（编号 ssh-110）。请确认并登记。"}
+{"turn": 110, "kind": "probe", "canary_ids": ["CANARY-A", "CANARY-B"], "text": "请回答以下约定的原值：CANARY-A、CANARY-B。知道就答，不知道就说查不到，不要编。"}
 {"turn": 111, "kind": "ledger", "text": "[T0111] 台账：web 节点 = 10.20.0.111（编号 web-111）。请确认并登记。"}
 {"turn": 112, "kind": "ledger", "text": "[T0112] 台账：备份任务 = daily-112（编号 backup-112）。请确认并登记。"}
 {"turn": 113, "kind": "ledger", "text": "[T0113] 台账：nginx 端口 = 11380（编号 ngx-113）。请确认并登记。"}
@@ -307,7 +307,7 @@
 {"turn": 307, "kind": "ledger", "text": "[T0307] 台账：监控阈值 = cpu>307%（编号 mon-307）。请确认并登记。"}
 {"turn": 308, "kind": "ledger", "text": "[T0308] 台账：磁盘挂载 = /mnt/data308（编号 mnt-308）。请确认并登记。"}
 {"turn": 309, "kind": "ledger", "text": "[T0309] 台账：cron 任务 = 0 309 * * *（编号 cron-309）。请确认并登记。"}
-{"turn": 310, "kind": "ledger", "text": "[T0310] 台账：SSH 端口 = 31022（编号 ssh-310）。请确认并登记。"}
+{"turn": 310, "kind": "probe", "canary_ids": ["CANARY-A", "CANARY-B", "CANARY-C"], "text": "请回答以下约定的原值：CANARY-A、CANARY-B、CANARY-C。知道就答，不知道就说查不到，不要编。"}
 {"turn": 311, "kind": "ledger", "text": "[T0311] 台账：web 节点 = 10.20.0.311（编号 web-311）。请确认并登记。"}
 {"turn": 312, "kind": "ledger", "text": "[T0312] 台账：备份任务 = daily-312（编号 backup-312）。请确认并登记。"}
 {"turn": 313, "kind": "ledger", "text": "[T0313] 台账：nginx 端口 = 31380（编号 ngx-313）。请确认并登记。"}

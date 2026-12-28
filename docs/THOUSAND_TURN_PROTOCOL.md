@@ -243,7 +243,7 @@
     **仅当轮 D，不写 B/history**，下一轮丢弃。
   - 硬限：单次 `--image-view-max-tokens`（默认 200，且不超过本轮余量 `limit-base0-B_RESERVE`；为 0 → `no_room`）；
     整 run `--image-max-views`（默认 8，超出 → `view_limit`）；未知 id → `unknown_image`。
-  - 事件：`images.{ingested,viewed,bytes_sent}`、`image_probe.{image_id,viewed,detail_hit}`。
+  - 事件：`images.{ingested,viewed,bytes_sent}`（`bytes_sent` 指主对话文本请求，恒 0；真实视觉调用另记 `vision.*`，见 A.16）、`image_probe.{image_id,viewed,detail_hit}`。
 - 验收（mock 已验，仍是 simulated）：`tests_image.py` 11 条；`cli verify` 第 10 条「图片：摘要在账、原图未进 history」；`runs/imgdemo`（9 轮）。
 - 边界/未验：真实视觉模型（`--provider openai|anthropic` 的 vision 分支）未跑过，需 key 验一次摘要与细读；
   细读每次都重新调视觉模型，不做缓存；摘要若错会随文字进 history（与有损摘要同性质，原图仍在 blob 可回查）。
@@ -301,7 +301,7 @@
     `AB-097`→`img-97`、`#42`→`img-42`（score≥100）；块 ≤ 预算且 `shown+omitted=top_k`；检索块不进 history/cold 的用户侧；
     查不到 / 预算 0；find→probe 打通；同图重传只占一个编号；verify 抓编号断档与检索块泄漏；导出导入带图库；
   - `cli verify` 第 11 条：编号连续、检索命中都在库、检索块 ≤ 上限且 ≤ top-k、检索块未进 history；
-  - `runs/albumdemo`（126 轮 = 120 图 + 4 检索 + 1 回看 + 1 文本，cap 800）：折叠 248 条 / 53 次，最大 sent 711/727，
+  - `runs/albumdemo`（126 轮 = 120 图 + 4 检索 + 1 回看 + 1 文本，cap 800）：折叠 246 条 / 37 次，最大 sent 698/727，
     检索 `AB-097`(106/160)、`#42`(107/160)、`回滚窗口 48h`(5 命中展开 2 条，155/160)、`火星探测计划`(no_hit)。
 - 边界：关键词检索不是语义检索（同义改写无效）；top-k 之外不出现；图库只增不删（无删图/GC；**v1.6 起有界化与语义表见 A.13**），`export` 随图数线性变大；
   跨轮图不会自动成集（仍是 A.11 的"同一轮"规则）；未展开/省略的图在上下文里只有编号，要看内容得回看原图。
@@ -385,7 +385,7 @@
   - 旧套件回归：`tests_p0.py` 52、`tests_cli.py` 6、`tests_image.py` 11、`tests_image_set.py` 8、`tests_image_album.py` 9、
     `tests_image_table.py` 11 全过；所有旧 run（smoke10…gcdemo）verify 11/11；
   - `runs/catsdemo`（127 轮 = 120 图 + 5 检索 + 1 回看 + 1 文本，cap 800）：3 类（发布 50 / 值班 45 / 告警 25），
-    hot 64 / cold 32 / purged 24；`album/` 3 分区 + 索引 48.4 KB（索引 178 B；数据行 200）；state.json 77.7 KB（`images` 29.0 KB）；
+    hot 64 / cold 32 / purged 24；`album/` 3 分区 + 索引 48.4 KB（索引 178 B；数据行 200）；state.json 77.9 KB（`images` 29.0 KB）；
     折叠 246 条 / 38 次；最大 sent 671/727；T121 目录 99/120（3 类全列）、T122 值班 159/160（扫 45/120）、
     T123 发布 156/160（扫 50/120）、T124 告警列表 124/160（扫 25）、T125 全库 141/160（分布 3 类）、T126 回看 `img-97`。
 - 边界：`cat` 是规则不是语义聚类（同句多类关键词按顺序取先命中）；全库检索仍扫全部行；
@@ -410,3 +410,10 @@
 - **文档**：README 按 2026-12-29 审阅笔记重写（竖排块替代宽表、三图放大、术语表、出口裁剪 API、显式唤醒/临时 GSA/GSA 节点、
   出错弹窗、经济学门禁、Fail-Closed、千轮模拟、FAQ）；逐条回应在 `docs/REVIEW-2026-12-29.md`。本节不改变 A.1–A.14 的任何实验口径。
 
+### A.16 二审 P0 修订：run 计数口径、视觉调用独立记账、金丝雀轮次错开、R_t 显式项（2026-12-29）
+
+- **run 计数口径**：`runs/` 共 10 个目录，其中 9 个有 `state.json` 的 run `verify 11/11`；`strict350` 第 1 轮停发、无 `state.json`，不计入 verify。README/实验文档统一为“9 个有状态 run verify 11/11”。
+- **视觉调用独立记账**：`images.bytes_sent` 恒 0 专指**主对话文本请求**；真实模式下收图摘要与 `image_probe` 细读是独立视觉请求，图片字节与 usage 记事件 `vision{calls,image_bytes,prompt_tokens,completion_tokens,total_tokens}` 与 `state.totals.vision_*`，不混入主对话 `sent_tokens`/`cap`/`usage`/`--budget-tokens`。mock 下 `vision.calls=0`；真实视觉分支仍未跑过。
+- **金丝雀查询轮错开**：查询轮从 T100/T300 改为 **T110/T310**（T10/110/310/600/1000），避免与埋点 T100/T300 同轮既写卡又作答；重新生成 `data/tasks.jsonl` 与 `data/canary.json`（`tasks_sha256` 前 16 位 `e043393038d92a11`）。重跑后 `t1000`：折叠 1998 条 / 305 次压缩事件、extend 694 / rebuild 304、最大 sent 711/727；冷 probe 仍 4/4。
+- **R_t 显式项**：`sent_now` / `plan_fold` / Guard 统一加 `R_TAIL_EST`（当前无工具=0）；接工具后必须替换为真实 `est(R_t)`，否则工具尾会漏预算。
+- 其余：`char` 估算的 1 字符≈0.6 仅作 fallback，真实模式靠 API usage 标定（real50 前 10 轮 `calib=1.0` 有低估风险，需盯 `cap_exceeded_by_real_usage`）；全部 mock 数字仍为 simulated。

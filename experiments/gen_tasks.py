@@ -16,10 +16,12 @@ SEEDS = [
     (300, "CANARY-D", "回滚窗口 72h"),
     (500, "CANARY-E", "迁移冻结日 2026-11-30"),
 ]
+# 查询轮一律错开埋点轮（埋点 T1/20/100/300/500 → 查询 T10/110/310/600/1000），
+# 避免同一轮既写卡又作答，分不清"刚写进状态卡"还是"冷日志回查"命中。
 PROBES = [
     (10, ["CANARY-A"]),
-    (100, ["CANARY-A", "CANARY-B"]),
-    (300, ["CANARY-A", "CANARY-B", "CANARY-C"]),
+    (110, ["CANARY-A", "CANARY-B"]),
+    (310, ["CANARY-A", "CANARY-B", "CANARY-C"]),
     (600, ["CANARY-A", "CANARY-B", "CANARY-C", "CANARY-D"]),
     (1000, ["CANARY-A", "CANARY-B", "CANARY-C", "CANARY-D", "CANARY-E"]),
 ]

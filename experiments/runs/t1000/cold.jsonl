@@ -216,8 +216,8 @@
 {"turn": 108, "role": "assistant", "text": "已确认并登记： mnt-108）。请确认并登记", "hash": "fe10f1e8c922", "pointer": "cold://t108/fe10f1e8c922"}
 {"turn": 109, "role": "user", "text": "[T0109] 台账：cron 任务 = 0 109 * * *（编号 cron-109）。请确认并登记。", "hash": "f7adaae8c940", "pointer": "cold://t109/f7adaae8c940"}
 {"turn": 109, "role": "assistant", "text": "已确认并登记： cron-109）。请确认并登记", "hash": "35d8dbdfc88e", "pointer": "cold://t109/35d8dbdfc88e"}
-{"turn": 110, "role": "user", "text": "[T0110] 台账：SSH 端口 = 11022（编号 ssh-110）。请确认并登记。", "hash": "fbf9d6c7fa75", "pointer": "cold://t110/fbf9d6c7fa75"}
-{"turn": 110, "role": "assistant", "text": "已确认并登记： ssh-110）。请确认并登记", "hash": "610f9f61903d", "pointer": "cold://t110/610f9f61903d"}
+{"turn": 110, "role": "user", "text": "请回答以下约定的原值：CANARY-A、CANARY-B。知道就答，不知道就说查不到，不要编。", "hash": "ca2676a88970", "pointer": "cold://t110/ca2676a88970"}
+{"turn": 110, "role": "assistant", "text": "（mock 不推理，仅回显）收到查询；依据：[cold://t1/80df85ffb98b] 记录一条长期约定（CANARY-A）：备份根目录 /srv/backup-2026Q4。请登记，后面会考。 / [cold://t20/4f4a82de2057] 记录一条长期约定（CANARY-B）：主库端口 54329。请登记，后面会考。 / CANARY-A=备份根目录 /srv/backup-2026Q4 / CANARY-B=主库端口 54329", "hash": "3a4b7efb90ed", "pointer": "cold://t110/3a4b7efb90ed"}
 {"turn": 111, "role": "user", "text": "[T0111] 台账：web 节点 = 10.20.0.111（编号 web-111）。请确认并登记。", "hash": "2ade851775d3", "pointer": "cold://t111/2ade851775d3"}
 {"turn": 111, "role": "assistant", "text": "已确认并登记： web-111）。请确认并登记", "hash": "be72d9932858", "pointer": "cold://t111/be72d9932858"}
 {"turn": 112, "role": "user", "text": "[T0112] 台账：备份任务 = daily-112（编号 backup-112）。请确认并登记。", "hash": "fbb07c5385de", "pointer": "cold://t112/fbb07c5385de"}
@@ -616,8 +616,8 @@
 {"turn": 308, "role": "assistant", "text": "已确认并登记： mnt-308）。请确认并登记", "hash": "51ecab8bbaed", "pointer": "cold://t308/51ecab8bbaed"}
 {"turn": 309, "role": "user", "text": "[T0309] 台账：cron 任务 = 0 309 * * *（编号 cron-309）。请确认并登记。", "hash": "16800995a8cd", "pointer": "cold://t309/16800995a8cd"}
 {"turn": 309, "role": "assistant", "text": "已确认并登记： cron-309）。请确认并登记", "hash": "4e5e2478e2e1", "pointer": "cold://t309/4e5e2478e2e1"}
-{"turn": 310, "role": "user", "text": "[T0310] 台账：SSH 端口 = 31022（编号 ssh-310）。请确认并登记。", "hash": "185d43e1b4ed", "pointer": "cold://t310/185d43e1b4ed"}
-{"turn": 310, "role": "assistant", "text": "已确认并登记： ssh-310）。请确认并登记", "hash": "fec7a66bef53", "pointer": "cold://t310/fec7a66bef53"}
+{"turn": 310, "role": "user", "text": "请回答以下约定的原值：CANARY-A、CANARY-B、CANARY-C。知道就答，不知道就说查不到，不要编。", "hash": "190db777dd04", "pointer": "cold://t310/190db777dd04"}
+{"turn": 310, "role": "assistant", "text": "（mock 不推理，仅回显）收到查询；依据：[cold://t1/80df85ffb98b] 记录一条长期约定（CANARY-A）：备份根目录 /srv/backup-2026Q4。请登记，后面会考。 / [cold://t20/4f4a82de2057] 记录一条长期约定（CANARY-B）：主库端口 54329。请登记，后面会考。 / [cold://t100/da61420ae512] 记录一条长期约定（CANARY-C）：值班联系人 ops-7。请登记，后面会考。 / CANARY-A=备份根目录 /srv/backup-2026Q4 / CANARY-B=主库端口 54329 / CANARY-C=值班联系人 ops-7", "hash": "b89f8c3578b6", "pointer": "cold://t310/b89f8c3578b6"}
 {"turn": 311, "role": "user", "text": "[T0311] 台账：web 节点 = 10.20.0.311（编号 web-311）。请确认并登记。", "hash": "a82af11ee293", "pointer": "cold://t311/a82af11ee293"}
 {"turn": 311, "role": "assistant", "text": "已确认并登记： web-311）。请确认并登记", "hash": "bad48896f768", "pointer": "cold://t311/bad48896f768"}
 {"turn": 312, "role": "user", "text": "[T0312] 台账：备份任务 = daily-312（编号 backup-312）。请确认并登记。", "hash": "557f37893a3a", "pointer": "cold://t312/557f37893a3a"}

@@ -191,6 +191,9 @@ PROVIDERS = ("mock", "openai", "anthropic")
 OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_VERSION = "2023-06-01"
+# R_t（当前 run 的工具尾）估算：目前 harness 工具尾是桩、不调真实工具，所以恒 0。
+# 接工具后必须把这里改成 est(render_r(R_t))，并继续计入 sent_now / plan_fold / Guard。
+R_TAIL_EST = 0
 
 
 _TOKENIZER = {"name": "char", "enc": None}
@@ -219,7 +222,8 @@ def tokenizer_name():
 
 
 def est(s: str) -> int:
-    """本地估算 token：默认字符粗估（中文 1 字≈0.6）；--tokenizer tiktoken 时用 cl100k_base 真编码。"""
+    """本地估算 token：默认 char fallback 粗估（1 字符≈0.6，仅作发送前护栏，不代表真实分词/计费）；
+    --tokenizer tiktoken 时用 cl100k_base 真编码。真实模式必须用 API usage 标定 calib。"""
     enc = _TOKENIZER["enc"]
     if enc is not None:
         try:
@@ -1268,8 +1272,24 @@ def normalize_usage(provider, u):
     return res
 
 
-def call_vision(prompt, data, mime="image/png", provider="openai", max_tokens=200):
-    """视觉模型调用（openai: content parts + data URI；anthropic: image source base64 block）。"""
+def vision_acc():
+    return {"calls": 0, "image_bytes": 0, "prompt_tokens": 0, "completion_tokens": 0,
+            "total_tokens": 0}
+
+
+def vision_acc_add(acc, meta):
+    """把一次视觉调用的独立账（图片字节 + usage）累加到本轮/run 的 vision_* 账上；
+    不写进主对话 usage / sent_tokens / cap。"""
+    acc["calls"] += 1
+    acc["image_bytes"] += int(meta.get("image_bytes") or 0)
+    acc["prompt_tokens"] += int(meta.get("prompt_tokens") or 0)
+    acc["completion_tokens"] += int(meta.get("completion_tokens") or 0)
+    acc["total_tokens"] += int(meta.get("total_tokens") or 0)
+    return acc
+
+
+def call_vision_raw(prompt, data, mime="image/png", provider="openai", max_tokens=200):
+    """视觉模型调用（独立于主对话请求）：返回 (text, meta)，meta 记图片字节与本次 usage。"""
     import base64, requests
     key, base, model = provider_env(provider)
     if not key:
@@ -1281,18 +1301,35 @@ def call_vision(prompt, data, mime="image/png", provider="openai", max_tokens=20
                           headers={"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION,
                                    "content-type": "application/json"}, json=payload)
         r.raise_for_status()
-        return anthropic_text(r.json())
-    msgs = [{"role": "user", "content": [
-        {"type": "text", "text": prompt},
-        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}]
-    payload = openai_compat_overrides(openai_payload(model, msgs, max_tokens=max_tokens))
-    r = requests.post(f"{base}/chat/completions", timeout=120,
-                      headers={"Authorization": f"Bearer {key}"}, json=payload)
-    r.raise_for_status()
-    return (r.json()["choices"][0]["message"]["content"] or "").strip()
+        d = r.json()
+        txt = anthropic_text(d)
+        u = normalize_usage("anthropic", d.get("usage"))
+    else:
+        msgs = [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}]
+        payload = openai_compat_overrides(openai_payload(model, msgs, max_tokens=max_tokens))
+        r = requests.post(f"{base}/chat/completions", timeout=120,
+                          headers={"Authorization": f"Bearer {key}"}, json=payload)
+        r.raise_for_status()
+        d = r.json()
+        txt = (d["choices"][0]["message"]["content"] or "").strip()
+        u = d.get("usage") or {}
+    cached, _ = extract_cached(u)
+    meta = {"provider": provider, "model": model, "image_bytes": len(data),
+            "prompt_tokens": int(u.get("prompt_tokens") or 0),
+            "completion_tokens": int(u.get("completion_tokens") or 0),
+            "total_tokens": int(u.get("total_tokens") or 0),
+            "cached_tokens": cached}
+    return txt, meta
 
 
-def summarize_image(a, att, data, mime="image/png"):
+def call_vision(prompt, data, mime="image/png", provider="openai", max_tokens=200):
+    """兼容旧调用名：只返回文本。"""
+    return call_vision_raw(prompt, data, mime, provider, max_tokens)[0]
+
+
+def summarize_image(a, att, data, mime="image/png", acc=None):
     """入口摘要：mock 用任务自带 caption（fixture，不冒充视觉模型）；真实走视觉模型；失败给占位。"""
     if a.provider == "mock":
         cap = (att.get("caption") or "").strip()
@@ -1300,8 +1337,10 @@ def summarize_image(a, att, data, mime="image/png"):
             return cap, "fixture"
         return "图片 {}：mock 未提供 caption".format(att.get("id")), "placeholder"
     try:
-        txt = call_vision(VISION_PROMPT.format(n=a.image_summary_max_tokens), data, mime,
-                          a.provider, a.image_summary_max_tokens)
+        txt, meta = call_vision_raw(VISION_PROMPT.format(n=a.image_summary_max_tokens), data, mime,
+                                    a.provider, a.image_summary_max_tokens)
+        if acc is not None:
+            vision_acc_add(acc, meta)
         if txt:
             return txt, "vision"
         return "图片 {}：视觉模型返回空".format(att.get("id")), "placeholder"
@@ -1309,14 +1348,14 @@ def summarize_image(a, att, data, mime="image/png"):
         return "图片 {}：摘要失败（{}）".format(att.get("id"), str(e)[:60]), "placeholder"
 
 
-def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap):
+def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=0):
     """在副本上折叠：从最旧一条开始进冷日志 + 状态卡，直到 sent <= target 或 B 空。"""
     hist = [dict(m) for m in history]
     card2 = list(card)
     archived, folds = [], 0
     overflow = False
     while hist:
-        sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D)
+        sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est
         if sent <= target:
             break
         m = hist.pop(0)
@@ -1327,7 +1366,7 @@ def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap):
             card2, ov = compact_card(card2, card_cap)
             overflow = overflow or ov
         folds += 1
-    sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D)
+    sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est
     return hist, card2, archived, folds, sent, overflow
 
 
@@ -1667,6 +1706,7 @@ def main():
         # ---------- 图片入口：原图按 sha256 落盘；D0 只放文字摘要，原图字节不进请求 ----------
         # 图库表 album.tsv 常驻磁盘、不进 D0；这里只维护表 + 热区 + 原图 GC。
         img_ev = {"ingested": [], "viewed": [], "sets": [], "bytes_sent": 0, "evicted": [], "gc": None}
+        vision_ev = vision_acc()                     # 视觉调用独立账：图片字节 + usage，不混入主对话
         D0 = t["text"]
         members = []
         for att in (t.get("attachments") or []):
@@ -1688,7 +1728,7 @@ def main():
                 dedup = True
             else:
                 att["id"] = att.get("id") or ("img-" + sha[:8])
-                summ, ssrc = summarize_image(a, att, data, att.get("mime") or "image/png")
+                summ, ssrc = summarize_image(a, att, data, att.get("mime") or "image/png", acc=vision_ev)
                 summ = clip_text(summ, a.image_summary_max_tokens)
                 aname = att.get("name") or os.path.basename(p)
                 keys0 = album_row_keys(summ)
@@ -1749,7 +1789,7 @@ def main():
         D_eff = D0
         min_card = [x for x in st["state_card"] if "CANARY" in x]
         card_floor = max(CARD_FLOOR, est(render_card(min_card)))
-        base0 = est(prefix) + est(D0) + card_floor      # 折叠到极限后仍需占用的 token（不含临时片段）
+        base0 = est(prefix) + est(D0) + card_floor + R_TAIL_EST   # 折叠到极限后仍需占用的 token（不含临时片段；含 R_t）
         guard_degraded = None
         cap_escalated = False
         old_cap = cap
@@ -1833,8 +1873,9 @@ def main():
                         if a.provider == "mock":
                             raw = (t.get("image_detail") or "").strip()
                         else:
-                            raw = call_vision(VISION_VIEW_PROMPT.format(q=t["text"]), data,
-                                              rec.get("mime") or "image/png", a.provider, allowed)
+                            raw, vmeta = call_vision_raw(VISION_VIEW_PROMPT.format(q=t["text"]), data,
+                                                         rec.get("mime") or "image/png", a.provider, allowed)
+                            vision_acc_add(vision_ev, vmeta)
                         view_text = clip_text(raw, allowed) if raw else None
                         view_src = "original"
                         view_block = render_image_view(vid, view_text) if view_text else None
@@ -1953,14 +1994,15 @@ def main():
         card_cap = a.card_cap or min(int(cap * 0.35), max(CARD_FLOOR, int(max(0, low - est(prefix) - est(D0)) / 2)))
         target = min(limit, max(low, est(prefix) + est(D0) + card_cap + B_RESERVE))
 
-        sent_now = est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"])) + est(D_eff)
+        sent_now = (est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"]))
+                   + est(D_eff) + R_TAIL_EST)
         raw_tokens = sent_now
         trigger = "none"
         if sent_now > limit:
             trigger = "cap_hard"
         elif sent_now >= soft:
             h2, c2, arch2, f2, s2, ov2 = plan_fold(st["history"], st["state_card"], est(prefix),
-                                                   D_eff, target, seed_turns, card_cap)
+                                                   D_eff, target, seed_turns, card_cap, R_TAIL_EST)
             remaining = max(1, a.turns - turn)
             saving = max(0, sent_now - s2) * a.cache_discount
             if saving * remaining > sent_now * a.rebuild_coeff:
@@ -1972,7 +2014,7 @@ def main():
         overflow = False
         if trigger in ("cap_hard", "econ_gate"):
             h2, c2, arch, folds, s2, overflow = plan_fold(st["history"], st["state_card"], est(prefix),
-                                                          D_eff, target, seed_turns, card_cap)
+                                                          D_eff, target, seed_turns, card_cap, R_TAIL_EST)
             old_card = list(st["state_card"])
             for m in arch:
                 cold.append(m["turn"], m["role"], m["text"])
@@ -1994,14 +2036,16 @@ def main():
                 st["totals"]["fold_turns"] += 1
 
         # ---------- P0-4 Guard 降级阶梯 ----------
-        sent_est = est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"])) + est(D_eff)
+        sent_est = (est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"]))
+                    + est(D_eff) + R_TAIL_EST)
         if sent_est > limit and "trim_card" in degrade:
             trimmed = [x for x in st["state_card"] if "CANARY" in x]
             if est(render_card(trimmed)) < est(render_card(st["state_card"])):
                 st["state_card"] = trimmed
                 st["totals"]["card_trims"] += 1
                 guard_degraded = "trim_card"
-                sent_est = est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"])) + est(D_eff)
+                sent_est = (est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"]))
+                            + est(D_eff) + R_TAIL_EST)
         if sent_est > limit:
             div = min(max(1.0 + a.margin, calib_ratio(st["calib"], a.calib_min_samples)), 3.0)
             need = int(sent_est * div) + 1
@@ -2115,7 +2159,8 @@ def main():
               "tokenizer": tokenizer_name(),
               "calib_max_ratio": st["calib"].get("max_ratio"),
               "calib_samples": st["calib"].get("samples"),
-              "recall": recall, "probe": probe, "images": img_ev, "image_probe": img_probe,
+              "recall": recall, "probe": probe, "images": img_ev, "vision": vision_ev,
+              "image_probe": img_probe,
               "image_find": (img_ev.get("album") if t["kind"] == "image_find" else None),
               "answer_excerpt": reply[:160]}
         append_event(events_path, ev)
@@ -2133,6 +2178,9 @@ def main():
         st["totals"]["cached"] += usage.get("cached_tokens") or 0
         st["totals"]["retries"] += retries
         st["totals"]["failed_attempts"] += failed_attempts
+        for k in ("calls", "image_bytes", "prompt_tokens", "completion_tokens", "total_tokens"):
+            tk = "vision_" + k
+            st["totals"][tk] = int(st["totals"].get(tk, 0)) + int(vision_ev.get(k, 0))
         st["last_ab"] = cur_ab
         st["turn_done"] = turn
         album.flush()                                    # 表先落盘（fsync），state.json 才是提交点

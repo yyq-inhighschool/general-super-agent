@@ -30,7 +30,7 @@
 | `runs/smoke10/` | 10 轮冒烟（cap=800）：0 折叠、AB 全 extend |
 | `runs/tight500/` | 10 轮紧 cap（cap=500）：2 次压缩事件、probe 回查注入 1 条 |
 | `runs/t50/` | 50 轮（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
-| `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，293 次压缩事件 = 293 次 rebuild，0 次 cap 升级 |
+| `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，305 次压缩事件（304 次 rebuild + 1 次 same），0 次 cap 升级 |
 | `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止 |
 | `runs/imgdemo/` | 图片场景 9 轮：2 张图摘要入上下文、原图回看 2 次（各 1 次）、同图去重 1 次 |
 | `runs/setdemo/` | 图片集场景 5 轮：T1 一次 3 张 → `set-1` 一块 130/200 tokens；T3/T4 各回看 1 张 |
@@ -163,7 +163,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | 可搬走 | `export` 照旧把全部 blob 打包；`import` 校验 sha256 后图库/编号/检索事件都在 | 导出→导入→`verify 11/11` |
 | 不破前缀 | `image_find` / `image_probe` 是宿主侧工具，harness 不动 `TOOLS` / A 段前缀（快照数字跨版本仍可比） | 所有旧 run（smoke10…setdemo）在新 verify 下 11/11 |
 
-**`runs/albumdemo`（126 轮，cap 800，mock）**：120 张图入图库（blob 合计 22.6 KB）；折叠 248 条 / 53 次压缩事件；最大 `sent` 711 / `limit` 727；
+**`runs/albumdemo`（126 轮，cap 800，mock）**：120 张图入图库（blob 合计 22.6 KB）；折叠 246 条 / 37 次压缩事件；最大 `sent` 698 / `limit` 727；
 4 次检索 —— `AB-097` 命中 `img-97`（106/160 tokens）、`#42` 命中 `img-42`（107/160）、`回滚窗口 48h` 命中 5 条只展开 2 条（155/160）、
 `火星探测计划` 查不到；T125 回看 `img-97` 原图 1 次。状态卡 4 行、0 条 `att://`。
 
@@ -232,7 +232,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | verify 加查 | 每行有 cat；索引类别集合 = 行类别集合；每类 rows/hot/cold/purged 与分区一致；分区里的行都属于该 cat；带 cat 的检索命中同 cat；目录块 ≤ 上限 | `tests_image_cats.py`：改索引行数 / 删分区 / 塞入他类行 都被 verify 抓到；旧 run 仍 11/11 |
 
 **`runs/catsdemo`（127 轮，cap 800，mock，默认 hot 64 / keep 96）**：120 张入表 → 3 类：发布 50 / 值班 45 / 告警 25（hot 64 / cold 32 / purged 24）；
-`album/` 3 个分区 + 索引共 48.4 KB（索引 178 B；数据行 200）；state.json 77.7 KB（`images` 29.0 KB）；
+`album/` 3 个分区 + 索引共 48.4 KB（索引 178 B；数据行 200）；state.json 77.9 KB（`images` 29.0 KB）；
 折叠 246 条 / 38 次压缩事件；最大 `sent` 671 / `limit` 727；T121 目录（99/120 tokens，3 类都列出）、T122 值班检索（159/160，扫 45 行）、
 T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 25 行）、T125 全库检索（141/160，分布 3 类）、T126 回看 `img-97`（原图）。
 
@@ -257,7 +257,8 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
   `verify` 在 archive 模式查归档文件在盘。
 - 单测：`tests_p0` 56 条（新增 OpenAI/Anthropic payload、vision block、usage 归一、cache MISSING 断言）；`tests_image_table` 12 条；
   `tests_cli` 续跑用例加断言“恢复后首轮 `ab_continuity=extend`、`prefix_hash` 与上轮一致”。
-- 9 个 run 复验 `verify 11/11`（albumdemo / gcdemo 保留为 v1.5/v1.6 历史快照，走兼容路径；其余用 v1.8 重跑，数字不变）。
+- 9 个**有状态** run 复验 `verify 11/11`（albumdemo / gcdemo 保留为 v1.5/v1.6 历史快照，走兼容路径；其余用 v1.8 重跑）；`strict350` 第 1 轮即停、无 `state.json`，不计入 verify。
+- **审阅修订（2026-12-29 二审）**：`R_t` 以 `R_TAIL_EST=0` 显式计入 `sent_now/plan_fold/Guard`（接工具后须改 real 估算）；视觉摘要 / probe 若走真实视觉模型，是独立请求，图片字节与 usage 单记 `events.vision` / `state.totals.vision_*`，不混入主对话 cap；金丝雀查询轮错开埋点轮（T110/T310，重新生成 `tasks.jsonl` 与 `canary.json`，`tasks_sha256=e043393038d92a11…`）。
 
 ## 事件字段（events.jsonl 每行，v1.7+）
 
@@ -281,7 +282,8 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
-| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id,state,cat}]`、`viewed[{id,ok,source,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（原图字节，恒 0）、`evicted`（本轮热区转冷的 id，v1.6）、`gc={purged,freed_bytes}`（本轮删掉的原图，v1.6，没删为 `null`）、`album{mode,cat,query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason,cats,cats_total,max_rows,rows_scanned,rows_in_cat,dist}`（仅 `image_find` 轮；`mode` = `cats` / `cat_search` / `cat_list` / `search`，`dist` 为全库检索的按类命中分布） |
+| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id,state,cat}]`、`viewed[{id,ok,source,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（**主对话文本请求**携带的原图字节，恒 0）、`evicted`（本轮热区转冷的 id，v1.6）、`gc={purged,freed_bytes}`（本轮删掉的原图，v1.6，没删为 `null`）、`album{mode,cat,query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason,cats,cats_total,max_rows,rows_scanned,rows_in_cat,dist}`（仅 `image_find` 轮；`mode` = `cats` / `cat_search` / `cat_list` / `search`，`dist` 为全库检索的按类命中分布） |
+| `vision` | 本轮独立视觉调用账：`calls`、`image_bytes`、`prompt_tokens`、`completion_tokens`、`total_tokens`；mock 下全 0（读 fixture）；**不混入主对话 usage / cap**，累计在 `state.totals.vision_*` |
 | `image_probe` | 仅 `image_probe` 轮：`image_id`、`viewed`、`source`（`original` / `table` / `null`）、`detail_hit`（仅原图细读时校验，表转述为 `null`） |
 | `image_find` | 仅 `image_find` 轮：同 `images.album`（`mode`、`cat`、`query`、`total`、`hits[{id,no,score,tokens}]`、`cats[{cat,rows,hot,cold,purged,last_turn}]`、`cats_total`、`shown`、`omitted`、`tokens`、`cap`、`max_hits`、`missed`、`reason`、`rows_scanned`、`dist`） |
 
@@ -292,7 +294,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | smoke10 | 10 | 800 | 0 / 0 | 9 / 0 | 0 | 10 轮不触发压缩 |
 | tight500 | 10 | 500 | 18 / 2 | 7 / 2 | 0 | 第 10 轮 probe 注入 114 tokens（allowed 207），回查命中 |
 | t50 | 50 | 800 | 89 / 8 | 41 / 8 | 0 | 5 次 `econ_gate` + 3 次 `cap_hard` |
-| t1000 | 1000 | 800 | 1998 / 288 | 711 / 287 | 0 | 每 100 轮 prompt ≈ 44–48k，线性；T10/T600/T1000 金丝雀回查注入 1/4/5 条，T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级 |
+| t1000 | 1000 | 800 | 1998 / 305 | 694 / 304 | 0 | 每 100 轮 prompt ≈ 44–48k，线性；T10/T110/T310/T600/T1000 金丝雀回查注入 1/2/3/4/5 条，T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级；最大 sent 711/727 |
 | strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377` |
 | imgdemo | 9 | 800 | 0 / 0 | 8 / 0 | 0 | 2 张图摘要入上下文；T4/T7 各回看原图 1 次（细读不写回）；T8 同图去重 |
 | setdemo | 5 | 800 | 0 / 0 | 4 / 0 | 0 | T1 一次 3 张 → `set-1` 130/200 tokens（3 张全展开）；T3/T4 各回看原图 1 次 |
@@ -381,14 +383,14 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 5. **锚定只覆盖"入卡"**：拒入逻辑已就位（`admit_card_line`），但当前 harness 没有"模型提案改卡"的输入通道，
    所以 `card_rejected` 在 mock 里恒 0——接真实模型后若有"模型建议写卡"的路径，要走同一个函数。
 6. **单写锁不防多进程"读-改-写"竞争**：锁只挡并发写者；没做乐观版本号（state.version）。当前单进程顺序跑够用。
-7. **图片：真实视觉分支未验**：`call_vision()` 的请求构造与降级路径已写，但没 key 没跑过；mock 的摘要是 fixture，不代表视觉模型效果。
+7. **图片：真实视觉分支未验**：`call_vision()` 的请求构造与降级路径已写、独立账字段（`vision` / `totals.vision_*`）已加，但没 key 没跑过；mock 的摘要是 fixture，不代表视觉模型效果。
 8. **图片：细读不缓存、摘要进 history 后不随原图更新**：同一张图每次 `image_probe` 都重新细读（受 `--image-max-views` 约束）；
    摘要错字会跟着文字进 B（与有损摘要同性质）。
 9. **图片集：只按同一轮合并；未展开成员只有 id+指针**：跨轮累计的图不会自动归成同一集；被 `omitted` 的图在上下文里没有摘要文本，
    模型要知道内容得在 `image_probe` 轮回看（受 `--image-max-views` 约束）。
 10. **图片库：关键词检索不是语义检索**：只按摘要/标签/编号的关键词命中打分，不给向量、不做同义改写；
     top-k（默认 5）之外的命中不会出现；要精确找图得给编号串或 `#序号`。
-11. **图库表只增不删 + 只有摘要**：`album/<cat>.tsv` 一图一行、没有删图 / 归档 / "忘掉某张图"的接口（图多了磁盘文件线性涨，但很小、不进上下文）；
+11. **图库表只增不删 + 只有摘要**：`album/<cat>.tsv` 一图一行、没有删图 / "忘掉某张图"的接口（原图可 `archive` 归档、但表行仍保留；图多了磁盘文件线性涨，但很小、不进上下文）；
     表转述（`source=table`）只有一句摘要，答不了摘要之外的细节；GC 不按文件大小；冷/清理行的 `views` 不持久化。
 12. **分类是规则不是语义**：`cat` 按关键词先命中先得（值班/告警/发布/监控/其他），可能把同一摘要分到你不想要的类；
     全库检索（不带 cat）仍扫全部行；目录块默认 120 tokens / 8 类，类多时看不全；分类名即文件名，不支持层级。
@@ -400,9 +402,9 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 口径细则见 `docs/THOUSAND_TURN_PROTOCOL.md` A.7。
 
 - [ ] 固定 `OPENAI_MODEL` / 温度（harness 写死 0）/ provider / 价目表，中途不换
-- [ ] `--cap 8000 --degrade stop --budget-tokens 300000`，输出到 `runs/real50`（与 mock 目录分开）
+- [ ] 固定参数：`--provider openai` 或 `--provider anthropic`、`--cap 8000`、`--budget-tokens 300000`、`--degrade stop`，输出到 `runs/real50`（与 mock 目录分开）
 - [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py`、`tests_image_set.py`、`tests_image_album.py`、`tests_image_table.py`、`tests_image_cats.py` 全绿；报告里记 `harness.py` sha256
-- [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前单独一组，T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
+- [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前 `calib=1.0` 单独一组，有低估风险；T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
 - [ ] 若 `deviation` 大：看 `calib_samples` 是否到 10、`cached_field` 是否命中；若 `cached` 长期 0：先查布局（rebuild 次数）与缓存 TTL（`ts_start` 间隔），再看字段映射
 - [ ] 连续跑，`ts_start` 间隔不要跨过缓存 TTL
 - [ ] **回查真假分开记**：只有 `recall.injected` 非空 + `pointer` 以 `cold://` 开头 + `probe.in_state_card == false` + `in_answer == true` 才记真回查；`in_state_card == true` 答对只算状态卡命中。cap 8000 跑 50 轮若未触发压缩，`recall.injected` 为空是预期，报告写「未验证」而不是成功/失败
