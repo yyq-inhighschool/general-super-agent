@@ -35,7 +35,7 @@ def test_verify_passes_on_fresh_mock_run():
     with tempfile.TemporaryDirectory() as td:
         run = make_run(os.path.join(td, "run1"), 6)
         p = cli("verify", "--run", run)
-        assert "9/9 通过" in p.stdout, p.stdout
+        assert "10/10 通过" in p.stdout, p.stdout
 
 
 def test_status_reads_progress():

@@ -89,6 +89,9 @@ def cmd_status(ns):
         st.get("totals", {}).get("completion", 0),
         st.get("totals", {}).get("cached", 0)))
     print("状态卡    : %d 条事实" % len(st.get("state_card", [])))
+    imgs = st.get("images", {})
+    print("图片      : %d 张（文字摘要入上下文；原图回看 %d 次）" % (
+        len(imgs), st.get("totals", {}).get("image_views", 0)))
     return 0
 
 
@@ -98,11 +101,14 @@ def cmd_export(ns):
         print("没有可导出的会话：%s" % run)
         return 2
     st = json.load(open(os.path.join(run, "state.json"), encoding="utf-8"))
+    names = [n for n in CORE if os.path.exists(os.path.join(run, n))]
+    blob_dir = os.path.join(run, "images", "blobs")
+    if os.path.isdir(blob_dir):
+        names += ["images/blobs/" + fn for fn in sorted(os.listdir(blob_dir))]
     files = {}
-    for name in CORE:
+    for name in names:
         p = os.path.join(run, name)
-        if os.path.exists(p):
-            files[name] = {"sha256": _sha(p), "bytes": os.path.getsize(p)}
+        files[name] = {"sha256": _sha(p), "bytes": os.path.getsize(p)}
     manifest = {
         "magic": MAGIC,
         "exported_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -150,7 +156,9 @@ def cmd_import(ns):
             return 2
         os.makedirs(dst, exist_ok=True)
         for name in m.get("files", {}):
-            with open(os.path.join(dst, name), "wb") as f:
+            p = os.path.join(dst, name)
+            os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+            with open(p, "wb") as f:
                 f.write(z.read(name))
         with open(os.path.join(dst, "import.json"), "w", encoding="utf-8") as f:
             json.dump({"imported_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -203,6 +211,15 @@ def cmd_verify(ns):
     bad_card = _H.verify_card(st)
     ck("状态卡行都有 evidence 锚点（fact_id/evidence_hash）", not bad_card,
        "; ".join("%s:%s" % (x[:20], r) for x, r in bad_card[:3]))
+    imgs = st.get("images", {}) or {}
+    ev_img_ids = {x.get("id") for e in evs for x in ((e.get("images") or {}).get("ingested") or [])}
+    miss_img = [i for i in ev_img_ids if i not in imgs or not (imgs.get(i) or {}).get("summary")]
+    miss_blob = [i for i, v in imgs.items()
+                 if not os.path.exists(os.path.join(run, "images", "blobs", v.get("blob") or ""))]
+    leak = [h.get("turn") for h in st.get("history", [])
+            if "data:image" in (h.get("text") or "") or "原图细读" in (h.get("text") or "")]
+    ck("图片：摘要在账、原图未进 history", not miss_img and not miss_blob and not leak,
+       "无摘要=%s 丢原图=%s 泄漏轮=%s" % (miss_img[:3], miss_blob[:3], leak[:3]))
 
     npass = sum(1 for _, ok, _ in checks if ok)
     print("verify %s：%d/%d 通过" % (run, npass, len(checks)))

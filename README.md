@@ -90,10 +90,11 @@
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.2（mock 10 / 50 / 1000 轮管道通过，52 条单测 + 6 条 CLI 单测），
+**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.3（mock 10 / 50 / 1000 轮与图片 9 轮管道通过，52 条单测 + 6 条 CLI 单测 + 11 条图片单测），
 4 个 P0（经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口）已修，并补了 AB 前缀连续性记账、标定最小样本/滚动窗口、cached 多供应商映射、回查片段硬上限与 untrusted 标记、cap 升级硬顶；
 v1.2 又落了四件无 key 也能做的：状态卡 `fact_id/evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复扫描、`--tokenizer tiktoken` 真分词器、冷日志专属 probe 与 `--recall-max-tokens 0` 消融；对外入口是 `experiments/cli.py`（`run/status/verify/export/import`）；
 v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见实验 README 与协议 A.9）。
+v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文的是文字摘要（`--image-summary-max-tokens`，默认 80）；只在 `image_probe` 轮才回看原图，细读结果仅当轮注入、用完丢弃（`--image-max-views` 默认 8、`--image-view-max-tokens` 默认 200）；`cli verify` 第 10 条查「摘要在账、原图未进 history」（见协议 A.10）。
 **下一步是 real50**，在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 
 完整技术契约、消息生命周期、探针口径、Fail-Closed 与验收标准见 [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md)；相邻项目与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)；千轮实验协议与最小 harness 见 [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) 与 [experiments/](experiments/)。

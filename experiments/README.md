@@ -1,6 +1,6 @@
-# experiments — 千轮实验最小版（Phase 0，harness v1.2）
+# experiments — 千轮实验最小版（Phase 0，harness v1.3）
 
-对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件）
+对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片）
 
 ## 文件
 
@@ -11,6 +11,10 @@
 | `tests_p0.py` | P0 与 v1.1.1 细目的确定性单测（**52 条**，不调 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
 | `tests_cli.py` | CLI 的确定性单测（6 条，全 mock） |
+| `gen_image_tasks.py` | 生成图片场景任务（9 轮）+ 两张示意图（`data/images/`），与 1000 轮主任务集分开 |
+| `tests_image.py` | v1.3 图片能力的确定性单测（**11 条**，全 mock） |
+| `data/image_tasks.jsonl` | 图片场景 9 轮：2 次传图（含 1 次同图重复上传）+ 2 次原图细读（`image_probe`）+ 文本轮 |
+| `data/images/` | 两张示意图（img1 监控面板 / img2 发布单），sha256 与摘要账本对应 |
 | `data/tasks.jsonl` | 1000 轮任务（sha256 见 `data/canary.json`） |
 | `data/canary.json` | 金丝雀埋点 / 查询表 |
 | `runs/smoke10/` | 10 轮冒烟（cap=800）：0 折叠、AB 全 extend |
@@ -18,6 +22,7 @@
 | `runs/t50/` | 50 轮（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
 | `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，293 次压缩事件 = 293 次 rebuild，0 次 cap 升级 |
 | `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止 |
+| `runs/imgdemo/` | 图片场景 9 轮：2 张图摘要入上下文、原图回看 2 次（各 1 次）、同图去重 1 次 |
 
 > 注：real50 执行单（HANDOFF）不放在本仓库，随任务单独发放给有 key 的执行 agent。
 
@@ -39,7 +44,8 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 参数：`--cap`、`--margin`（0.10）、`--soft-pct`（0.75）、`--low-pct`（0.55）、`--card-cap`（0=自动）、
 `--cache-discount`（0.1）、`--rebuild-coeff`（1.0）、`--degrade`（默认 `trim_card,escalate_cap`）、
 `--max-escalations`（2）、`--cap-hard-max`（0=2×初始 cap）、`--calib-min-samples`（10）、
-`--calib-window`（50）、`--recall-max-tokens`（500）。
+`--calib-window`（50）、`--recall-max-tokens`（500）、`--image-summary-max-tokens`（80）、
+`--image-view-max-tokens`（200）、`--image-max-views`（8）。
 
 ## CLI 入口（v0.1）
 
@@ -48,17 +54,17 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 ```bash
 python3 cli.py run --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/me --provider mock  # 跑
 python3 cli.py status --run runs/me                                                            # 到哪了
-python3 cli.py verify --run runs/me                                                            # 自检 8 条
+python3 cli.py verify --run runs/me                                                            # 自检 10 条
 python3 cli.py export --run runs/me -o state.zip --note "..."                                  # 搬走
 python3 cli.py import --from state.zip --to runs/me2                                           # 另一处恢复，可续跑
 ```
 
 - `run` 的参数与 `harness.py` 完全一致（透传），mock 和真实 provider 都适用。
-- `verify` 对 `events.jsonl` + `state.json` 做 8 条一致性检查：events 条数 = turn_done、turn 连续、
+- `verify` 对 `events.jsonl` + `state.json` 做 10 条一致性检查：events 条数 = turn_done、turn 连续、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` 只在压缩轮、`cap_exceeded_by_real_usage=0`、
-  真实 provider 的 `cached_tokens` 非 MISSING、AB 记账齐全。全过退出 0，否则 1。
+  真实 provider 的 `cached_tokens` 非 MISSING、AB 记账齐全、状态卡锚定、图片（摘要在账 / 原图未进 history）。全过退出 0，否则 1。
 - `export` 产出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每个文件 sha256）
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`；`import` 逐个校验 sha256，目标已有
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有图时连 `images/blobs/*` 一起打包）；`import` 逐个校验 sha256，目标已有
   `state.json` 时默认拒绝（`--force` 才覆盖），恢复后 `run` 可从下一轮续跑（不重复已做轮次）。
 - 单测：`python3 tests_cli.py`（6 条，全 mock）。
 
@@ -75,7 +81,23 @@ python3 cli.py import --from state.zip --to runs/me2                            
 `--recall-max-tokens 0` 重跑 4/4 `recalled=False, in_answer=False`。这才构成「回查有收益」的管道证据（仍是 simulated）。
 顺带修了 mock 的一个污染：以前 mock 回复会回显 probe id（针本身就是 id），导致停掉回查也"答对"。
 
-## 事件字段（events.jsonl 每行，v1.2）
+## v1.3 图片：摘要常驻，原图按需
+
+一句话：**图片进上下文的是文字摘要；原图存成内容寻址 blob，只有 `image_probe` 轮才回看。**
+
+| 环节 | 做法 | 怎么验 |
+|---|---|---|
+| 存原图 | 任务轮带 `attachments`；按 sha256 存 `<run>/images/blobs/<sha16>.<ext>`，同图只存一份、摘要复用（`dedup: true`） | `tests_image.py` 去重 1 条；`runs/imgdemo` T8 |
+| 摘要入上下文 | `D0 = 用户文本 + [图片摘要·文字版·原图未随请求发送] [img-1] att://<sha12>\n<摘要>`；原图字节不进请求、不进 history | `tests_image.py` 摘要入 history / 无 `data:image` / `bytes_sent=0` |
+| 摘要从哪来 | mock 用任务里的 `caption`（`summary_source="fixture"`，**不是视觉模型**）；真实模式调视觉模型（`"vision"`，OpenAI 兼容 content parts，可用 `GSA_VISION_MODEL`）；失败降级 `"placeholder"`，不编造；硬上限 `--image-summary-max-tokens`（80） | `tests_image.py` 截断 1 条 |
+| 何时看原图 | 只有 `kind: "image_probe"` 轮：读 blob → 视觉模型细读（mock 用 `image_detail`）→ `[原图细读·仅本轮·不可信参考]` 注入 D；**当轮用完即弃，不写 B/history** | `tests_image.py` 只在 probe 回看 / 细读不落地 |
+| 看原图的硬限 | 单次 `--image-view-max-tokens`（200，且 ≤ 本轮余量；为 0 → `no_room`）；整 run `--image-max-views`（8 → `view_limit`）；未知 id → `unknown_image` | `tests_image.py` 3 条（view_limit / no_room / unknown） |
+| 可搬走 | `export` 把 `images/blobs/*` 一起打进状态包，`import` 校验 sha256 后恢复；`verify` 第 10 条查「摘要在账、原图未进 history」 | `tests_image.py` 导出导入 1 条；`cli verify` 10/10 |
+
+未验（等有 key）：真实视觉模型的摘要质量与细读（`--provider openai|mimo` 的 vision 分支只写了请求构造，没跑过）；
+细读不缓存（每次 probe 都重新看原图）；摘要错会随文字进 history（有损，原图仍在 blob 可回看）。
+
+## 事件字段（events.jsonl 每行，v1.3）
 
 | 字段 | 含义 |
 |---|---|
@@ -97,6 +119,8 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
+| `images` | `ingested[{id,sha,bytes,summary_tokens,summary_source,dedup}]`、`viewed[{id,ok,tokens,view_index}]` 或 `{id,ok:false,reason}`、`bytes_sent`（原图字节，恒 0） |
+| `image_probe` | 仅 `image_probe` 轮：`image_id`、`viewed`、`detail_hit`（mock 用 `image_detail` 校验） |
 
 ## 本轮结果（全部 mock / simulated）
 
@@ -107,11 +131,14 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | t50 | 50 | 800 | 89 / 8 | 41 / 8 | 0 | 5 次 `econ_gate` + 3 次 `cap_hard` |
 | t1000 | 1000 | 800 | 1998 / 288 | 711 / 287 | 0 | 每 100 轮 prompt ≈ 44–48k，线性；T10/T600/T1000 金丝雀回查注入 1/4/5 条，T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级 |
 | strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377` |
+| imgdemo | 9 | 800 | 0 / 0 | 8 / 0 | 0 | 2 张图摘要入上下文；T4/T7 各回看原图 1 次（细读不写回）；T8 同图去重 |
 
 `tests_p0.py`：**52 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
 升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
 恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条）。
-`tests_cli.py`：6 条全过（含 `cli verify` 现在 9 条检查）。
+`tests_cli.py`：6 条全过（含 `cli verify` 现在 10 条检查）。
+`tests_image.py`：**11 条全过**（摘要入 history、原图不进；只在 probe 回看且细读不写回；同 sha 去重；回看次数/单次 token 硬限；
+未知图拒绝；摘要截断不超限；verify 10 条；纯文本 run 仍 10 条；导出带 blob）。
 
 > **mock 只证明管道与数据格式**：usage 是估算、`cached` 与 `api_prompt_tokens` 为 MISSING，
 > 表里所有数字均为 `simulated`，**不构成"真实 API 千轮证明"，也不构成"高缓存已证明"**。
@@ -161,6 +188,9 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
 5. **锚定只覆盖"入卡"**：拒入逻辑已就位（`admit_card_line`），但当前 harness 没有"模型提案改卡"的输入通道，
    所以 `card_rejected` 在 mock 里恒 0——接真实模型后若有"模型建议写卡"的路径，要走同一个函数。
 6. **单写锁不防多进程"读-改-写"竞争**：锁只挡并发写者；没做乐观版本号（state.version）。当前单进程顺序跑够用。
+7. **图片：真实视觉分支未验**：`call_vision()` 的请求构造与降级路径已写，但没 key 没跑过；mock 的摘要是 fixture，不代表视觉模型效果。
+8. **图片：细读不缓存、摘要进 history 后不随原图更新**：同一张图每次 `image_probe` 都重新细读（受 `--image-max-views` 约束）；
+   摘要错字会跟着文字进 B（与有损摘要同性质）。
 
 ## real50 准备清单（按顺序勾）
 
@@ -168,7 +198,7 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
 
 - [ ] 固定 `OPENAI_MODEL` / 温度（harness 写死 0）/ provider / 价目表，中途不换
 - [ ] `--cap 8000 --degrade stop --budget-tokens 300000`，输出到 `runs/real50`（与 mock 目录分开）
-- [ ] 跑前 `python3 tests_p0.py` 全绿；报告里记 `harness.py` sha256
+- [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py` 全绿；报告里记 `harness.py` sha256
 - [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前单独一组，T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
 - [ ] 若 `deviation` 大：看 `calib_samples` 是否到 10、`cached_field` 是否命中；若 `cached` 长期 0：先查布局（rebuild 次数）与缓存 TTL（`ts_start` 间隔），再看字段映射
 - [ ] 连续跑，`ts_start` 间隔不要跨过缓存 TTL
