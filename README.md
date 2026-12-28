@@ -1,8 +1,6 @@
 # general-super-agent
 
 > **让一个对话聊一辈子：不换窗、不丢连续感、API 出口永远有界、不炸缓存。**
->
-> **你的图片去了哪里？** 没丢：上下文里只留一行文字摘要，原图按 sha256 存在本地 blob，需要看细节时才回看。
 
 面向本地 Agent 的**跨宿主会话外壳 + 出口治理层**。
 
@@ -18,6 +16,21 @@
 > **Status: Design Manifesto / WIP Placeholder.**
 > 本仓库当前处于架构收敛与 MVP 前阶段，尚无可运行成品，也不声明任何性能、省钱、缓存命中或记忆准确率数字。
 > 未来所有指标必须来自真实 API `usage`、原始日志与可复现脚本；不编数据、不滑窗挑样本、不混模型口径、不手改日志。
+
+---
+
+## 你的图片去了哪里？
+
+<h1 align="center">0 字节</h1>
+
+<p align="center"><sub>每次对话请求里携带的原图字节</sub></p>
+
+图片进来，先按 sha256 存进本地 blob；上下文里只留**一行文字摘要**（≤ 80 tokens）。
+旧图被折叠，摘要里的 `att://` 指针还在，图片没有丢。
+真要看清细节，才在 `image_probe` 轮回看原图：单次 ≤ 200 tokens、整 run ≤ 8 次，看完即弃，不写回历史。
+
+> 原图只在生成摘要时被看一次，此后每次请求带的是文字，不是像素。
+> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo`，mock fixture）；示例图见下文与 [`experiments/README.md`](experiments/README.md)。
 
 ---
 
@@ -99,7 +112,7 @@ v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体
 v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文的是文字摘要（`--image-summary-max-tokens`，默认 80）；只在 `image_probe` 轮才回看原图，细读结果仅当轮注入、用完丢弃（`--image-max-views` 默认 8、`--image-view-max-tokens` 默认 200）；`cli verify` 第 10 条查「摘要在账、原图未进 history」（见协议 A.10）。
 **下一步是 real50**，在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 
-**你的图片去了哪里？**（v1.3 图片示例，`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看：
+**v1.3 图片示例**（`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看：
 
 | 监控面板 `img1.png` | 发布单 `img2.png` |
 |---|---|
