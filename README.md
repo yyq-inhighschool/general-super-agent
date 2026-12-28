@@ -79,7 +79,7 @@
 - 不是自动交易 / 自动支付 / 自动点按外挂；
 - 不是堆多 Agent、向量库、WAL/CAS/DAG 的 PPT 工程；
 - 不是靠编造命中率与节省倍数制造热度的仓库；
-- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，16 条单测），**尚无一条真实 API 数据**；不是已实现产品。
+- 当前只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，52 条单测 + 6 条 CLI 单测 + 11 条图片单测），**尚无一条真实 API 数据**；不是已实现产品。
 
 ## 6. Roadmap
 
@@ -96,6 +96,13 @@ v1.2 又落了四件无 key 也能做的：状态卡 `fact_id/evidence_hash` 锚
 v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见实验 README 与协议 A.9）。
 v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文的是文字摘要（`--image-summary-max-tokens`，默认 80）；只在 `image_probe` 轮才回看原图，细读结果仅当轮注入、用完丢弃（`--image-max-views` 默认 8、`--image-view-max-tokens` 默认 200）；`cli verify` 第 10 条查「摘要在账、原图未进 history」（见协议 A.10）。
 **下一步是 real50**，在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
+
+**v1.3 图片示例**（`experiments/data/images/`，mock fixture）：图只把「文字摘要」放进上下文，原图留在 blob 里，只有 `image_probe` 轮才回看：
+
+| 监控面板 `img1.png` | 发布单 `img2.png` |
+|---|---|
+| ![监控面板](experiments/data/images/img1.png) | ![发布单](experiments/data/images/img2.png) |
+| 入上下文：`监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h`；T4 回看原图 → `rollback（回滚）` | 入上下文：`发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30`；T7 回看原图 → `pending（待审批）` |
 
 完整技术契约、消息生命周期、探针口径、Fail-Closed 与验收标准见 [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md)；相邻项目与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)；千轮实验协议与最小 harness 见 [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) 与 [experiments/](experiments/)。
 

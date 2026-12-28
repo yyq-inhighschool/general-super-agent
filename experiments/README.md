@@ -85,6 +85,18 @@ python3 cli.py import --from state.zip --to runs/me2                            
 
 一句话：**图片进上下文的是文字摘要；原图存成内容寻址 blob，只有 `image_probe` 轮才回看。**
 
+### 示例图（`data/images/`）
+
+两张示意图由 `gen_image_tasks.py` 生成（纯色底 + 三行文字），9 轮图片场景（`data/image_tasks.jsonl`）围着它们跑；
+原图逐字节相同地存在 `runs/imgdemo/images/blobs/`（`243814eddfda5be7.png` / `1c0d84c29c45b6e1.png`）。
+
+| 示意图 | 文件 → blob | 进上下文的摘要（mock fixture） | 需要时才回看原图（`image_probe`） |
+|---|---|---|---|
+| ![监控面板](data/images/img1.png) | `img1.png` → `243814eddfda5be7.png` | 监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h | T4 问「第三行按钮上写的是什么？」→ `第三行按钮文字：rollback（回滚）` |
+| ![发布单](data/images/img2.png) | `img2.png` → `1c0d84c29c45b6e1.png` | 发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30 | T7 问「原图里的状态是什么？」→ `状态：pending（待审批）` |
+
+图是 mock 用的占位示意图（`summary_source="fixture"`：摘要取任务里的 `caption`，不是视觉模型识别出来的；真实视觉分支要 key，尚未跑）。
+
 | 环节 | 做法 | 怎么验 |
 |---|---|---|
 | 存原图 | 任务轮带 `attachments`；按 sha256 存 `<run>/images/blobs/<sha16>.<ext>`，同图只存一份、摘要复用（`dedup: true`） | `tests_image.py` 去重 1 条；`runs/imgdemo` T8 |
