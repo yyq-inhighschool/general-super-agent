@@ -209,7 +209,7 @@
    - 顺带修：mock 以前把 probe id 回显进答复（冷 probe 的 id 就是 needle），会让"答案含事实"恒真、消融失效；
      现已不回显。
 
-### A.9 MiMo 作为 real50 供应商（2026-12-28，v1.2.1）
+### A.9 MiMo 作为 real50 供应商（2026-12-28，v1.2.1；**已由 A.15 取代**）
 
 - 小米 MiMo（`mimo-v2.6` 系列）官方兼容 OpenAI Chat Completions，可直接接，无需改协议：
   Base `https://api.xiaomimimo.com/v1`，认证 `Authorization: Bearer <sk-xxx>`（官方同时支持 `api-key` 头）。
@@ -245,7 +245,7 @@
     整 run `--image-max-views`（默认 8，超出 → `view_limit`）；未知 id → `unknown_image`。
   - 事件：`images.{ingested,viewed,bytes_sent}`、`image_probe.{image_id,viewed,detail_hit}`。
 - 验收（mock 已验，仍是 simulated）：`tests_image.py` 11 条；`cli verify` 第 10 条「图片：摘要在账、原图未进 history」；`runs/imgdemo`（9 轮）。
-- 边界/未验：真实视觉模型（`--provider openai|mimo` 的 vision 分支）未跑过，需 key 验一次摘要与细读；
+- 边界/未验：真实视觉模型（`--provider openai|anthropic` 的 vision 分支）未跑过，需 key 验一次摘要与细读；
   细读每次都重新调视觉模型，不做缓存；摘要若错会随文字进 history（与有损摘要同性质，原图仍在 blob 可回查）。
 
 ### A.11 图片集：多张图合一块，块长有界（2026-12-28，v1.4）
@@ -390,3 +390,23 @@
     T123 发布 156/160（扫 50/120）、T124 告警列表 124/160（扫 25）、T125 全库 141/160（分布 3 类）、T126 回看 `img-97`。
 - 边界：`cat` 是规则不是语义聚类（同句多类关键词按顺序取先命中）；全库检索仍扫全部行；
   目录默认 120 tokens / 8 类，类多时看不全（看余下计数或调大参数）；分区后每个小类各留 ≤50 行日志尾巴；分类名即文件名，无层级、无重命名/合并。
+
+### A.15 v1.8：provider 预设改为 OpenAI + Anthropic；原图可归档（2026-12-29，仍在 real50 之前）
+
+- **provider 预设**：`--provider` 从 `mock / openai / mimo` 改为 `mock / openai / anthropic`，取代 A.9 的 MiMo 专属预设：
+  - `openai`：Chat Completions 协议；`OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL`（默认 `gpt-4o-mini`）。任何 OpenAI 兼容端点改 base 即可。
+  - `anthropic`：Messages API；`ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL / ANTHROPIC_MODEL`（默认 `claude-sonnet-4-5`）。
+    `POST {base}/v1/messages`，头 `x-api-key` + `anthropic-version: 2023-06-01`；system 单列；history 逐条转 text block；
+    vision 用 `image` + `source.base64`；usage 归一为 `prompt_tokens = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`、
+    `completion_tokens = output_tokens`，cached 取 `cache_read_input_tokens`（无字段 → MISSING）；`cached_field` 记 `cache_read_input_tokens`。
+  - 平台字段差异改由环境变量控制：`GSA_MAX_TOKENS_FIELD=max_completion_tokens`、`GSA_DISABLE_THINKING=1`；
+    MiMo 等兼容端点照旧可用 `--provider openai` 接入，不再写死预设。
+  - 验收口径不变；real50 的 `provider` 字段将是 `openai` 或 `anthropic`，`cached_field` 按实际命中记录。
+- **图库原图归档**：新增 `--album-purge-mode delete|archive`（默认 `delete`，旧行为不变）。`archive` 下超出 `--album-keep-blobs` 的
+  原图移入 `<run>/images/archive/` 而不删除；表行仍标 `purged`（不在活跃原图缓存）；`image_probe` 可读归档（`source=original`）；
+  `export` 一并打包 `images/archive/`；`verify` 在 `state.album.purge_mode == "archive"` 时额外查 purged 行归档文件在盘。
+- **重启连续性**：`tests_cli.py` 的导出/导入/续跑用例新增断言：恢复后首轮（T7）`ab_continuity == "extend"` 且
+  `prefix_hash` 与上轮（T6）一致——即重启不会把整段历史当新前缀重发。
+- **文档**：README 按 2026-12-29 审阅笔记重写（竖排块替代宽表、三图放大、术语表、出口裁剪 API、显式唤醒/临时 GSA/GSA 节点、
+  出错弹窗、经济学门禁、Fail-Closed、千轮模拟、FAQ）；逐条回应在 `docs/REVIEW-2026-12-29.md`。本节不改变 A.1–A.14 的任何实验口径。
+

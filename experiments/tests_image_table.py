@@ -311,6 +311,36 @@ def test_state_hot_payload_flat_when_album_grows():
     assert abs(sizes[90] - sizes[30]) < 800, sizes
 
 
+def test_archive_mode_moves_blobs_and_probe_reads_archive():
+    """--album-purge-mode archive：超出原图缓存的图移入 images/archive/ 不删；purged 仍不在 blobs；
+    image_probe 能读归档原图（source=original）；export 带 archive；verify 仍过。"""
+    import zipfile
+    with tempfile.TemporaryDirectory() as td:
+        extra = [{"kind": "image_probe", "image_id": "img-5", "text": "看第 5 张原图。",
+                  "image_detail": "原图：状态 已归档仍可读"}]
+        tp, _, n = make_album(td, 30, extra)
+        out = run_harness(os.path.join(td, "r"), tp, n, "--album-hot-max", "8",
+                          "--album-keep-blobs", "6", "--album-purge-mode", "archive")
+        st, evs = load(out)
+        rows, _ = H.read_album_rows(out)
+        blobs = os.path.join(out, "images", "blobs")
+        arch = os.path.join(out, "images", "archive")
+        assert len(os.listdir(blobs)) == 6 and len(os.listdir(arch)) == 24, (
+            len(os.listdir(blobs)), len(os.listdir(arch)))
+        assert st["album"]["purge_mode"] == "archive" and st["album"]["archive_bytes"] > 0
+        assert rows["img-5"]["state"] == "purged"
+        assert not os.path.exists(os.path.join(blobs, rows["img-5"]["blob"]))
+        assert os.path.exists(os.path.join(arch, rows["img-5"]["blob"]))
+        v = evs[-1]["images"]["viewed"][0]
+        assert v["ok"] is True and v["source"] == "original", v
+        assert "已归档仍可读" in evs[-1]["answer_excerpt"]
+        cli("verify", "--run", out)
+        pack = os.path.join(td, "state.zip")
+        cli("export", "--run", out, "-o", pack)
+        with zipfile.ZipFile(pack) as z:
+            assert any(nm.startswith("images/archive/") for nm in z.namelist())
+
+
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     ok = 0

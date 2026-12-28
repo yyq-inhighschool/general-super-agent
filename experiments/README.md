@@ -1,6 +1,6 @@
-# experiments — 千轮实验最小版（Phase 0，harness v1.7）
+# experiments — 千轮实验最小版（Phase 0，harness v1.8）
 
-对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片；**A.11**：v1.4 图片集；**A.12**：v1.5 图片库；**A.13**：v1.6 图库有界 + 语义表；**A.14**：v1.7 图库分类分区）
+对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片；**A.11**：v1.4 图片集；**A.12**：v1.5 图片库；**A.13**：v1.6 图库有界 + 语义表；**A.14**：v1.7 图库分类分区；**A.15**：v1.8 provider 预设与归档模式）
 
 ## 文件
 
@@ -8,7 +8,7 @@
 |---|---|
 | `gen_tasks.py` | 生成 1000 轮单一长期项目任务（服务器迁移台账）+ 5 条金丝雀 + 查询轮次，确定性可复现 |
 | `harness.py` | 最小出口治理：A 前缀冻结 / B 只追加 / C 在尾部 + 经济学门禁 + 真实 usage 对账 + 冷日志回查 + 降级阶梯 + 断点续跑 + 预算硬帽 |
-| `tests_p0.py` | P0 与 v1.1.1 细目的确定性单测（**52 条**，不调 API） |
+| `tests_p0.py` | P0 / v1.1.1 细目 / provider 映射的确定性单测（**56 条**，不调 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
 | `tests_cli.py` | CLI 的确定性单测（6 条，全 mock） |
 | `gen_image_tasks.py` | 生成图片场景任务（单图 9 轮 + 图片集 5 轮）+ 三张示意图（`data/images/`），与 1000 轮主任务集分开 |
@@ -16,7 +16,7 @@
 | `tests_image_set.py` | v1.4 图片集的确定性单测（**8 条**，全 mock） |
 | `gen_album_tasks.py` | 生成长期图片库场景：默认 120 张图分 120 轮 + 4 次检索 + 1 次回看（`data/images/album/` 小图）；`--probe-purged` 末尾再加 1 轮对第 1 张（预期已 GC）的 `image_probe`；`--cats` 生成 v1.7 分类目录/按类查询场景 |
 | `tests_image_album.py` | v1.5 图片库的确定性单测（**9 条**，全 mock；临时目录里现造 100–120 张图） |
-| `tests_image_table.py` | v1.6/v1.7 图库有界 + 分区语义表的确定性单测（**11 条**，全 mock；热区/原图 GC、表转述、重传补回、续跑/迁移、journal 压实、verify 抓篡改） |
+| `tests_image_table.py` | v1.6/v1.7/v1.8 图库有界 + 分区语义表 + 归档模式的确定性单测（**12 条**，全 mock；热区/原图 GC、表转述、重传补回、续跑/迁移、journal 压实、verify 抓篡改、archive 不删原图） |
 | `tests_image_cats.py` | v1.7 图库分类分区的确定性单测（**10 条**，全 mock；分类规则、分区+索引、分类目录块、按类检索/列最近、分布提示、多分类截断、v1.6 迁移、verify 抓篡改、导出导入） |
 | `data/image_tasks.jsonl` | 图片场景 9 轮：2 次传图（含 1 次同图重复上传）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/image_set_tasks.jsonl` | 图片集场景 5 轮：1 轮一次传 3 张（`set-1`）+ 2 次原图细读（`image_probe`）+ 文本轮 |
@@ -62,7 +62,8 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--image-view-max-tokens`（200）、`--image-max-views`（8）、`--image-set-max-tokens`（200）、`--image-set-max-items`（8）、
 `--album-find-top-k`（5）、`--album-find-max-tokens`（160）、`--album-find-line-tokens`（30）、
 `--album-hot-max`（64，state 热区条数）、`--album-keep-blobs`（96，原图缓存张数）、`--image-sets-keep`（64，图集记录环形保留数）、
-`--album-cat-max-tokens`（120，分类目录块上限）、`--album-cat-max-rows`（8，分类目录最多列几类，其余只计数）。
+`--album-cat-max-tokens`（120，分类目录块上限）、`--album-cat-max-rows`（8，分类目录最多列几类，其余只计数）、
+`--album-purge-mode`（`delete` 默认=删超出缓存的旧原图；`archive`=移入 `images/archive/` 不删）。
 
 ## CLI 入口（v0.1）
 
@@ -126,7 +127,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | 看原图的硬限 | 单次 `--image-view-max-tokens`（200，且 ≤ 本轮余量；为 0 → `no_room`）；整 run `--image-max-views`（8 → `view_limit`）；未知 id → `unknown_image` | `tests_image.py` 3 条（view_limit / no_room / unknown） |
 | 可搬走 | `export` 把 `images/blobs/*` 一起打进状态包，`import` 校验 sha256 后恢复；`verify` 第 10 条查「摘要在账、原图未进 history」 | `tests_image.py` 导出导入 1 条；`cli verify` 11/11 |
 
-未验（等有 key）：真实视觉模型的摘要质量与细读（`--provider openai|mimo` 的 vision 分支只写了请求构造，没跑过）；
+未验（等有 key）：真实视觉模型的摘要质量与细读（`--provider openai|anthropic` 的 vision 分支只写了请求构造，没跑过）；
 细读不缓存（每次 probe 都重新看原图）；摘要错会随文字进 history（有损，原图仍在 blob 可回看）。
 
 ## v1.4 图片集：多张图合一块，块长有界
@@ -243,7 +244,22 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 - 目录块默认 120 tokens / 8 类，类多时看不全（看 `…余下 k 类` 计数 + 增大 `--album-cat-max-tokens` / `--album-cat-max-rows` 再取）。
 - 分类名就是文件名（已做 `[^\w-]` 清洗），不支持嵌套分类/层级。
 
-## 事件字段（events.jsonl 每行，v1.7）
+## v1.8 provider 预设（OpenAI / Anthropic）+ 归档模式（2026-12-29）
+
+- **provider 预设改为 `mock / openai / anthropic`**（原 `mimo` 退役）：
+  - `openai`：Chat Completions，任选兼容端点改 `OPENAI_BASE_URL`；请求体默认 `max_tokens` + `temperature=0`。
+  - `anthropic`：Messages API（`POST {base}/v1/messages`，`x-api-key` + `anthropic-version: 2023-06-01`）；system 单列不混进 messages；
+    vision 用 `{"type":"image","source":{"type":"base64",...}}`；usage 归一：`prompt_tokens = input_tokens + cache_read + cache_creation`，
+    `cached` 取 `cache_read_input_tokens`（无则 MISSING），`cached_field` 记 `cache_read_input_tokens`。
+  - 平台字段差异用环境变量：`GSA_MAX_TOKENS_FIELD=max_completion_tokens`、`GSA_DISABLE_THINKING=1`；不再为每家写死预设。
+- **图库原图可归档**：`--album-purge-mode archive`（默认 `delete`）：超出 `--album-keep-blobs` 的旧图从 `images/blobs/` 移到
+  `images/archive/`（不删）；表行仍标 `purged`（不在原图缓存）；`image_probe` 能读归档（`source=original`）；`export` 打包 archive；
+  `verify` 在 archive 模式查归档文件在盘。
+- 单测：`tests_p0` 56 条（新增 OpenAI/Anthropic payload、vision block、usage 归一、cache MISSING 断言）；`tests_image_table` 12 条；
+  `tests_cli` 续跑用例加断言“恢复后首轮 `ab_continuity=extend`、`prefix_hash` 与上轮一致”。
+- 9 个 run 复验 `verify 11/11`（albumdemo / gcdemo 保留为 v1.5/v1.6 历史快照，走兼容路径；其余用 v1.8 重跑，数字不变）。
+
+## 事件字段（events.jsonl 每行，v1.7+）
 
 | 字段 | 含义 |
 |---|---|
@@ -280,13 +296,13 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377` |
 | imgdemo | 9 | 800 | 0 / 0 | 8 / 0 | 0 | 2 张图摘要入上下文；T4/T7 各回看原图 1 次（细读不写回）；T8 同图去重 |
 | setdemo | 5 | 800 | 0 / 0 | 4 / 0 | 0 | T1 一次 3 张 → `set-1` 130/200 tokens（3 张全展开）；T3/T4 各回看原图 1 次 |
-| albumdemo | 126 | 800 | 248 / 53 | 72 / 53 | 0 | v1.5 快照：120 张入图库（不占上下文）；4 次检索命中 1/1/2 条 + 1 次查不到；T125 回看 `img-97` 1 次；卡片 0 条 `att://` |
-| gcdemo | 127 | 800 | 244 / 37 | 90 / 37 | 0 | v1.6：表 120 行，热区 64 / 冷 32 / purged 24；检索同上；T125 原图回看（56 tokens）、T127 已 GC 的 `img-1` 走表转述（120/200 tokens）；状态卡 0 条 `att://` |
-| catsdemo | 127 | 800 | 246 / 38 | 89 / 38 | 0 | v1.7：3 类分区（发布 50 / 值班 45 / 告警 25）；T121 目录 99/120、T122 类内 159/160（扫 45 行）、T123 类内 156/160（扫 50 行）、T124 类内列表 124/160、T125 全库 141/160（分布 3 类）；T126 回看 `img-97` |
+| albumdemo | 126 | 800 | 246 / 37 | 88 / 37 | 0 | v1.5 快照（无 album 分区，verify 走兼容路径）：120 张入图库（不占上下文）；4 次检索命中 1/1/2 条 + 1 次查不到；T125 回看 `img-97` 1 次；卡片 0 条 `att://`；最大 sent 698/727 |
+| gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 快照（旧单表 `album.tsv`）：表 120 行，热区 64 / 冷 32 / purged 24；检索同上；T125 原图回看（56 tokens）、T127 已 GC 的 `img-1` 走表转述（120/200 tokens）；状态卡 0 条 `att://`；最大 sent 714/727 |
+| catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7：3 类分区（发布 50 / 值班 45 / 告警 25）；T121 目录 99/120、T122 类内 159/160（扫 45 行）、T123 类内 156/160（扫 50 行）、T124 类内列表 124/160、T125 全库 141/160（分布 3 类）；T126 回看 `img-97` |
 
-`tests_p0.py`：**52 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
+`tests_p0.py`：**56 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
 升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
-恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条）。
+恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条 / v1.8 provider 6 条）。
 `tests_cli.py`：6 条全过（含 `cli verify` 现在 11 条检查）。
 `tests_image.py`：**11 条全过**（摘要入 history、原图不进；只在 probe 回看且细读不写回；同 sha 去重；回看次数/单次 token 硬限；
 未知图拒绝；摘要截断不超限；verify 11 条；纯文本 run 仍 11 条；导出带 blob）。
@@ -295,42 +311,57 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 `tests_image_album.py`：**9 条全过**（120 张图编号连续 + 表 120 行 / 热区 64 条 / 原图 96 张 + 上下文不被撑大；`AB-097` / `#42` 精确命中；
 检索块 ≤ 预算且 ≤ top-k；检索块不进 history/cold 的用户侧；查不到 / 预算 0；find → probe 打通；同图重传只占一个编号；
 verify 抓编号断档与检索块泄漏；导出导入带图库）。
-`tests_image_table.py`：**11 条全过**（120 张默认上限 hot 64 / keep 96 / purged 24 且 state 热区序列化 < 40 KB；表行 10 列与状态分布；
+`tests_image_table.py`：**12 条全过**（120 张默认上限 hot 64 / keep 96 / purged 24 且 state 热区序列化 < 40 KB；表行 10 列与状态分布；
 热区挤出后仍可检索、冷图回看仍读原图；GC 后 purged 行标 `(t轮·仅表)` 不给 `att://`；已 GC 的 `image_probe` 走表转述且不写 history/cold/卡；
-重传补回原图同编号；两段续跑；v1.5 state-only 迁移；verify 抓表缺行 / 热区上限 / 原图被删；80 轮 journal 压实；30→90 张热区负载不变）。
+重传补回原图同编号；两段续跑；v1.5 state-only 迁移；verify 抓表缺行 / 热区上限 / 原图被删；80 轮 journal 压实；30→90 张热区负载不变；archive 模式移入 `images/archive/` 不删且回看可读归档）。
 `tests_image_cats.py`：**10 条全过**（分类规则与显式 cat/清洗；12 张 4 类的分区文件+索引+state 统计一致；目录块 ≤120 且不扫分区/不进 history/cold/卡；
 跨类同词带 cat 只命中本类且 `rows_scanned`=本类张数；cat 无 query 列最近 top-k 且降序；全库检索附分布；12 类只列 4 类 + 余下计数；
 v1.6 10 列单表迁移；verify 抓索引行数/缺分区/串类；导出导入带分区）。
 
 > **mock 只证明管道与数据格式**：usage 是估算、`cached` 与 `api_prompt_tokens` 为 MISSING，
 > 表里所有数字均为 `simulated`，**不构成"真实 API 千轮证明"，也不构成"高缓存已证明"**。
-> 真实结论只看 `--provider openai` 或 `--provider mimo` 跑出的 `usage_source=api_usage`。
+> 真实结论只看 `--provider openai` 或 `--provider anthropic` 跑出的 `usage_source=api_usage`。
 
-## provider：openai / mimo（都走 OpenAI 兼容协议）
+## provider：openai / anthropic（v1.8）
 
-`--provider openai` 是"按 OpenAI 协议发请求"，不是"只能调 OpenAI"；任何 OpenAI 兼容端点都行。
-`--provider mimo` 是同一协议下的小米 MiMo 预设（2026-12 核对官方文档）：
+`--provider openai` 是“按 OpenAI Chat Completions 协议发请求”，不是“只能调 OpenAI”；任何兼容端点都行：
 
-| 项 | MiMo 值 | 备注 |
+| 变量 | 默认 | 说明 |
 |---|---|---|
-| Base URL（默认） | `https://api.xiaomimimo.com/v1` | 设了 `OPENAI_BASE_URL` 以环境变量为准 |
-| 模型（默认） | `mimo-v2.6-flash` | pro 更贵；`OPENAI_MODEL` 可覆盖 |
-| Key | `OPENAI_API_KEY` | 控制台按量计费的 `sk-xxx`；`Authorization: Bearer` 官方支持 |
-| 请求体 | `max_completion_tokens: 256` + `thinking: {"type":"disabled"}` | MiMo 不认 `max_tokens`；v2.6 默认开思考会**强制 temperature=1.0** 并输出 reasoning tokens，故显式关闭 |
-| 缓存字段 | `usage.prompt_tokens_details.cached_tokens` | 与 OpenAI 同名，`extract_cached()` 第一个映射就命中 |
+| `OPENAI_API_KEY` | — | 必填（真实模式） |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | 兼容端点改这里（DeepSeek / 硅基流动 / 百炼 / 智谱 / OpenRouter / MiMo 等） |
+| `OPENAI_MODEL` | `gpt-4o-mini` | 模型名 |
 
-价目（2026-12 国内按量，元/百万 token）：v2.6-flash 输入未命中 1.00 / 命中 0.02 / 输出 2.00；
-v2.6-pro 为 3.00 / 0.025 / 6.00。real50 用 flash 约几毛钱。
+`--provider anthropic` 走 Anthropic Messages API：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | 必填；放在 `x-api-key` 头 |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | 适配代理时改这里 |
+| `ANTHROPIC_MODEL` | `claude-sonnet-4-5` | 模型名 |
+
+要点：
+- 请求：`POST {base}/v1/messages`，头 `x-api-key`、`anthropic-version: 2023-06-01`、`content-type: application/json`；system 单列成 `system` 数组，不进 messages；尾部 user 消息 = `D + C（状态卡）`。
+- usage 归一：`prompt_tokens = input_tokens + cache_read_input_tokens + cache_creation_input_tokens`；`completion_tokens = output_tokens`；
+  `cached` 取 `cache_read_input_tokens`（无该字段记 MISSING，不造 0）；`cached_field` 记 `cache_read_input_tokens`。
+- 兼容平台差异用环境变量：`GSA_MAX_TOKENS_FIELD=max_completion_tokens`（把请求体里的 `max_tokens` 改名）、`GSA_DISABLE_THINKING=1`（加 `thinking:{"type":"disabled"}`）。原 MiMo 预设退役后以此方式接入。
+- `cached` 候选字段映射保留 5 种：`prompt_tokens_details.cached_tokens` / `input_tokens_details.cached_tokens` / `prompt_cache_hit_tokens` / `cache_read_input_tokens` / `cached_tokens`。
 
 ```bash
-export OPENAI_API_KEY=sk-xxx        # MiMo 控制台 key
-python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50_mimo \
-  --provider mimo --budget-tokens 300000 --degrade stop
+# OpenAI 兼容端点（示例：DeepSeek）
+export OPENAI_API_KEY=sk-xxx
+export OPENAI_BASE_URL=https://api.deepseek.com/v1
+export OPENAI_MODEL=deepseek-chat
+python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50 \
+  --provider openai --budget-tokens 300000 --degrade stop
+
+# Anthropic
+export ANTHROPIC_API_KEY=sk-ant-xxx
+python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50_anthropic \
+  --provider anthropic --budget-tokens 300000 --degrade stop
 ```
 
-注意：MiMo 的 v2.6 系列"思考模式不支持自定义 temperature"，已通过 `thinking.type=disabled` 关掉；
-real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `cached_field` 为
-`prompt_tokens_details.cached_tokens`。
+真实 provider 的 `cached_tokens` 必须非 MISSING（0 也算值）；缺字段看事件里的 `usage_keys` / `cache_fields_seen` 再补映射。
 
 ## P0 状态
 
@@ -361,6 +392,8 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
     表转述（`source=table`）只有一句摘要，答不了摘要之外的细节；GC 不按文件大小；冷/清理行的 `views` 不持久化。
 12. **分类是规则不是语义**：`cat` 按关键词先命中先得（值班/告警/发布/监控/其他），可能把同一摘要分到你不想要的类；
     全库检索（不带 cat）仍扫全部行；目录块默认 120 tokens / 8 类，类多时看不全；分类名即文件名，不支持层级。
+13. **归档模式默认关闭，且不解压缩**：`--album-purge-mode` 默认仍是 `delete`（旧行为）；开 `archive` 只是把原图移到
+    `images/archive/`，磁盘仍随原图总数增长（没有配额/压缩归档/跨 run 去重）；旧 run 的 `state.album.purge_mode` 缺失时按 delete 校验。
 
 ## real50 准备清单（按顺序勾）
 

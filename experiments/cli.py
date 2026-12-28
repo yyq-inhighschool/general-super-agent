@@ -101,11 +101,14 @@ def cmd_status(ns):
         print("图片集    : 保留 %d 个 / 共 %d 个（越界 0 个）" % (
             len(sets), st.get("totals", {}).get("image_sets", len(sets))))
     if rows:
+        mode = al.get("purge_mode") or "delete"
         print("图库表    : %d 行（hot %d / cold %d / purged %d），热区 %d 张，原图缓存 %s 字节（≤ %s 张），"
-              "已清理 %s 张 / 释放 %s 字节，表压实 %s 次" % (
+              "已清理 %s 张 / 释放 %s 字节（%s%s），表压实 %s 次" % (
                   len(rows), al.get("hot", 0), al.get("cold", 0), al.get("purged", 0), len(imgs),
                   al.get("blob_bytes", 0), al.get("keep_blobs", "?"),
-                  al.get("purged_total", 0), al.get("freed_bytes", 0), al.get("compactions", 0)))
+                  al.get("purged_total", 0), al.get("freed_bytes", 0), mode,
+                  ("；归档 %s 字节" % al.get("archive_bytes", 0)) if mode == "archive" else "",
+                  al.get("compactions", 0)))
         print("图库检索  : 关键词检索 %d 次%s" % (
             st.get("totals", {}).get("image_finds", 0),
             ("，分类目录 %d 次" % st.get("totals", {}).get("image_find_cats", 0))
@@ -131,9 +134,10 @@ def cmd_export(ns):
     if os.path.isdir(album_dir):
         names += ["album/" + fn for fn in sorted(os.listdir(album_dir))
                   if os.path.isfile(os.path.join(album_dir, fn))]
-    blob_dir = os.path.join(run, "images", "blobs")
-    if os.path.isdir(blob_dir):
-        names += ["images/blobs/" + fn for fn in sorted(os.listdir(blob_dir))]
+    for sub in ("blobs", "archive"):
+        blob_dir = os.path.join(run, "images", sub)
+        if os.path.isdir(blob_dir):
+            names += ["images/%s/%s" % (sub, fn) for fn in sorted(os.listdir(blob_dir))]
     files = {}
     for name in names:
         p = os.path.join(run, name)
@@ -268,11 +272,16 @@ def cmd_verify(ns):
     elif rows and nos != list(range(1, len(rows) + 1)):
         bad_album.append("编号不连续")
     miss_blob = []
+    album_state = st.get("album") or {}
+    purge_mode = album_state.get("purge_mode") or "delete"
+    arch_dir = os.path.join(run, "images", "archive")
     for iid, r in rows.items():
         exists = os.path.exists(os.path.join(run, "images", "blobs", r.get("blob") or ""))
         if r.get("state") == "purged":
             if exists:
-                bad_album.append("%s:已清理但原图还在" % iid)
+                bad_album.append("%s:已清理但原图还在原图缓存" % iid)
+            elif purge_mode == "archive" and not os.path.exists(os.path.join(arch_dir, r.get("blob") or "")):
+                bad_album.append("%s:归档模式但归档里没有原图" % iid)
         elif not exists:
             miss_blob.append(iid)
     for iid, v in imgs.items():                    # 热区 ⊆ 表、编号一致、原图在盘

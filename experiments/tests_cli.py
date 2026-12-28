@@ -69,6 +69,11 @@ def test_export_import_roundtrip_and_resume():
             "--degrade", "stop")
         evs = [json.loads(l) for l in open(os.path.join(r2, "events.jsonl"), encoding="utf-8")]
         assert [e["turn"] for e in evs] == list(range(1, 10)), [e["turn"] for e in evs]
+        # 重启后第一轮：前缀不变、A+B 只是延长（不是重建），不会把整段历史重新全价发一遍
+        first = evs[6]
+        assert first["turn"] == 7 and first["ab_continuity"] == "extend", first
+        assert first["prefix_hash"] == evs[5]["prefix_hash"], (first["prefix_hash"], evs[5]["prefix_hash"])
+        assert "prefix_changed" not in [e.get("reason") for e in evs]
         cli("verify", "--run", r2)
 
 

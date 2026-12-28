@@ -172,14 +172,33 @@ check("cold_probes_generated",
       len(_can.get("cold_probes", [])) == 4 and _can["cold_probes"][0]["needle"] == "ngx-33",
       _can.get("cold_probes"))
 
-# ---- v1.2.1 MiMo provider 请求体兼容 ----
-_pm = H.openai_payload("mimo-v2.6-flash", [{"role": "user", "content": "hi"}], "mimo")
-check("mimo_payload_uses_max_completion_tokens",
-      _pm.get("max_completion_tokens") == 256 and "max_tokens" not in _pm, _pm)
-check("mimo_payload_disables_thinking",
-      _pm.get("thinking") == {"type": "disabled"} and _pm.get("temperature") == 0, _pm)
-_po = H.openai_payload("gpt-4o-mini", [{"role": "user", "content": "hi"}], "openai")
-check("openai_payload_unchanged",
-      _po.get("max_tokens") == 256 and "max_completion_tokens" not in _po and "thinking" not in _po, _po)
+# ---- v1.8 provider 预设：OpenAI 兼容 + Anthropic Messages ----
+_po = H.openai_payload("gpt-4o-mini", [{"role": "user", "content": "hi"}])
+check("openai_payload_default",
+      _po.get("max_tokens") == 256 and _po.get("temperature") == 0 and "messages" in _po, _po)
+_pa = H.anthropic_payload("claude-sonnet-4-5", "SYS", [{"turn": 1, "role": "user", "text": "u1"},
+                                                       {"turn": 1, "role": "assistant", "text": "a1"}], "D+C")
+check("anthropic_payload_system_separate",
+      _pa.get("system") == [{"type": "text", "text": "SYS"}]
+      and all(m["role"] != "system" for m in _pa["messages"]), _pa)
+check("anthropic_payload_tail_and_fields",
+      len(_pa["messages"]) == 3 and _pa["messages"][-1]["content"][0]["text"] == "D+C"
+      and _pa.get("max_tokens") == 256 and _pa.get("temperature") == 0, _pa)
+_va = H.anthropic_vision_payload("claude-sonnet-4-5", "看图", "QUJD", "image/png", 80)
+check("anthropic_vision_block",
+      _va["messages"][0]["content"][0]["type"] == "image"
+      and _va["messages"][0]["content"][0]["source"]["data"] == "QUJD", _va)
+_u = H.normalize_usage("anthropic", {"input_tokens": 100, "output_tokens": 20,
+                                     "cache_read_input_tokens": 300, "cache_creation_input_tokens": 50})
+check("anthropic_usage_normalized",
+      _u["prompt_tokens"] == 450 and _u["completion_tokens"] == 20 and _u["total_tokens"] == 470
+      and _u["cache_read_input_tokens"] == 300, _u)
+check("anthropic_text_and_cache_field",
+      H.anthropic_text({"content": [{"type": "thinking", "text": "x"},
+                                    {"type": "text", "text": "答复"}]}) == "答复"
+      and H.extract_cached(_u)[0] == 300 and H.extract_cached(_u)[1] == "cache_read_input_tokens")
+_um = H.normalize_usage("anthropic", {"input_tokens": 10, "output_tokens": 2})
+check("anthropic_usage_no_cache_is_missing",
+      H.extract_cached(_um) == (None, None) and _um["prompt_tokens"] == 10, _um)
 
 print(f"\nALL {ok} CHECKS PASSED")

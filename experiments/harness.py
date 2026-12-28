@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""千轮实验最小 harness（Phase 0 出口治理最小版）v1.7
+"""千轮实验最小 harness（Phase 0 出口治理最小版）v1.8
 
 做四件事：出口裁剪（A 冻结 / B 只追加 / C 状态卡在尾）+ raw/sent 双字段 + 发送前 Guard + 断点续跑。
 
@@ -99,16 +99,25 @@ v1.7（图库语义表分区 + 分类索引：一次只读一类，防"一次读
   - `cli verify` 第 11 条加查：每行有 cat、索引每类行数/状态与分区一致、分区类别 = 行类别、带 cat 的检索命中同 cat、
     分类目录块 ≤ 上限；`export/import` 打包 `album/` 整个目录。
 
+v1.8（provider 预设改为 OpenAI + Anthropic；原图可归档不删）：
+  - `--provider` 预设改为 `mock / openai / anthropic`：openai 走 Chat Completions（任何 OpenAI 兼容端点改 base 即可），
+    anthropic 走 Messages API（x-api-key + anthropic-version；system 单列；usage 归一为 prompt/completion/cached）。
+    原 `mimo` 预设退役；MiMo 等兼容端点用 `--provider openai` + 环境变量（GSA_MAX_TOKENS_FIELD / GSA_DISABLE_THINKING）。
+    cached 字段映射仍覆盖 prompt_tokens_details / input_tokens_details / prompt_cache_hit / cache_read_input / cached。
+  - 新增 `--album-purge-mode delete|archive`：默认 delete（旧行为）；archive 时超 --album-keep-blobs 的原图
+    不删除，移入 `<run>/images/archive/`（表行仍标 purged = 不在原图缓存），`image_probe` / 同图重传可从归档读回；
+    `export` 一并打包 archive；`verify` 在 archive 模式下查 purged 行归档文件在盘。
+
 用法:
   python3 harness.py --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/smoke10 --provider mock
-  # 真实 API（需 OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）:
+  # 真实 API（OpenAI 兼容协议；OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）:
   python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50 \
       --provider openai --budget-tokens 300000 --degrade stop
-
-  MiMo（OpenAI 兼容协议，base/model 默认已填好）:
-  export OPENAI_API_KEY=sk-xxx   # MiMo 控制台按量计费 key
-  python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50_mimo \
-      --provider mimo --budget-tokens 300000 --degrade stop
+  # 真实 API（Anthropic Messages API；ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL / ANTHROPIC_MODEL）:
+  python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/real50 \
+      --provider anthropic --budget-tokens 300000 --degrade stop
+  # 其他平台：走 OpenAI 兼容端点设 OPENAI_BASE_URL；若平台字段不同可用
+  # GSA_MAX_TOKENS_FIELD=max_completion_tokens、GSA_DISABLE_THINKING=1（不再内置厂商预设）。
 
 边界：--provider mock 的 usage 是估算（usage_source=simulated），cached 为 MISSING，
       只验证管道与数据格式，不构成"真实 API 证明"。真实模式只用 API 返回的 usage 字段。
@@ -178,6 +187,10 @@ CACHED_PATHS = [
     ("cache_read_input_tokens", ("cache_read_input_tokens",)),
     ("cached_tokens", ("cached_tokens",)),
 ]
+PROVIDERS = ("mock", "openai", "anthropic")
+OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
+ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-4-5"
+ANTHROPIC_VERSION = "2023-06-01"
 
 
 _TOKENIZER = {"name": "char", "enc": None}
@@ -699,10 +712,12 @@ def render_image_view(img_id, text):
 
 
 class ImageStore:
-    """原图按 sha256 内容寻址落盘（<run>/images/blobs/<sha16>.<ext>），只增不改。"""
+    """原图按 sha256 内容寻址落盘（<run>/images/blobs/<sha16>.<ext>），只增不改；
+    archive 模式下被移出热缓存的旧图放 <run>/images/archive/<blob>（仍在盘上，可按需读回）。"""
 
     def __init__(self, out):
         self.blob_dir = os.path.join(out, "images", "blobs")
+        self.archive_dir = os.path.join(out, "images", "archive")
         os.makedirs(self.blob_dir, exist_ok=True)
 
     def put(self, data, name=""):
@@ -721,7 +736,7 @@ class ImageStore:
         return os.path.join(self.blob_dir, blob)
 
     def restore(self, blob, data):
-        """把原图补回（同图再来、但旧原图已被 GC 时）；已在盘就不动。"""
+        """把原图补回（同图再来、但旧原图已被 GC/归档时）；已在盘就不动。"""
         p = self.path(blob)
         if not os.path.exists(p):
             tmp = p + ".tmp"
@@ -729,6 +744,22 @@ class ImageStore:
                 f.write(data)
             os.replace(tmp, p)
         return p
+
+    def archive(self, blob):
+        """把超出原图缓存的旧图从 blobs/ 移到 archive/（不删），返回归档路径。"""
+        src = self.path(blob)
+        dst = os.path.join(self.archive_dir, blob)
+        if os.path.exists(src):
+            os.makedirs(self.archive_dir, exist_ok=True)
+            os.replace(src, dst)
+        return dst
+
+    def locate(self, blob):
+        """原图在哪：先 blobs/，再 archive/；都没有返回 None。"""
+        for p in (self.path(blob), os.path.join(self.archive_dir, blob)):
+            if blob and os.path.exists(p):
+                return p
+        return None
 
 
 # ---------- v1.6/v1.7 图库语义表（磁盘常驻、不进上下文；v1.7 按分类分区） ----------
@@ -907,12 +938,14 @@ class Album:
     - 表是唯一账本，磁盘常驻、不进上下文；一图一行带 cat，每轮只追加变化行，单类数据行超过
       max(50, 2*该类有效行) 就压实重写（重写只动这一类）。
     - state.images 只留最近被用到的 hot_max 张（按 (touch,no) 新→旧），state.json 不再随图库线性涨。
-    - 原图只保留 keep 张（冷的最旧先删），更老的删原图、表行改 purged（语义不丢）。
+    - 原图只保留 keep 张（冷的最旧先出缓存），更老的表行改 purged（语义不丢）；
+      purge_mode=delete 删原图（旧默认），archive 移入 images/archive/ 不删（可按需读回）。
     - 读按分类：`read_album_cat(run, cat)` 只打开该类文件；`read_album_index(run)` 只读每类一行的小索引。
     """
 
-    def __init__(self, run, st, store, hot_max=ALBUM_HOT_MAX, keep_blobs=ALBUM_KEEP_BLOBS):
+    def __init__(self, run, st, store, hot_max=ALBUM_HOT_MAX, keep_blobs=ALBUM_KEEP_BLOBS, archive=False):
         self.run, self.st, self.store = run, st, store
+        self.archive = bool(archive)
         self.dir = os.path.join(run, ALBUM_DIR)
         self.index_path = os.path.join(self.dir, ALBUM_INDEX)
         self.legacy = os.path.join(run, ALBUM_TSV)
@@ -1039,10 +1072,16 @@ class Album:
             p = store.path(r["blob"])
             if os.path.exists(p):
                 out["freed_bytes"] += os.path.getsize(p)
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
+                if self.archive:                      # 不删原图：移出热缓存，进 images/archive/
+                    try:
+                        store.archive(r["blob"])
+                    except OSError:
+                        pass
+                else:
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
             self._mark(r, state="purged", w=w)
             out["purged"].append(r["id"])
         hot_live = {r["id"] for r in rows.values() if r["state"] == "hot"}
@@ -1071,6 +1110,10 @@ class Album:
         a["blob_bytes"] = sum(os.path.getsize(self.store.path(r["blob"])) for r in rows
                               if r["state"] != "purged" and os.path.exists(self.store.path(r["blob"])))
         a["hot_max"], a["keep_blobs"] = self.hot_max, self.keep
+        a["purge_mode"] = "archive" if self.archive else "delete"
+        a["archive_bytes"] = sum(os.path.getsize(os.path.join(self.store.archive_dir, fn))
+                                 for fn in (os.listdir(self.store.archive_dir)
+                                            if os.path.isdir(self.store.archive_dir) else []))
         a["compactions"] = self.compactions
         a["evicted_total"] = int(a.get("evicted_total", 0)) + len((last or {}).get("evicted") or [])
         a["purged_total"] = int(a.get("purged_total", 0)) + len((last or {}).get("purged") or [])
@@ -1154,26 +1197,95 @@ class Album:
         a["lines"] = self.lines
 
 
+def provider_env(provider):
+    """provider 的 key/base/model：openai = OpenAI 兼容协议；anthropic = Messages API。"""
+    if provider == "anthropic":
+        return (os.environ.get("ANTHROPIC_API_KEY"),
+                (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/"),
+                os.environ.get("ANTHROPIC_MODEL") or ANTHROPIC_DEFAULT_MODEL)
+    return (os.environ.get("OPENAI_API_KEY"),
+            (os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/"),
+            os.environ.get("OPENAI_MODEL") or OPENAI_DEFAULT_MODEL)
+
+
+def _provider_model(provider):
+    if provider == "mock":
+        return "mock"
+    return provider_env(provider)[2]
+
+
+def openai_compat_overrides(payload):
+    """个别 OpenAI 兼容平台要的字段差异用环境变量调，不再为每家写死预设：
+    GSA_MAX_TOKENS_FIELD=max_completion_tokens；GSA_DISABLE_THINKING=1（加 thinking.type=disabled）。"""
+    field = (os.environ.get("GSA_MAX_TOKENS_FIELD") or "").strip()
+    if field and field != "max_tokens":
+        payload[field] = payload.pop("max_tokens")
+    if (os.environ.get("GSA_DISABLE_THINKING") or "").strip().lower() in ("1", "true", "yes"):
+        payload["thinking"] = {"type": "disabled"}
+    return payload
+
+
+def anthropic_payload(model, system_prompt, history, user_tail, max_tokens=256):
+    """Anthropic Messages API 请求体：system 单列（不放进 messages）；history 逐条转 content block；
+    单条 user 尾部消息放 D + C；temperature=0；max_tokens 必填。"""
+    msgs = []
+    for m in history:
+        msgs.append({"role": m["role"], "content": [{"type": "text", "text": m["text"]}]})
+    msgs.append({"role": "user", "content": [{"type": "text", "text": user_tail}]})
+    return {"model": model, "max_tokens": max_tokens, "temperature": 0,
+            "system": [{"type": "text", "text": system_prompt}], "messages": msgs}
+
+
+def anthropic_vision_payload(model, prompt, b64, mime, max_tokens=200):
+    return {"model": model, "max_tokens": max_tokens, "temperature": 0,
+            "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": mime or "image/png", "data": b64}},
+                {"type": "text", "text": prompt}]}]}
+
+
+def anthropic_text(d):
+    """Anthropic response.content 里只取 text block 拼起来（忽略 thinking 等其它 block）。"""
+    parts = [b.get("text", "") for b in (d.get("content") or []) if isinstance(b, dict) and b.get("type") == "text"]
+    return "\n".join(x for x in parts if x).strip()
+
+
+def normalize_usage(provider, u):
+    """把供应商 usage 归一成 prompt_tokens / completion_tokens / total_tokens + cached 字段。
+    Anthropic 的 input_tokens 不含缓存读写，prompt 总量 = input + cache_read + cache_creation；
+    有 cache_read_input_tokens 就原样保留（extract_cached 会命中它），没有就不造 0。"""
+    u = dict(u or {})
+    if provider != "anthropic":
+        return u
+    inp = int(u.get("input_tokens") or 0)
+    out = int(u.get("output_tokens") or 0)
+    cr, cw = u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens")
+    prompt = inp + (cr if isinstance(cr, int) else 0) + (cw if isinstance(cw, int) else 0)
+    res = {"prompt_tokens": prompt, "completion_tokens": out, "total_tokens": prompt + out}
+    if isinstance(cr, int):
+        res["cache_read_input_tokens"] = cr
+    if isinstance(cw, int):
+        res["cache_creation_input_tokens"] = cw
+    return res
+
+
 def call_vision(prompt, data, mime="image/png", provider="openai", max_tokens=200):
-    """视觉模型调用（OpenAI 兼容 content parts，图走 data URI）。"""
+    """视觉模型调用（openai: content parts + data URI；anthropic: image source base64 block）。"""
     import base64, requests
-    key = os.environ.get("OPENAI_API_KEY")
+    key, base, model = provider_env(provider)
     if not key:
-        raise RuntimeError("缺少 OPENAI_API_KEY")
-    base = (os.environ.get("OPENAI_BASE_URL") or
-            ("https://api.xiaomimimo.com/v1" if provider == "mimo" else "https://api.openai.com/v1")).rstrip("/")
-    model = (os.environ.get("GSA_VISION_MODEL") or os.environ.get("OPENAI_MODEL") or
-             ("mimo-v2.6-flash" if provider == "mimo" else "gpt-4o-mini"))
+        raise RuntimeError("缺少 %s" % ("ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"))
     b64 = base64.b64encode(data).decode()
+    if provider == "anthropic":
+        payload = anthropic_vision_payload(model, prompt, b64, mime, max_tokens)
+        r = requests.post(f"{base}/v1/messages", timeout=120,
+                          headers={"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION,
+                                   "content-type": "application/json"}, json=payload)
+        r.raise_for_status()
+        return anthropic_text(r.json())
     msgs = [{"role": "user", "content": [
         {"type": "text", "text": prompt},
         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}]
-    payload = {"model": model, "messages": msgs}
-    if provider == "mimo":
-        payload["max_completion_tokens"] = max_tokens
-        payload["thinking"] = {"type": "disabled"}
-    else:
-        payload["max_tokens"] = max_tokens
+    payload = openai_compat_overrides(openai_payload(model, msgs, max_tokens=max_tokens))
     r = requests.post(f"{base}/chat/completions", timeout=120,
                       headers={"Authorization": f"Bearer {key}"}, json=payload)
     r.raise_for_status()
@@ -1240,30 +1352,20 @@ def call_mock(user_text, sent_tokens, kind, probe_ids=None, injected=None, known
             "cached_field": None, "cache_fields_seen": [], "usage_keys": []}
 
 
-def openai_payload(model, msgs, provider="openai"):
-    """请求体。mimo 与 openai 兼容协议的两点差异：
-    - MiMo 用 max_completion_tokens（不认 max_tokens）；
-    - MiMo v2.6 默认开思考：会强制 temperature=1.0（忽略传入的 0）且输出带 reasoning tokens，
-      成本与 completion 计数都被推理 token 污染，所以显式 thinking.type=disabled。
-    MiMo 的 usage.prompt_tokens_details.cached_tokens 与 OpenAI 同名字段一致，reconcile 不用改。"""
-    if provider == "mimo":
-        return {"model": model, "messages": msgs, "temperature": 0,
-                "max_completion_tokens": 256, "thinking": {"type": "disabled"}}
-    return {"model": model, "messages": msgs, "temperature": 0, "max_tokens": 256}
+def openai_payload(model, msgs, max_tokens=256):
+    """OpenAI Chat Completions 请求体（平台差异用 openai_compat_overrides 的环境变量调）。"""
+    return {"model": model, "messages": msgs, "temperature": 0, "max_tokens": max_tokens}
 
 
-def call_openai(user_text, system_prompt, history, card, max_retries=2, provider="openai"):
+def call_llm(user_text, system_prompt, history, card, max_retries=2, provider="openai"):
+    """按 provider 发一次请求（openai 或 anthropic），带重试与 usage 归一。"""
     import requests
-    key = os.environ.get("OPENAI_API_KEY")
-    default_base = "https://api.xiaomimimo.com/v1" if provider == "mimo" else "https://api.openai.com/v1"
-    default_model = "mimo-v2.6-flash" if provider == "mimo" else "gpt-4o-mini"
-    base = os.environ.get("OPENAI_BASE_URL", default_base).rstrip("/")
-    model = os.environ.get("OPENAI_MODEL", default_model)
+    key, base, model = provider_env(provider)
     if not key:
-        raise SystemExit(f"缺少 OPENAI_API_KEY（--provider {provider} 也用这个变量；或改用 --provider mock）")
+        raise SystemExit("缺少 %s（--provider %s；或改用 --provider mock）" % (
+            "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY", provider))
     # 布局 A(system) -> B(history) -> user[D + C(状态卡)]：卡在尾部，改卡不破 A+B 前缀缓存
     tail = user_text + ("\n\n" + render_card(card) if card else "")
-    msgs = build_messages(system_prompt, history, tail)
 
     agg = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": None, "total_tokens": 0}
     retries = 0
@@ -1271,24 +1373,36 @@ def call_openai(user_text, system_prompt, history, card, max_retries=2, provider
     last_err = None
     for attempt in range(max_retries + 1):
         try:
-            r = requests.post(f"{base}/chat/completions", timeout=180,
-                              headers={"Authorization": f"Bearer {key}"},
-                              json=openai_payload(model, msgs, provider))
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
+            if provider == "anthropic":
+                payload = anthropic_payload(model, system_prompt, history, tail)
+                r = requests.post(f"{base}/v1/messages", timeout=180,
+                                  headers={"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION,
+                                           "content-type": "application/json"}, json=payload)
+            else:
+                msgs = build_messages(system_prompt, history, tail)
+                payload = openai_compat_overrides(openai_payload(model, msgs))
+                r = requests.post(f"{base}/chat/completions", timeout=180,
+                                  headers={"Authorization": f"Bearer {key}"}, json=payload)
+            if r.status_code in (429, 500, 502, 503, 504, 529) and attempt < max_retries:
                 retries += 1
                 failed += 1
                 time.sleep(2 * (attempt + 1))
                 continue
             r.raise_for_status()
             d = r.json()
-            u = d.get("usage", {}) or {}
+            if provider == "anthropic":
+                reply = anthropic_text(d)
+                u = normalize_usage("anthropic", d.get("usage"))
+            else:
+                reply = d["choices"][0]["message"]["content"]
+                u = d.get("usage", {}) or {}
             cached, cfield = extract_cached(u)
             agg["prompt_tokens"] += u.get("prompt_tokens") or 0
             agg["completion_tokens"] += u.get("completion_tokens") or 0
             agg["total_tokens"] += u.get("total_tokens") or 0
             if cached is not None:
                 agg["cached_tokens"] = (agg["cached_tokens"] or 0) + cached
-            return {"reply": d["choices"][0]["message"]["content"], "usage": agg, "src": "api_usage",
+            return {"reply": reply, "usage": agg, "src": "api_usage",
                     "retries": retries, "failed_attempts": failed, "cached_field": cfield,
                     "cache_fields_seen": cache_like_keys(u), "usage_keys": sorted(u.keys())}
         except Exception as e:  # noqa
@@ -1299,7 +1413,11 @@ def call_openai(user_text, system_prompt, history, card, max_retries=2, provider
                 time.sleep(2 * (attempt + 1))
                 continue
             raise
-    raise RuntimeError(f"call_openai failed: {last_err}")
+    raise RuntimeError(f"call_llm failed: {last_err}")
+
+
+# 兼容旧调用名（harness 内部原先叫 call_openai）
+call_openai = call_llm
 
 
 def reconcile(sent_est, usage, src, cap):
@@ -1456,7 +1574,7 @@ def main():
     ap.add_argument("--turns", type=int, default=10)
     ap.add_argument("--cap", type=int, default=CAP_DEFAULT)
     ap.add_argument("--out", default="runs/smoke10")
-    ap.add_argument("--provider", choices=["mock", "openai", "mimo"], default="mock")
+    ap.add_argument("--provider", choices=list(PROVIDERS), default="mock")
     ap.add_argument("--budget-tokens", type=int, default=0, help="0=不设；prompt+completion 全算")
     ap.add_argument("--card-cap", type=int, default=0, help="状态卡 token 硬上限，0=自动")
     ap.add_argument("--soft-pct", type=float, default=0.75, help="主动压缩触发水位")
@@ -1487,7 +1605,9 @@ def main():
     ap.add_argument("--album-hot-max", type=int, default=ALBUM_HOT_MAX,
                     help="state.images 热区最多留多少张完整记录（其余只存 album.tsv）")
     ap.add_argument("--album-keep-blobs", type=int, default=ALBUM_KEEP_BLOBS,
-                    help="原图缓存最多留多少张（更老的删原图、表行保留，可按表转述）")
+                    help="原图缓存最多留多少张（更老的按 --album-purge-mode 删或归档、表行保留，可按表转述）")
+    ap.add_argument("--album-purge-mode", choices=["delete", "archive"], default="delete",
+                    help="超出原图缓存时：delete=删原图（旧默认）；archive=移入 images/archive/ 不删（回看可读归档）")
     ap.add_argument("--album-cat-max-tokens", type=int, default=ALBUM_CAT_MAX_TOKENS,
                     help="分类目录块的硬上限（仅本轮；只列分类，不展开图片）")
     ap.add_argument("--album-cat-max-rows", type=int, default=ALBUM_CAT_MAX_ROWS,
@@ -1501,8 +1621,7 @@ def main():
     set_tokenizer(a.tokenizer)
     degrade = [x.strip() for x in a.degrade.split(",") if x.strip()]
     script_hash = hashlib.sha256(open(__file__, "rb").read()).hexdigest()[:16]
-    model = os.environ.get("OPENAI_MODEL", "mimo-v2.6-flash" if a.provider == "mimo" else "gpt-4o-mini") \
-        if a.provider != "mock" else "mock"
+    model = _provider_model(a.provider)
 
     tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8")][:a.turns]
     prefix, phash = build_prefix()
@@ -1523,7 +1642,8 @@ def main():
     if a.budget_tokens:
         st["budget_tokens"] = a.budget_tokens
     budget = st.get("budget_tokens") or 0
-    album = Album(a.out, st, images, a.album_hot_max, a.album_keep_blobs)
+    album = Album(a.out, st, images, a.album_hot_max, a.album_keep_blobs,
+                  archive=(a.album_purge_mode == "archive"))
     if album.pending:                                # 迁移/续跑：把表里缺的行先补进文件（w<=turn_done，已提交）
         album.flush()
         album._stats()
@@ -1707,9 +1827,9 @@ def main():
                 allowed = min(a.image_view_max_tokens, max(0, limit - base0 - B_RESERVE))
                 if allowed <= 0:
                     vreason = "no_room"
-                elif os.path.exists(images.path(rec.get("blob") or "")):
+                elif images.locate(rec.get("blob") or ""):
                     try:
-                        data = open(images.path(rec["blob"]), "rb").read()
+                        data = open(images.locate(rec["blob"]), "rb").read()
                         if a.provider == "mock":
                             raw = (t.get("image_detail") or "").strip()
                         else:
@@ -1930,7 +2050,7 @@ def main():
             res = call_mock(D_eff, sent_est, t["kind"], [c for c, _ in probe_targets],
                             mock_inj, known)
         else:
-            res = call_openai(D_eff, prefix, st["history"], st["state_card"], provider=a.provider)
+            res = call_llm(D_eff, prefix, st["history"], st["state_card"], provider=a.provider)
         latency = int((time.time() - t0) * 1000)
         ts_end = now_iso()
         reply, usage, src = res["reply"], res["usage"], res["src"]
@@ -2038,7 +2158,7 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
         conts[e.get("ab_continuity", "-")] = conts.get(e.get("ab_continuity", "-"), 0) + 1
     failed = st["totals"].get("failed_attempts", 0)
     lines = []
-    lines.append("# 千轮实验报告（最小 harness v1.6）\n")
+    lines.append("# 千轮实验报告（最小 harness v1.8）\n")
     if a.provider == "mock":
         lines.append("> **警告：本报告为 MOCK / SIMULATED 模式。** usage 为估算（usage_source=simulated），"
                      "cached 为 MISSING（未模拟命中），api_prompt_tokens 为 MISSING。"
@@ -2068,8 +2188,10 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
                      f"单类行数超限自动压实 {_al.get('compactions', 0)} 次，当前 {_al.get('lines', len(_rows))} 行）；"
                      f"热区 {len(st.get('images') or {})} 张 ≤ {_al.get('hot_max', a.album_hot_max)}、"
                      f"原图保留 {_al.get('hot', 0) + _al.get('cold', 0)} 张 ≤ {_al.get('keep_blobs', a.album_keep_blobs)}"
-                     f"（已清理 {_al.get('purged', 0)} 张、释放 {_al.get('freed_bytes', 0)} 字节）、"
-                     f"盘上原图 {_al.get('blob_bytes', 0)} 字节")
+                     f"（{'已归档' if _al.get('purge_mode') == 'archive' else '已清理'} {_al.get('purged', 0)} 张、"
+                     f"释放 {_al.get('freed_bytes', 0)} 字节、purge_mode={_al.get('purge_mode', 'delete')}）、"
+                     f"盘上原图 {_al.get('blob_bytes', 0)} 字节"
+                     + (f"、归档 {_al.get('archive_bytes', 0)} 字节" if _al.get('purge_mode') == 'archive' else ""))
     if _rows:
         lines.append(f"- 图片：文字摘要进上下文、原图字节不进请求；原图回看 {st['totals'].get('image_views', 0)} 次"
                      f"（其中按语义表转述 {st['totals'].get('image_table_views', 0)} 次；整 run 上限 {a.image_max_views}）；"
