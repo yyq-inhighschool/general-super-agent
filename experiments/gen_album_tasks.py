@@ -41,7 +41,7 @@ def write_png(path, i, w=180, h=60):
         f.write(png)
 
 
-def build_tasks(n):
+def build_tasks(n, probe_purged=False):
     tasks = []
     for i in range(1, n + 1):
         tasks.append({"turn": i, "kind": "image",
@@ -61,6 +61,11 @@ def build_tasks(n):
                   "text": "看一下 AB-097 那张原图，状态是什么？",
                   "image_detail": "AB-097 原图：状态 待审批，处理人 ops-9"})
     tasks.append({"turn": t + 6, "kind": "text", "text": "好，先到这里。"})
+    if probe_purged:
+        # 原图已被 GC 的第 1 张：不读原图，按语义表那一行转述
+        tasks.append({"turn": t + 7, "kind": "image_probe", "image_id": "img-1",
+                      "text": "第一张 AB-001 呢？原图还在就看一下，不在就按表里的记录说。",
+                      "image_detail": "AB-001 原图：编号 AB-001，第 1 批"})
     return tasks
 
 
@@ -68,13 +73,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data")
     ap.add_argument("--n", type=int, default=120)
+    ap.add_argument("--probe-purged", action="store_true",
+                    help="末尾加一轮对第 1 张（预期已被 GC）的 image_probe，写成 album_gc_tasks.jsonl")
     a = ap.parse_args()
     img_dir = os.path.join(a.out, "images", "album")
     os.makedirs(img_dir, exist_ok=True)
     for i in range(1, a.n + 1):
         write_png(os.path.join(img_dir, "p%03d.png" % i), i)
-    tasks = build_tasks(a.n)
-    p = os.path.join(a.out, "album_tasks.jsonl")
+    tasks = build_tasks(a.n, a.probe_purged)
+    p = os.path.join(a.out, "album_gc_tasks.jsonl" if a.probe_purged else "album_tasks.jsonl")
     with open(p, "w", encoding="utf-8") as f:
         for t in tasks:
             f.write(json.dumps(t, ensure_ascii=False) + "\n")

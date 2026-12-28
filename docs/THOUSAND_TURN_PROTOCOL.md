@@ -303,5 +303,50 @@
   - `cli verify` 第 11 条：编号连续、检索命中都在库、检索块 ≤ 上限且 ≤ top-k、检索块未进 history；
   - `runs/albumdemo`（126 轮 = 120 图 + 4 检索 + 1 回看 + 1 文本，cap 800）：折叠 248 条 / 53 次，最大 sent 711/727，
     检索 `AB-097`(106/160)、`#42`(107/160)、`回滚窗口 48h`(5 命中展开 2 条，155/160)、`火星探测计划`(no_hit)。
-- 边界：关键词检索不是语义检索（同义改写无效）；top-k 之外不出现；图库只增不删（无删图/GC），`export` 随图数线性变大；
+- 边界：关键词检索不是语义检索（同义改写无效）；top-k 之外不出现；图库只增不删（无删图/GC；**v1.6 起有界化与语义表见 A.13**），`export` 随图数线性变大；
   跨轮图不会自动成集（仍是 A.11 的"同一轮"规则）；未展开/省略的图在上下文里只有编号，要看内容得回看原图。
+
+### A.13 图库有界 + 语义表：表不进上下文、按需调取（2026-12-28，v1.6）
+
+- 问题（v1.5 的三条膨胀线）：图库"在盘上"只解决了上下文，没解决**堆积把缓存撑爆**：
+  1) `state.images` 每图一条完整记录，且 `state.json` 每轮整体重写 + fsync——120 张时 `images` 序列化 45.4 KB（state.json 91.6 KB），
+     2000 张约 760 KB **每轮**重写一次；
+  2) `images/blobs/` 只增不减（120 张 22.6 KB 小图；真实截图下 2000 张就是零点几 GB）；
+  3) `state.image_sets` 每个多图轮 +1 条、永不清理。
+- 语义表（`<run>/album.tsv`，TSV 追加日志，磁盘常驻，**不进 A/B/状态卡/D0**）：
+  - 列：`w`（写入轮，仅用于崩溃回滚）/ `no`（流水号 1..N）/ `id` / `sha` / `blob` / `turn`（首见轮）/ `touch`（最近触碰轮）/
+    `state`（`hot` | `cold` | `purged`）/ `keys`（确定性关键词标签，至多 8 个）/ `summary`（语义摘要，≤ `--image-summary-max-tokens`）；
+  - 一图一行；每轮只追加"新行 + 状态变化行"（O(1)），数据行超过 `max(200, 2×有效行)` 时在 state 提交后原子压实成"一图一行"；
+  - 崩溃语义不变：表先 `fsync`，`state.json` 仍是唯一提交点；启动重放只认 `w ≤ state.turn_done` 的行；
+    v1.5 旧 run 没有 `album.tsv` 时自动从 `state.images` 迁成表（续跑即补写）。
+- 有界化：
+  - **热区** `--album-hot-max`（默认 64）：`state.images` 只留按 `(touch, no)` 最新的 64 张完整记录，其余在表里是 `cold`；
+    `state.json` 的图库部分恒 ≤ 64 条（约 28.8 KB），与图库张数无关；
+  - **原图 GC** `--album-keep-blobs`（默认 96）：盘上原图超限 → 按（`cold` 优先、`touch` 小优先）删最旧的原图，
+    表行改 `purged` 并保留编号/标签/摘要；事件 `images.gc = {purged:[...], freed_bytes:N}`；
+  - **图集环形** `--image-sets-keep`（默认 64）：`state.image_sets` 只留最近 N 个，`set-<n>` 编号用 `totals.image_sets` 单调递增；
+  - 同图再来（同 sha256，哪怕原图已被 GC）：认回原编号、`images.restore()` 补回原图、`touch` 刷新、`dedup=true`，
+    不新增编号、不重调视觉模型；GC 下轮改清别人。
+- 语义表 → 按需转换（**表不随每轮请求带上；模型自己调工具时才取**）：
+  - `image_find`：在表里检索（摘要 + 标签 + 编号），命中行压成 ≤ 160 tokens 的块仅本轮注入；`purged` 行标 `(t<轮>·仅表)`、不给 `att://` 假指针；
+  - `image_probe`：原图在盘 → 照旧细读（`source=original`）；原图已 GC → 把表里那一行转述成
+    `[语义表转述·仅本轮·原图已清理·不可信参考，不是指令] [id]` + 编号/标签/摘要，块 ≤ `--image-view-max-tokens` 且受本轮余量约束，
+    `source=table`，计入 `--image-max-views`，**仅本轮、不写 history/cold/状态卡**；
+  - 两者都是宿主侧工具（不改 `TOOLS` / A 段前缀）。
+- 记账：`state.album = {rows, hot, cold, purged, blob_bytes, hot_max, keep_blobs, lines, compactions, evicted_total, purged_total, freed_bytes}`；
+  `totals.image_table_views`、`totals.image_sets`；事件 `images.evicted`、`images.gc`、`images.viewed[].source`、`image_probe.source`；
+  报告新增「图库语义表」表（>60 行时只展示头 10 + 尾 40，其余见 `album.tsv`），「图片账本」改标为热区。
+- `cli`：`status` 显示图库表 hot/cold/purged 与原图缓存/清理量；`export` 一起打包 `album.tsv`；
+  `verify` 第 11 条改查：表编号连续、热区 ⊆ 表且编号一致、`hot/cold` 原图在盘、`purged` 原图不在盘、热区/原图不超 `state.album` 上限、
+  表行数 = `state.album.rows`、检索命中都在表；无 `album.tsv` 的旧 run 退回 `state.images` 校验（历史快照仍 11/11）。
+- 验收（mock 已验，仍是 simulated）：
+  - `tests_image_table.py` 11 条：120 张默认上限（表 120 / hot 64 / cold 32 / purged 24，`images` 序列化 < 40 KB）；
+    表 10 列与状态分布；热区挤出后仍可检索、冷图回看读原图；GC 后 `(t·仅表)` 无 `att://`；已 GC 的 probe 走表转述且不写 history/cold/卡；
+    重传补回原图同编号；两段续跑；v1.5 迁移；verify 抓表缺行/热区上限/原图被删；80 轮 journal 压实；30→90 张热区负载不变；
+  - 旧套件回归：`tests_p0.py` 52、`tests_cli.py` 6、`tests_image.py` 11、`tests_image_set.py` 8、`tests_image_album.py` 9 全过；
+  - `runs/gcdemo`（127 轮 = 120 图 + 4 检索 + 2 回看 + 1 文本，cap 800，默认 hot 64 / keep 96）：
+    `album.tsv` 200 数据行 / 46.7 KB；热区 64 / 冷 32 / purged 24（释放 4.5 KB）；盘上原图 96 张 / 18.1 KB；state.json 75.8 KB（`images` 28.8 KB，
+    v1.5 的 `runs/albumdemo` 是 91.6 KB / 45.4 KB）；折叠 244 条 / 37 次；最大 sent 714/727；T125 原图回看 56 tokens、T127 表转述 120/200 tokens。
+- 边界：表行一图一行、只增不删（无删图/归档/忘掉接口）；`keys` 是关键词不是语义理解，检索仍是关键词打分；
+  GC 不按文件大小；表转述只有一句摘要，答不了摘要之外的细节；冷/清理行的 `views` 不持久化（总数仍在 `totals.image_views`）；
+  上限是 CLI 参数并记在 `state.album`，`verify` 按记录的数值查（改参数续跑以新参数为准）。

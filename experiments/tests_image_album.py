@@ -68,14 +68,18 @@ def make_album(td, n, extra=None):
 
 
 def test_hundred_images_registry_and_bounded_context():
-    """120 张图分 120 轮：图都在库（编号连续、原图在盘），上下文不被图撑大。"""
+    """120 张图分 120 轮：图都在语义表（编号连续），state 热区/原图缓存有界，上下文不被图撑大。"""
     with tempfile.TemporaryDirectory() as td:
         tp, _, n = make_album(td, 120, [{"kind": "text", "text": "先到这里。"}])
         out = run_harness(os.path.join(td, "r"), tp, n)
         st, evs = load(out)
-        assert len(st["images"]) == 120
-        assert sorted(v["no"] for v in st["images"].values()) == list(range(1, 121))
-        assert len(os.listdir(os.path.join(out, "images", "blobs"))) == 120
+        rows, _ = H.read_album_rows(out)
+        assert len(rows) == 120
+        assert sorted(v["no"] for v in rows.values()) == list(range(1, 121))
+        assert len(st["images"]) == 64                      # 热区有界（v1.6 默认 --album-hot-max 64）
+        assert all(v["state"] == "hot" for v in st["images"].values())
+        assert len(os.listdir(os.path.join(out, "images", "blobs"))) == 96   # 原图缓存有界（默认 96）
+        assert st["album"]["rows"] == 120 and st["album"]["purged"] == 24
         assert st["totals"]["folds"] > 0 and st["totals"]["blocked"] == 0
         card = "\n".join(st["state_card"])
         assert "att://" not in card and "img-" not in card          # 卡片不背图库
@@ -120,7 +124,8 @@ def test_find_budget_and_topk_are_hard_limits():
         assert f["max_hits"] == 2 and f["shown"] >= 1, f
         assert f["shown"] + f["omitted"] == 2 and f["omitted"] >= 1, f   # top-2 里只有 shown 条塞进块
         assert len(f["hits"]) == f["shown"]
-        assert all(h["id"] in st["images"] for h in f["hits"])
+        rows, _ = H.read_album_rows(out)
+        assert all(h["id"] in rows for h in f["hits"])
         cli("verify", "--run", out)
 
 

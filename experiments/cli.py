@@ -90,15 +90,23 @@ def cmd_status(ns):
         st.get("totals", {}).get("cached", 0)))
     print("状态卡    : %d 条事实" % len(st.get("state_card", [])))
     imgs = st.get("images", {})
-    print("图片      : %d 张（文字摘要入上下文；原图回看 %d 次）" % (
-        len(imgs), st.get("totals", {}).get("image_views", 0)))
+    import harness as _H
+    rows, _lines = _H.read_album_rows(run)
+    al = st.get("album") or {}
+    print("图片      : %d 张（语义表在盘、不进上下文；原图回看 %d 次，按表转述 %d 次）" % (
+        len(rows) if rows else len(imgs), st.get("totals", {}).get("image_views", 0),
+        st.get("totals", {}).get("image_table_views", 0)))
     sets = st.get("image_sets", {}) or {}
     if sets:
-        print("图片集    : %d 个（越界 0 个）" % len(sets))
-    if imgs:
-        total = sum(int(v.get("bytes") or 0) for v in imgs.values())
-        print("图片库    : %d 张 / blob %d 字节（常驻磁盘、不占上下文）；关键词检索 %d 次" % (
-            len(imgs), total, st.get("totals", {}).get("image_finds", 0)))
+        print("图片集    : 保留 %d 个 / 共 %d 个（越界 0 个）" % (
+            len(sets), st.get("totals", {}).get("image_sets", len(sets))))
+    if rows:
+        print("图库表    : %d 行（hot %d / cold %d / purged %d），热区 %d 张，原图缓存 %s 字节（≤ %s 张），"
+              "已清理 %s 张 / 释放 %s 字节，表压实 %s 次" % (
+                  len(rows), al.get("hot", 0), al.get("cold", 0), al.get("purged", 0), len(imgs),
+                  al.get("blob_bytes", 0), al.get("keep_blobs", "?"),
+                  al.get("purged_total", 0), al.get("freed_bytes", 0), al.get("compactions", 0)))
+        print("图库检索  : 关键词检索 %d 次" % st.get("totals", {}).get("image_finds", 0))
     return 0
 
 
@@ -109,6 +117,8 @@ def cmd_export(ns):
         return 2
     st = json.load(open(os.path.join(run, "state.json"), encoding="utf-8"))
     names = [n for n in CORE if os.path.exists(os.path.join(run, n))]
+    if os.path.exists(os.path.join(run, "album.tsv")):
+        names.append("album.tsv")
     blob_dir = os.path.join(run, "images", "blobs")
     if os.path.isdir(blob_dir):
         names += ["images/blobs/" + fn for fn in sorted(os.listdir(blob_dir))]
@@ -220,47 +230,76 @@ def cmd_verify(ns):
        "; ".join("%s:%s" % (x[:20], r) for x, r in bad_card[:3]))
     imgs = st.get("images", {}) or {}
     ev_img_ids = {x.get("id") for e in evs for x in ((e.get("images") or {}).get("ingested") or [])}
-    miss_img = [i for i in ev_img_ids if i not in imgs or not (imgs.get(i) or {}).get("summary")]
-    miss_blob = [i for i, v in imgs.items()
-                 if not os.path.exists(os.path.join(run, "images", "blobs", v.get("blob") or ""))]
+    rows, _lines = _H.read_album_rows(run)
+    miss_img = [i for i in ev_img_ids if i not in rows or not (rows.get(i) or {}).get("summary")]
+    miss_img += [i for i, v in imgs.items() if not (v.get("summary") or "")]
     leak = [h.get("turn") for h in st.get("history", [])
-            if "data:image" in (h.get("text") or "") or "原图细读" in (h.get("text") or "")]
+            if "data:image" in (h.get("text") or "") or "原图细读" in (h.get("text") or "")
+            or "语义表转述" in (h.get("text") or "")]
     sets = st.get("image_sets", {}) or {}
     bad_sets = []
     for sid, v in sets.items():
         cap = v.get("cap")
         if not isinstance(v.get("tokens"), int) or (cap is not None and v["tokens"] > cap):
             bad_sets.append("%s:tokens=%s>%s" % (sid, v.get("tokens"), cap))
-        if any(m not in imgs for m in (v.get("members") or [])):
+        if any(m not in rows for m in (v.get("members") or [])):
             bad_sets.append(sid + ":member_missing")
         if len(v.get("members") or []) < 2:
             bad_sets.append(sid + ":too_small")
-    ck("图片：摘要在账、原图未进 history", not miss_img and not miss_blob and not leak and not bad_sets,
-       "无摘要=%s 丢原图=%s 泄漏轮=%s 图片集=%s" % (miss_img[:3], miss_blob[:3], leak[:3], bad_sets[:3]))
+    ck("图片：摘要在账、原图未进 history", not miss_img and not leak and not bad_sets,
+       "无摘要=%s 泄漏轮=%s 图片集=%s" % (miss_img[:3], leak[:3], bad_sets[:3]))
     bad_album = []
-    no_missing = [i for i, v in imgs.items() if not isinstance(v.get("no"), int)]
-    nos = sorted(v.get("no") for v in imgs.values() if isinstance(v.get("no"), int))
+    no_missing = [i for i, v in rows.items() if not isinstance(v.get("no"), int)]
+    nos = sorted(v.get("no") for v in rows.values() if isinstance(v.get("no"), int))
     if no_missing:
         bad_album.append("无编号=%s" % no_missing[:3])
-    elif imgs and nos != list(range(1, len(imgs) + 1)):
+    elif rows and nos != list(range(1, len(rows) + 1)):
         bad_album.append("编号不连续")
+    miss_blob = []
+    for iid, r in rows.items():
+        exists = os.path.exists(os.path.join(run, "images", "blobs", r.get("blob") or ""))
+        if r.get("state") == "purged":
+            if exists:
+                bad_album.append("%s:已清理但原图还在" % iid)
+        elif not exists:
+            miss_blob.append(iid)
+    for iid, v in imgs.items():                    # 热区 ⊆ 表、编号一致、原图在盘
+        r = rows.get(iid)
+        if r is None:
+            bad_album.append("热区不在表=%s" % iid)
+        elif v.get("no") != r.get("no"):
+            bad_album.append("编号不连续(热区 %s:%s≠%s)" % (iid, v.get("no"), r.get("no")))
+            break
+        if not os.path.exists(os.path.join(run, "images", "blobs", v.get("blob") or "")):
+            miss_blob.append(iid)
+    if miss_blob:
+        bad_album.append("丢原图=%s" % miss_blob[:3])
+    al = st.get("album") or {}
+    if al:
+        if isinstance(al.get("hot_max"), int) and len(imgs) > al["hot_max"]:
+            bad_album.append("热区超限 %d>%d" % (len(imgs), al["hot_max"]))
+        nblob = sum(1 for r in rows.values() if r.get("state") != "purged")
+        if isinstance(al.get("keep_blobs"), int) and nblob > al["keep_blobs"]:
+            bad_album.append("原图超限 %d>%d" % (nblob, al["keep_blobs"]))
+        if isinstance(al.get("rows"), int) and al["rows"] != len(rows):
+            bad_album.append("表行数不符 state=%s 表=%s" % (al.get("rows"), len(rows)))
     leak_find = [h.get("turn") for h in st.get("history", [])
                  if h.get("role") == "user" and _H.ALBUM_FIND_HEAD in (h.get("text") or "")]
     if leak_find:
         bad_album.append("检索块入history=%s" % leak_find[:3])
     for e in evs:
-        al = ((e.get("images") or {}).get("album") or {})
-        if not al:
+        al_e = ((e.get("images") or {}).get("album") or {})
+        if not al_e:
             continue
-        for h in (al.get("hits") or []):
-            if h.get("id") not in imgs:
+        for h in (al_e.get("hits") or []):
+            if h.get("id") not in rows:
                 bad_album.append("%s:命中不在库" % h.get("id"))
-        cap, tok = al.get("cap"), al.get("tokens")
+        cap, tok = al_e.get("cap"), al_e.get("tokens")
         if isinstance(tok, int) and cap is not None and tok > cap:
             bad_album.append("t%s:tokens=%s>%s" % (e.get("turn"), tok, cap))
-        if (al.get("shown") or 0) > (al.get("max_hits") or 10 ** 9):
+        if (al_e.get("shown") or 0) > (al_e.get("max_hits") or 10 ** 9):
             bad_album.append("t%s:超过top_k" % e.get("turn"))
-    ck("图片库：编号连续、检索命中在库、块不超上限", not bad_album,
+    ck("图片库：语义表编号连续、热区/原图与表一致、检索不超限", not bad_album,
        "; ".join(str(x) for x in bad_album[:3]))
 
     npass = sum(1 for _, ok, _ in checks if ok)
