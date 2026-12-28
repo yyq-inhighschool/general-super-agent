@@ -19,21 +19,6 @@
 
 ---
 
-## 你的图片去了哪里？
-
-<h1 align="center">0 字节</h1>
-
-<p align="center"><sub>每次对话请求里携带的原图字节</sub></p>
-
-图片进来，先按 sha256 存进本地 blob；上下文里只留**一行文字摘要**（≤ 80 tokens）。
-旧图被折叠，摘要里的 `att://` 指针还在，图片没有丢。
-真要看清细节，才在 `image_probe` 轮回看原图：单次 ≤ 200 tokens、整 run ≤ 8 次，看完即弃，不写回历史。
-
-> 原图只在生成摘要时被看一次，此后每次请求带的是文字，不是像素。
-> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo`，mock fixture）；示例图见下文与 [`experiments/README.md`](experiments/README.md)。
-
----
-
 ## 1. 为什么需要它
 
 长对话 Agent 最终都会撞上四堵墙：
@@ -120,6 +105,23 @@ v1.3 加**图片管理**：原图按 sha256 存 blob（去重），进上下文�
 | 入上下文：`监控面板截图：3 条告警，编号 ALT-77，回滚窗口 48h`；T4 回看原图 → `rollback（回滚）` | 入上下文：`发布单截图：版本 v2.3.1，状态 待审批，窗口 11-30`；T7 回看原图 → `pending（待审批）` |
 
 完整技术契约、消息生命周期、探针口径、Fail-Closed 与验收标准见 [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md)；相邻项目与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)；千轮实验协议与最小 harness 见 [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) 与 [experiments/](experiments/)。
+
+---
+
+## 你的图片去了哪里？
+
+<h1 align="center">0 字节</h1>
+
+<p align="center"><sub>每次对话请求里携带的原图字节</sub></p>
+
+图片进来，先按 sha256 存进本地 blob；上下文里只留**一行文字摘要**（≤ 80 tokens）。
+旧图被折叠，摘要里的 `att://` 指针还在，图片没有丢。
+真要看清细节，才在 `image_probe` 轮回看原图：单次 ≤ 200 tokens、整 run ≤ 8 次，看完即弃，不写回历史。
+
+> 原图只在生成摘要时被看一次，此后每次请求带的是文字，不是像素。
+> 账本字段 `bytes_sent` 恒为 0（`runs/imgdemo`，mock fixture）；示例图见上文「v1.3 图片示例」与 [`experiments/README.md`](experiments/README.md)。
+
+---
 
 ## 7. 已知边界（诚实声明）
 
