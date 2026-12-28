@@ -6,7 +6,7 @@
 
 对外，用户只面对一个持续会话；对内，每次发往 LLM API 的请求都经过硬裁剪、预算预留与可审计探针；记忆外置、冷热分层、按需回查，状态与日志可导出、可备份、可迁移。
 
-**不重复造压缩轮子**：历史压缩已有 billion-context、dsh-live-compact、dsh-compaction-weave，GSA 不自建 compaction 引擎、不替换宿主的 `compaction-basic`，只做**会话外壳 + 可迁移状态 + 可对账出口 + 最小 Guard**。对照与共存规则见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)。
+**主体结构**：**会话外壳 + 可迁移状态 + 可对账出口 + 最小 Guard**；压缩器可插拔——宿主默认、外部实现或 GSA 自带压缩均可接入。相邻实现与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)。
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -74,7 +74,7 @@
 
 ## 5. 它不是什么
 
-- 不是新的上下文压缩算法，不替代 billion-context / live-compact / weave，也不替换 `compaction-basic`；
+- 不是单纯的上下文压缩工具：GSA 管的是会话外壳、出口预算、双字段审计与状态恢复，压缩只是可插拔的一环；
 - 不是“让模型无损记住每个字”的神话；
 - 不是自动交易 / 自动支付 / 自动点按外挂；
 - 不是堆多 Agent、向量库、WAL/CAS/DAG 的 PPT 工程；
@@ -90,7 +90,7 @@
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.2（mock 10 / 50 / 1000 轮管道通过，49 条单测 + 6 条 CLI 单测），
+**Phase 0 进展（2026-12-28）**：`experiments/` 已有可运行的千轮 harness v1.2（mock 10 / 50 / 1000 轮管道通过，52 条单测 + 6 条 CLI 单测），
 4 个 P0（经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口）已修，并补了 AB 前缀连续性记账、标定最小样本/滚动窗口、cached 多供应商映射、回查片段硬上限与 untrusted 标记、cap 升级硬顶；
 v1.2 又落了四件无 key 也能做的：状态卡 `fact_id/evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复扫描、`--tokenizer tiktoken` 真分词器、冷日志专属 probe 与 `--recall-max-tokens 0` 消融；对外入口是 `experiments/cli.py`（`run/status/verify/export/import`）；
 v1.2.1 另加 `--provider mimo` 预设（小米 MiMo，OpenAI 兼容；请求体差异与价目见实验 README 与协议 A.9）。
