@@ -1,6 +1,6 @@
-# experiments — 千轮实验最小版（Phase 0，harness v1.6）
+# experiments — 千轮实验最小版（Phase 0，harness v1.7）
 
-对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片；**A.11**：v1.4 图片集；**A.12**：v1.5 图片库；**A.13**：v1.6 图库有界 + 语义表）
+对应协议：[../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TURN_PROTOCOL.md)（含 **附录 A**：v1.1 补丁；**A.6**：v1.1.1 细目；**A.8**：v1.2 四件；**A.10**：v1.3 图片；**A.11**：v1.4 图片集；**A.12**：v1.5 图片库；**A.13**：v1.6 图库有界 + 语义表；**A.14**：v1.7 图库分类分区）
 
 ## 文件
 
@@ -14,14 +14,16 @@
 | `gen_image_tasks.py` | 生成图片场景任务（单图 9 轮 + 图片集 5 轮）+ 三张示意图（`data/images/`），与 1000 轮主任务集分开 |
 | `tests_image.py` | v1.3 图片能力的确定性单测（**11 条**，全 mock） |
 | `tests_image_set.py` | v1.4 图片集的确定性单测（**8 条**，全 mock） |
-| `gen_album_tasks.py` | 生成长期图片库场景：默认 120 张图分 120 轮 + 4 次检索 + 1 次回看（`data/images/album/` 小图）；`--probe-purged` 末尾再加 1 轮对第 1 张（预期已 GC）的 `image_probe` |
+| `gen_album_tasks.py` | 生成长期图片库场景：默认 120 张图分 120 轮 + 4 次检索 + 1 次回看（`data/images/album/` 小图）；`--probe-purged` 末尾再加 1 轮对第 1 张（预期已 GC）的 `image_probe`；`--cats` 生成 v1.7 分类目录/按类查询场景 |
 | `tests_image_album.py` | v1.5 图片库的确定性单测（**9 条**，全 mock；临时目录里现造 100–120 张图） |
-| `tests_image_table.py` | v1.6 图库有界 + 语义表的确定性单测（**11 条**，全 mock；热区/原图 GC、表转述、重传补回、续跑/迁移、journal 压实、verify 抓篡改） |
+| `tests_image_table.py` | v1.6/v1.7 图库有界 + 分区语义表的确定性单测（**11 条**，全 mock；热区/原图 GC、表转述、重传补回、续跑/迁移、journal 压实、verify 抓篡改） |
+| `tests_image_cats.py` | v1.7 图库分类分区的确定性单测（**10 条**，全 mock；分类规则、分区+索引、分类目录块、按类检索/列最近、分布提示、多分类截断、v1.6 迁移、verify 抓篡改、导出导入） |
 | `data/image_tasks.jsonl` | 图片场景 9 轮：2 次传图（含 1 次同图重复上传）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/image_set_tasks.jsonl` | 图片集场景 5 轮：1 轮一次传 3 张（`set-1`）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/images/` | 三张示意图（img1 监控面板 / img2 发布单 / img3 值班表），sha256 与摘要账本对应 |
 | `data/album_tasks.jsonl` | 图片库场景 126 轮：120 轮各传 1 张 + 4 次 `image_find`（编号 / `#序号` / 关键词多命中 / 查不到）+ 1 次 `image_probe` |
 | `data/album_gc_tasks.jsonl` | v1.6 场景 127 轮：同上 + T127 对第 1 张（已 GC，只有语义表）`image_probe` → 按表转述 |
+| `data/album_cats_tasks.jsonl` | v1.7 场景 127 轮：120 轮各传 1 张 + T121 分类目录（`mode=cats`）+ T122 值班类检索 + T123 发布类检索 + T124 告警类最近列表 + T125 全库检索（带分布）+ T126 回看 `img-97` + T127 结束 |
 | `data/images/album/` | 120 张纯色小图（`p001.png..p120.png`，各约 190 字节，sha256 互不相同） |
 | `data/tasks.jsonl` | 1000 轮任务（sha256 见 `data/canary.json`） |
 | `data/canary.json` | 金丝雀埋点 / 查询表 |
@@ -33,7 +35,8 @@
 | `runs/imgdemo/` | 图片场景 9 轮：2 张图摘要入上下文、原图回看 2 次（各 1 次）、同图去重 1 次 |
 | `runs/setdemo/` | 图片集场景 5 轮：T1 一次 3 张 → `set-1` 一块 130/200 tokens；T3/T4 各回看 1 张 |
 | `runs/albumdemo/` | 图片库场景 126 轮（v1.5 快照，无 album.tsv）：120 张入图库（不占上下文）、4 次检索（命中 1/1/2 条 + 1 次查不到）、1 次回看原图 |
-| `runs/gcdemo/` | v1.6 场景 127 轮：120 张入语义表（120 行）→ 热区 64 条 / 冷 32 / 清原图 24；T127 回看 `img-1` 走表转述 |
+| `runs/gcdemo/` | v1.6 场景 127 轮：120 张入语义表（120 行）→ 热区 64 条 / 冷 32 / 清原图 24；T127 回看 `img-1` 走表转述（旧单表 layout，verify 走兼容路径） |
+| `runs/catsdemo/` | v1.7 场景 127 轮：表按 3 类分区（发布 50 / 值班 45 / 告警 25），目录块 99/120 tokens、类内检索只扫 45 / 50 行、全库检索附分布；T126 回看 `img-97` |
 
 > 注：real50 执行单（HANDOFF）不放在本仓库，随任务单独发放给有 key 的执行 agent。
 
@@ -58,7 +61,8 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--calib-window`（50）、`--recall-max-tokens`（500）、`--image-summary-max-tokens`（80）、
 `--image-view-max-tokens`（200）、`--image-max-views`（8）、`--image-set-max-tokens`（200）、`--image-set-max-items`（8）、
 `--album-find-top-k`（5）、`--album-find-max-tokens`（160）、`--album-find-line-tokens`（30）、
-`--album-hot-max`（64，state 热区条数）、`--album-keep-blobs`（96，原图缓存张数）、`--image-sets-keep`（64，图集记录环形保留数）。
+`--album-hot-max`（64，state 热区条数）、`--album-keep-blobs`（96，原图缓存张数）、`--image-sets-keep`（64，图集记录环形保留数）、
+`--album-cat-max-tokens`（120，分类目录块上限）、`--album-cat-max-rows`（8，分类目录最多列几类，其余只计数）。
 
 ## CLI 入口（v0.1）
 
@@ -76,10 +80,11 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `verify` 对 `events.jsonl` + `state.json` 做 11 条一致性检查：events 条数 = turn_done、turn 连续、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` 只在压缩轮、`cap_exceeded_by_real_usage=0`、
   真实 provider 的 `cached_tokens` 非 MISSING、AB 记账齐全、状态卡锚定、图片（摘要在账 / 原图未进 history / 图片集 tokens ≤ 上限且成员在账）、
-  图片库（`album.tsv` 编号连续 / 热区 ⊆ 表且编号一致 / hot+cold 原图在盘、purged 原图不在盘 / 热区与原图不超上限 / 检索命中都在表、块 ≤ 上限且不超 top-k、检索块没写进 history）。
-  旧 run 没有 `album.tsv` 时退回 `state.images` 校验，历史快照仍 11/11。全过退出 0，否则 1。
+  图片库（编号连续 / 每行有 cat / 热区 ⊆ 表且编号一致 / hot+cold 原图在盘、purged 原图不在盘 / 热区与原图不超上限 /
+  分区布局下索引每类行数与状态和分区一致、分区类别 = 行类别 / 检索命中都在表、带 cat 的命中原图同 cat、块 ≤ 上限且不超 top-k / 分类目录块 ≤ 上限 / 检索块没写进 history）。
+  旧 run 没有 `album/` 也没有 `album.tsv` 时退回 `state.images` 校验，历史快照仍 11/11。全过退出 0，否则 1。
 - `export` 产出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每个文件 sha256）
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有图时连 `album.tsv` 与 `images/blobs/*` 一起打包）；`import` 逐个校验 sha256，目标已有
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有图时连 `album/` 整个分区目录（或旧 `album.tsv`）与 `images/blobs/*` 一起打包）；`import` 逐个校验 sha256，目标已有
   `state.json` 时默认拒绝（`--force` 才覆盖），恢复后 `run` 可从下一轮续跑（不重复已做轮次）。
 - 单测：`python3 tests_cli.py`（6 条，全 mock）。
 
@@ -208,7 +213,37 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - 热区 / 原图上限是 CLI 参数，记在 `state.album`；`verify` 按 state 里记的这两个数查超限，不读当前 CLI 参数。
 - 表转述（`source=table`）只有摘要这一句，回答不了摘要之外的细节（原图已删，这是取舍）；回看次数只记在热区记录里，冷/清理行的 `views` 不持久化（总数仍在 `totals.image_views`）。
 
-## 事件字段（events.jsonl 每行，v1.6）
+## v1.7 图库分类分区：先看分类目录，一次只读一类，防「一次读取就是大爆炸」
+
+一句话：**语义表按 `cat` 分类、每类一个分区文件 `<run>/album/<cat>.tsv`，外加一个每类一行的索引 `_index.tsv`；
+`image_find` 先 `mode=cats` 只取目录（每类一行），再 `cat=<类>` 只打开那一类去查；一次读取最多是一类，不会把整库拖进上下文。**
+
+| 环节 | 做法 | 怎么验 |
+|---|---|---|
+| 分类 `cat` | 每张图一行带 `cat`：附件显式给 `cat` 优先；否则按确定性规则（顺序先命中先得）`值班 / 告警 / 发布 / 监控 / 其他`；名字合法化（`[^\w-]` 去掉、≤12 字、空→其他） | `tests_image_cats.py` 规则 8 断言；`runs/catsdemo` 3 类分布 |
+| 物理分区 | `album/<cat>.tsv`（11 列：`w no id sha blob turn touch state cat keys summary`，每类自己的追加日志）+ `album/_index.tsv`（`cat rows hot cold purged last_turn top_keys`，每类一行） | 12 张 4 类 → 4 个分区文件 + 索引 4 行，每区只有本类；目录索引 178 字节 |
+| 写入/压实 | 每轮只往受影响类别的分区追加该图行（O(1)/轮）；单类数据行 > max(50, 2×该类有效行) 只重写这一类；索引每轮原子重写（行数=类数） | `tests_image_table.py` 80 轮压实仍过；`tests_image_cats.py` 分区/索引一致 |
+| 分类目录块 | `image_find` 带 `mode: "cats"`（或 `query: "*"`）：只读 `_index.tsv`，每类一行 `- [发布] 50张 h27 c13 p10 t120 · 标签…`，块 ≤ `--album-cat-max-tokens`（120）、最多 `--album-cat-max-rows`（8）类，其余 `…余下 k 类`；不读分区、不展开图片、不出现 `att://` | `runs/catsdemo` T121：3 类列表 99/120 tokens，`rows_scanned=0`；12 类场景只列 4 类 + 余下 8 类 |
+| 按类检索 | `image_find` 带 `cat: "<类>"`（+ `query`）：**只打开该类分区**（`read_album_cat`），命中块 ≤160 tokens；事件 `rows_scanned` 记实际扫的行数（该类的），其它类的文件不碰 | `catsdemo` T122 值班扫 45/120、T123 发布扫 50/120；测试：跨类同词 `alpha`，带 `cat=值班` 只命中值班 |
+| 按类列最近 | `cat` 给了、没给 `query`：按 `(touch, no)` 新→旧列该类 top-k | `catsdemo` T124（告警 25 行里列 2 条 124/160）；测试：编号严格降序且全属该类 |
+| 全库检索（兼容） | 不带 `cat`：照旧全库关键词检索；命中跨类时尽量附一行 `分布：发布 30 · 值班 10 · 告警 5（可带 cat 只看一类）`（加分布后连一条命中也放不下就不加，不挤占命中） | `catsdemo` T125：141/160 tokens，分布含 3 类 |
+| 旧表迁移 | v1.6 单表 `album.tsv`（10 列）续跑 → 启动时读旧表（cat 现算），flush 时写成分区，旧文件改名 `album_legacy.tsv` 留存；v1.5 state-only 仍可迁 | `tests_image_cats.py`：v1.6 10 列单表续跑 2 轮后 8 张编号连续、`album_legacy.tsv` 在、verify 过 |
+| verify 加查 | 每行有 cat；索引类别集合 = 行类别集合；每类 rows/hot/cold/purged 与分区一致；分区里的行都属于该 cat；带 cat 的检索命中同 cat；目录块 ≤ 上限 | `tests_image_cats.py`：改索引行数 / 删分区 / 塞入他类行 都被 verify 抓到；旧 run 仍 11/11 |
+
+**`runs/catsdemo`（127 轮，cap 800，mock，默认 hot 64 / keep 96）**：120 张入表 → 3 类：发布 50 / 值班 45 / 告警 25（hot 64 / cold 32 / purged 24）；
+`album/` 3 个分区 + 索引共 48.4 KB（索引 178 B；数据行 200）；state.json 77.7 KB（`images` 29.0 KB）；
+折叠 246 条 / 38 次压缩事件；最大 `sent` 671 / `limit` 727；T121 目录（99/120 tokens，3 类都列出）、T122 值班检索（159/160，扫 45 行）、
+T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 25 行）、T125 全库检索（141/160，分布 3 类）、T126 回看 `img-97`（原图）。
+
+### 边界（v1.7）
+
+- `cat` 是确定性关键词规则，不是语义聚类：一条摘要同时命中多个类别时按规则顺序取第一个；分类错了不会自动纠正（但只是分区/目录标签，检索仍可在全库做）。
+- 全库检索（不带 cat）仍会扫全部行（磁盘上合并内存表）；要"只读一类"得由模型先调目录、再带 `cat` 调。
+- 分区后单类压实阈值是 max(50, 2×该类有效行)：类很多时每个小类各有一份 ≤50 行的日志尾巴；总量仍是 O(N)。
+- 目录块默认 120 tokens / 8 类，类多时看不全（看 `…余下 k 类` 计数 + 增大 `--album-cat-max-tokens` / `--album-cat-max-rows` 再取）。
+- 分类名就是文件名（已做 `[^\w-]` 清洗），不支持嵌套分类/层级。
+
+## 事件字段（events.jsonl 每行，v1.7）
 
 | 字段 | 含义 |
 |---|---|
@@ -230,9 +265,9 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
-| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id,state}]`、`viewed[{id,ok,source,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（原图字节，恒 0）、`evicted`（本轮热区转冷的 id，v1.6）、`gc={purged,freed_bytes}`（本轮删掉的原图，v1.6，没删为 `null`）、`album{query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason}`（仅 `image_find` 轮） |
+| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id,state,cat}]`、`viewed[{id,ok,source,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（原图字节，恒 0）、`evicted`（本轮热区转冷的 id，v1.6）、`gc={purged,freed_bytes}`（本轮删掉的原图，v1.6，没删为 `null`）、`album{mode,cat,query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason,cats,cats_total,max_rows,rows_scanned,rows_in_cat,dist}`（仅 `image_find` 轮；`mode` = `cats` / `cat_search` / `cat_list` / `search`，`dist` 为全库检索的按类命中分布） |
 | `image_probe` | 仅 `image_probe` 轮：`image_id`、`viewed`、`source`（`original` / `table` / `null`）、`detail_hit`（仅原图细读时校验，表转述为 `null`） |
-| `image_find` | 仅 `image_find` 轮：同 `images.album`（`query`、`total`、`hits[{id,no,score,tokens}]`、`shown`、`omitted`、`tokens`、`cap`、`max_hits`、`missed`、`reason`） |
+| `image_find` | 仅 `image_find` 轮：同 `images.album`（`mode`、`cat`、`query`、`total`、`hits[{id,no,score,tokens}]`、`cats[{cat,rows,hot,cold,purged,last_turn}]`、`cats_total`、`shown`、`omitted`、`tokens`、`cap`、`max_hits`、`missed`、`reason`、`rows_scanned`、`dist`） |
 
 ## 本轮结果（全部 mock / simulated）
 
@@ -247,6 +282,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | setdemo | 5 | 800 | 0 / 0 | 4 / 0 | 0 | T1 一次 3 张 → `set-1` 130/200 tokens（3 张全展开）；T3/T4 各回看原图 1 次 |
 | albumdemo | 126 | 800 | 248 / 53 | 72 / 53 | 0 | v1.5 快照：120 张入图库（不占上下文）；4 次检索命中 1/1/2 条 + 1 次查不到；T125 回看 `img-97` 1 次；卡片 0 条 `att://` |
 | gcdemo | 127 | 800 | 244 / 37 | 90 / 37 | 0 | v1.6：表 120 行，热区 64 / 冷 32 / purged 24；检索同上；T125 原图回看（56 tokens）、T127 已 GC 的 `img-1` 走表转述（120/200 tokens）；状态卡 0 条 `att://` |
+| catsdemo | 127 | 800 | 246 / 38 | 89 / 38 | 0 | v1.7：3 类分区（发布 50 / 值班 45 / 告警 25）；T121 目录 99/120、T122 类内 159/160（扫 45 行）、T123 类内 156/160（扫 50 行）、T124 类内列表 124/160、T125 全库 141/160（分布 3 类）；T126 回看 `img-97` |
 
 `tests_p0.py`：**52 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
 升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
@@ -262,6 +298,9 @@ verify 抓编号断档与检索块泄漏；导出导入带图库）。
 `tests_image_table.py`：**11 条全过**（120 张默认上限 hot 64 / keep 96 / purged 24 且 state 热区序列化 < 40 KB；表行 10 列与状态分布；
 热区挤出后仍可检索、冷图回看仍读原图；GC 后 purged 行标 `(t轮·仅表)` 不给 `att://`；已 GC 的 `image_probe` 走表转述且不写 history/cold/卡；
 重传补回原图同编号；两段续跑；v1.5 state-only 迁移；verify 抓表缺行 / 热区上限 / 原图被删；80 轮 journal 压实；30→90 张热区负载不变）。
+`tests_image_cats.py`：**10 条全过**（分类规则与显式 cat/清洗；12 张 4 类的分区文件+索引+state 统计一致；目录块 ≤120 且不扫分区/不进 history/cold/卡；
+跨类同词带 cat 只命中本类且 `rows_scanned`=本类张数；cat 无 query 列最近 top-k 且降序；全库检索附分布；12 类只列 4 类 + 余下计数；
+v1.6 10 列单表迁移；verify 抓索引行数/缺分区/串类；导出导入带分区）。
 
 > **mock 只证明管道与数据格式**：usage 是估算、`cached` 与 `api_prompt_tokens` 为 MISSING，
 > 表里所有数字均为 `simulated`，**不构成"真实 API 千轮证明"，也不构成"高缓存已证明"**。
@@ -318,8 +357,10 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
    模型要知道内容得在 `image_probe` 轮回看（受 `--image-max-views` 约束）。
 10. **图片库：关键词检索不是语义检索**：只按摘要/标签/编号的关键词命中打分，不给向量、不做同义改写；
     top-k（默认 5）之外的命中不会出现；要精确找图得给编号串或 `#序号`。
-11. **图库表只增不删 + 只有摘要**：`album.tsv` 一图一行、没有删图 / 归档 / "忘掉某张图"的接口（图多了表文件线性涨，但很小、不进上下文）；
+11. **图库表只增不删 + 只有摘要**：`album/<cat>.tsv` 一图一行、没有删图 / 归档 / "忘掉某张图"的接口（图多了磁盘文件线性涨，但很小、不进上下文）；
     表转述（`source=table`）只有一句摘要，答不了摘要之外的细节；GC 不按文件大小；冷/清理行的 `views` 不持久化。
+12. **分类是规则不是语义**：`cat` 按关键词先命中先得（值班/告警/发布/监控/其他），可能把同一摘要分到你不想要的类；
+    全库检索（不带 cat）仍扫全部行；目录块默认 120 tokens / 8 类，类多时看不全；分类名即文件名，不支持层级。
 
 ## real50 准备清单（按顺序勾）
 
@@ -327,7 +368,7 @@ real50 报告里 `provider` 字段会写 `mimo`，`cached_tokens` 应非 0 且 `
 
 - [ ] 固定 `OPENAI_MODEL` / 温度（harness 写死 0）/ provider / 价目表，中途不换
 - [ ] `--cap 8000 --degrade stop --budget-tokens 300000`，输出到 `runs/real50`（与 mock 目录分开）
-- [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py`、`tests_image_set.py`、`tests_image_album.py`、`tests_image_table.py` 全绿；报告里记 `harness.py` sha256
+- [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py`、`tests_image_set.py`、`tests_image_album.py`、`tests_image_table.py`、`tests_image_cats.py` 全绿；报告里记 `harness.py` sha256
 - [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前单独一组，T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
 - [ ] 若 `deviation` 大：看 `calib_samples` 是否到 10、`cached_field` 是否命中；若 `cached` 长期 0：先查布局（rebuild 次数）与缓存 TTL（`ts_start` 间隔），再看字段映射
 - [ ] 连续跑，`ts_start` 间隔不要跨过缓存 TTL

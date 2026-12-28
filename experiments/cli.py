@@ -106,7 +106,15 @@ def cmd_status(ns):
                   len(rows), al.get("hot", 0), al.get("cold", 0), al.get("purged", 0), len(imgs),
                   al.get("blob_bytes", 0), al.get("keep_blobs", "?"),
                   al.get("purged_total", 0), al.get("freed_bytes", 0), al.get("compactions", 0)))
-        print("图库检索  : 关键词检索 %d 次" % st.get("totals", {}).get("image_finds", 0))
+        print("图库检索  : 关键词检索 %d 次%s" % (
+            st.get("totals", {}).get("image_finds", 0),
+            ("，分类目录 %d 次" % st.get("totals", {}).get("image_find_cats", 0))
+            if st.get("totals", {}).get("image_find_cats") else ""))
+        if al.get("cats"):
+            cc = " / ".join("%s %d" % (k, v.get("rows", 0)) for k, v in
+                            sorted(al["cats"].items(), key=lambda x: (-x[1].get("rows", 0), x[0])))
+            print("图库分类  : %d 类（%s）—— 每类一个分区文件，读取按类只开一个" % (
+                al.get("cats_total", len(al["cats"])), cc))
     return 0
 
 
@@ -119,6 +127,10 @@ def cmd_export(ns):
     names = [n for n in CORE if os.path.exists(os.path.join(run, n))]
     if os.path.exists(os.path.join(run, "album.tsv")):
         names.append("album.tsv")
+    album_dir = os.path.join(run, "album")
+    if os.path.isdir(album_dir):
+        names += ["album/" + fn for fn in sorted(os.listdir(album_dir))
+                  if os.path.isfile(os.path.join(album_dir, fn))]
     blob_dir = os.path.join(run, "images", "blobs")
     if os.path.isdir(blob_dir):
         names += ["images/blobs/" + fn for fn in sorted(os.listdir(blob_dir))]
@@ -284,9 +296,43 @@ def cmd_verify(ns):
         if isinstance(al.get("rows"), int) and al["rows"] != len(rows):
             bad_album.append("表行数不符 state=%s 表=%s" % (al.get("rows"), len(rows)))
     leak_find = [h.get("turn") for h in st.get("history", [])
-                 if h.get("role") == "user" and _H.ALBUM_FIND_HEAD in (h.get("text") or "")]
+                 if h.get("role") == "user" and (_H.ALBUM_FIND_HEAD in (h.get("text") or "")
+                                                or _H.ALBUM_CAT_HEAD in (h.get("text") or ""))]
     if leak_find:
         bad_album.append("检索块入history=%s" % leak_find[:3])
+    miss_cat = [i for i, r in rows.items() if not r.get("cat")]
+    if miss_cat:
+        bad_album.append("无分类=%s" % miss_cat[:3])
+    album_dir = os.path.join(run, "album")
+    if os.path.isdir(album_dir):                       # v1.7 分区布局：索引/分区/表三者一致
+        idx = _H.read_album_index(run)
+        idx_map = {c["cat"]: c for c in idx}
+        by_cat = {}
+        for r in rows.values():
+            c = r.get("cat")
+            by_cat.setdefault(c, {}).setdefault(r.get("state"), 0)
+            by_cat[c][r.get("state")] += 1
+        if not idx:
+            bad_album.append("缺分类索引")
+        if set(idx_map) != set(by_cat):
+            bad_album.append("索引类别与行不符")
+        for cat, c in idx_map.items():
+            real = by_cat.get(cat) or {}
+            if sum(real.values()) != c.get("rows"):
+                bad_album.append("分类索引行数不符 %s:%s≠%s" % (cat, c.get("rows"), sum(real.values())))
+            for stt in ("hot", "cold", "purged"):
+                if (real.get(stt) or 0) != (c.get(stt) or 0):
+                    bad_album.append("分类索引状态不符 %s:%s" % (cat, stt))
+            fp = _H.album_cat_file(run, cat)
+            if not os.path.exists(fp):
+                bad_album.append("缺分类分区=%s" % cat)
+                continue
+            part = _H.read_album_cat(run, cat, turn_done=st.get("turn_done"))
+            want = {i for i, r in rows.items() if r.get("cat") == cat}
+            if set(part) != want:
+                bad_album.append("分区与表不符=%s" % cat)
+            if any(r.get("cat") != cat for r in part.values()):
+                bad_album.append("分区混入其它分类=%s" % cat)
     for e in evs:
         al_e = ((e.get("images") or {}).get("album") or {})
         if not al_e:
@@ -294,13 +340,16 @@ def cmd_verify(ns):
         for h in (al_e.get("hits") or []):
             if h.get("id") not in rows:
                 bad_album.append("%s:命中不在库" % h.get("id"))
+            elif al_e.get("cat") and rows[h["id"]].get("cat") != al_e["cat"]:
+                bad_album.append("%s:命中不属于分类 %s" % (h.get("id"), al_e["cat"]))
         cap, tok = al_e.get("cap"), al_e.get("tokens")
         if isinstance(tok, int) and cap is not None and tok > cap:
             bad_album.append("t%s:tokens=%s>%s" % (e.get("turn"), tok, cap))
         if (al_e.get("shown") or 0) > (al_e.get("max_hits") or 10 ** 9):
             bad_album.append("t%s:超过top_k" % e.get("turn"))
-    ck("图片库：语义表编号连续、热区/原图与表一致、检索不超限", not bad_album,
-       "; ".join(str(x) for x in bad_album[:3]))
+    ck("图片库：语义表编号连续、热区/原图与表一致、检索不超限",
+       not bad_album,
+       "; ".join(str(x) for x in (sorted(bad_album, key=lambda x: 0 if "分类" in str(x) else 1))[:3]))
 
     npass = sum(1 for _, ok, _ in checks if ok)
     print("verify %s：%d/%d 通过" % (run, npass, len(checks)))

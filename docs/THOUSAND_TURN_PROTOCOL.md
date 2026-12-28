@@ -350,3 +350,43 @@
 - 边界：表行一图一行、只增不删（无删图/归档/忘掉接口）；`keys` 是关键词不是语义理解，检索仍是关键词打分；
   GC 不按文件大小；表转述只有一句摘要，答不了摘要之外的细节；冷/清理行的 `views` 不持久化（总数仍在 `totals.image_views`）；
   上限是 CLI 参数并记在 `state.album`，`verify` 按记录的数值查（改参数续跑以新参数为准）。
+
+### A.14 图库语义表分类分区：先看目录、按类读表（2026-12-28，v1.7）
+
+- 问题：v1.6 语义表是单个追加文件，模型用 `image_find` 虽只回 ≤160 tokens 的命中块，
+  但"想找某类图"时一次检索/读取的是整库；图再涨（上千张）时一次读入/扫描的粒度仍是全库。
+- 分类 `cat`：
+  - 附件显式 `cat` 优先（`album_cat_name()` 清洗：`[^\w-]` 去掉、≤12 字、空 → `其他`）；
+  - 否则按 `ALBUM_CAT_RULES` 顺序在 摘要+文件名+标签 里找第一个命中：`值班 / 告警 / 发布 / 监控 / 其他`（确定性，不是语义聚类）。
+- 物理分区与索引：
+  - `<run>/album/<cat>.tsv`：每类一个追加日志，11 列 `w no id sha blob turn touch state cat keys summary`；
+  - `<run>/album/_index.tsv`：分类索引，每类一行 `cat rows hot cold purged last_turn top_keys`（行数 = 类数，与图数无关；每轮 flush 后原子重写）；
+  - 每轮只向受影响类别追加（O(1)/轮），单类数据行 > max(50, 2×该类有效行) 只重写这一类；
+    索引/分区列在 `state.album.cats` 与 `state.album.cats_total`；`state.album.layout` 记 `partitions|legacy|none`；
+  - 旧 v1.6 单表 `album.tsv`（10 列）续跑时自动迁成分区（`cat` 从摘要现算），旧文件改名 `album_legacy.tsv` 留存；
+    v1.5 state-only run 仍自动建表。
+- 按需取法（`image_find`，宿主侧工具，不改 `TOOLS`/A 段前缀；块都仅本轮注入、不写 history/cold/卡）：
+  1. `mode: "cats"`（或 `query: "*"`）：只读 `_index.tsv`，回**分类目录** —— 每类一行
+     `- [发布] 50张 h27 c13 p10 t120 · ab-097 …`，块 ≤ `--album-cat-max-tokens`（默认 120）、最多 `--album-cat-max-rows`（8）类，
+     超出只记 `…余下 k 类`；不读任何分区、不展开任何图（事件 `rows_scanned=0`、`cats`、`cats_total`、`cap`）；
+  2. `cat: "<类>"` + `query`：**只打开该类分区** `read_album_cat()` 检索，其它类文件不读；事件 `rows_scanned` = 该类行数、`rows_in_cat`；
+  3. `cat: "<类>"` 无 `query`：按 `(touch, no)` 新→旧列该类 top-k（`rows_scanned` 同上）；
+  4. 只给 `query`（无 `cat`）：照旧全库检索；命中跨类时尽量附一行 `分布：发布 30 · 值班 10 · 告警 5（可带 cat 只看一类）`
+     （加分布后连一条命中也放不下就不加，不挤占命中）；事件 `dist`。
+- 事件字段：`images.album` / `image_find` 增 `mode`（`cats`/`cat_search`/`cat_list`/`search`）、`cat`、`cats`、`cats_total`、
+  `max_rows`、`rows_scanned`、`rows_in_cat`、`dist`；`ingested[]` 增 `cat`；`totals.image_find_cats`。
+- `cli`：`status` 显示分类分布；`export` 一起打包 `album/` 目录；`verify` 第 11 条增查：
+  每行有 cat、索引类别集合 = 行类别集合、每类 rows/hot/cold/purged 与分区一致、分区内行都属于该类、带 cat 的检索命中同 cat、
+  分类目录块 ≤ 上限；旧 run（无 `album/`）走兼容校验仍 11/11。
+- 验收（mock 已验，仍是 simulated）：
+  - `tests_image_cats.py` 10 条：规则/显式 cat/清洗；12 张 4 类分区+索引+state 一致；目录块 ≤120 且不扫分区/不进 history；
+    跨类同词带 cat 只命中本类且 `rows_scanned`=本类张数；cat 无 query 列最近按 no 降序；全库检索附分布；
+    12 类只列 4 类 + 余下计数；v1.6 10 列单表迁移；verify 抓索引行数/缺分区/串类；导出导入带分区；
+  - 旧套件回归：`tests_p0.py` 52、`tests_cli.py` 6、`tests_image.py` 11、`tests_image_set.py` 8、`tests_image_album.py` 9、
+    `tests_image_table.py` 11 全过；所有旧 run（smoke10…gcdemo）verify 11/11；
+  - `runs/catsdemo`（127 轮 = 120 图 + 5 检索 + 1 回看 + 1 文本，cap 800）：3 类（发布 50 / 值班 45 / 告警 25），
+    hot 64 / cold 32 / purged 24；`album/` 3 分区 + 索引 48.4 KB（索引 178 B；数据行 200）；state.json 77.7 KB（`images` 29.0 KB）；
+    折叠 246 条 / 38 次；最大 sent 671/727；T121 目录 99/120（3 类全列）、T122 值班 159/160（扫 45/120）、
+    T123 发布 156/160（扫 50/120）、T124 告警列表 124/160（扫 25）、T125 全库 141/160（分布 3 类）、T126 回看 `img-97`。
+- 边界：`cat` 是规则不是语义聚类（同句多类关键词按顺序取先命中）；全库检索仍扫全部行；
+  目录默认 120 tokens / 8 类，类多时看不全（看余下计数或调大参数）；分区后每个小类各留 ≤50 行日志尾巴；分类名即文件名，无层级、无重命名/合并。

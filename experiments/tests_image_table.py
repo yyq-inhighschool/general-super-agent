@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""v1.6 图库有界 + 语义表的确定性测试（全 mock，不花 token）。
+"""v1.6/v1.7 图库有界 + 分区语义表的确定性测试（全 mock，不花 token）。
 
-覆盖：album.tsv 是唯一账本、state 热区有界、原图 GC 有界、同图重传补回、
+覆盖：album/<cat>.tsv + _index.tsv 是唯一账本、state 热区有界、原图 GC 有界、同图重传补回、
       image_find / image_probe（原图 vs 表转述）、续跑/迁移、journal 压实、verify 抓篡改。
 `python3 tests_image_table.py` 全绿即通过。
 """
@@ -24,9 +24,15 @@ cli = A.cli
 
 
 def tsv_lines(out):
-    p = os.path.join(out, "album.tsv")
-    return [l for l in open(p, encoding="utf-8").read().splitlines()
-            if l.strip() and not l.startswith("#")]
+    """v1.7：表按分类分区，这里把所有数据行（不分文件）读出来。"""
+    d = os.path.join(out, "album")
+    out_lines = []
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith(".tsv") or fn == H.ALBUM_INDEX:
+            continue
+        with open(os.path.join(d, fn), encoding="utf-8") as f:
+            out_lines += [l for l in f.read().splitlines() if l.strip() and not l.startswith("#")]
+    return out_lines
 
 
 def test_default_bounds_state_and_blob_cache():
@@ -36,8 +42,11 @@ def test_default_bounds_state_and_blob_cache():
         out = run_harness(os.path.join(td, "r"), tp, n)
         st, evs = load(out)
         rows, _ = H.read_album_rows(out)
-        assert os.path.exists(os.path.join(out, "album.tsv"))
+        assert os.path.isdir(os.path.join(out, "album"))
+        assert os.path.exists(os.path.join(out, "album", "_index.tsv"))
+        assert not os.path.exists(os.path.join(out, "album.tsv"))     # v1.7 新 run 不再写单表
         assert len(rows) == 120 and sorted(r["no"] for r in rows.values()) == list(range(1, 121))
+        assert all(r.get("cat") for r in rows.values())
         assert len(st["images"]) == 64 and all(v["state"] == "hot" for v in st["images"].values())
         assert os.listdir(os.path.join(out, "images", "blobs")).__len__() == 96
         al = st["album"]
@@ -57,8 +66,11 @@ def test_semantic_table_rows_and_columns():
         out = run_harness(os.path.join(td, "r"), tp, n,
                           "--album-hot-max", "8", "--album-keep-blobs", "10")
         rows, _ = H.read_album_rows(out)
-        head = open(os.path.join(out, "album.tsv"), encoding="utf-8").readline()
-        assert head.startswith("#") and head.count("\t") == 9
+        cat_files = [f for f in sorted(os.listdir(os.path.join(out, "album")))
+                     if f.endswith(".tsv") and f != H.ALBUM_INDEX]
+        assert cat_files
+        head = open(os.path.join(out, "album", cat_files[0]), encoding="utf-8").readline()
+        assert head.startswith("#") and head.count("\t") == 10
         assert len(rows) == 20
         hot = sorted(r["id"] for r in rows.values() if r["state"] == "hot")
         cold = sorted(r["id"] for r in rows.values() if r["state"] == "cold")
@@ -70,7 +82,8 @@ def test_semantic_table_rows_and_columns():
         assert "ab-005" in r5["keys"] and len(r5["keys"].split()) <= H.ALBUM_ROW_KEYS
         r17 = rows["img-17"]
         assert r17["state"] == "hot" and r17["summary"] == G.caption_for(17)
-        assert all(len(x.split("\t")) == 10 for x in tsv_lines(out))
+        assert all(len(x.split("\t")) == 11 for x in tsv_lines(out))
+        assert rows["img-5"]["cat"] == H.album_category(G.caption_for(5), "", rows["img-5"]["keys"])
         st, _ = load(out)
         assert len(st["images"]) == 8 and st["album"]["purged"] == 10
         cli("verify", "--run", out)
@@ -207,14 +220,15 @@ def test_resume_twice_keeps_table_and_limits():
 
 
 def test_migration_from_v15_state_only_run():
-    """v1.5 旧 run（没有 album.tsv、state.images 里没有 state/touch/keys）：续跑时自动迁成表。"""
+    """v1.5 旧 run（没有 album/ 分区、state.images 里没有 state/touch/keys）：续跑时自动迁成表。"""
     with tempfile.TemporaryDirectory() as td:
         tp, _, n = make_album(td, 10)
         out = os.path.join(td, "r")
         run_harness(out, tp, 6)
         sp = os.path.join(out, "state.json")
         st = json.load(open(sp, encoding="utf-8"))
-        os.remove(os.path.join(out, "album.tsv"))
+        import shutil
+        shutil.rmtree(os.path.join(out, "album"))
         st.pop("album", None)
         for rec in st["images"].values():                 # 抹成 v1.5 的字段集
             for k in ("state", "touch", "keys", "set_id"):
@@ -223,7 +237,7 @@ def test_migration_from_v15_state_only_run():
         run_harness(out, tp, n)
         st, _ = load(out)
         rows, _ = H.read_album_rows(out)
-        assert os.path.exists(os.path.join(out, "album.tsv"))
+        assert os.path.exists(os.path.join(out, "album", "_index.tsv"))
         assert len(rows) == 10 and sorted(r["no"] for r in rows.values()) == list(range(1, 11))
         assert all(r["summary"] for r in rows.values())
         assert len(st["images"]) == 10 and st["album"]["rows"] == 10
@@ -237,7 +251,8 @@ def test_verify_flags_table_and_bound_tampering():
         out = run_harness(os.path.join(td, "r"), tp, n,
                           "--album-hot-max", "6", "--album-keep-blobs", "6")
         cli("verify", "--run", out)
-        tsv = os.path.join(out, "album.tsv")
+        rows, _ = H.read_album_rows(out)
+        tsv = H.album_cat_file(out, rows["img-3"]["cat"])
         orig = open(tsv, encoding="utf-8").read()
         lines = orig.splitlines(True)
         kept = [l for l in lines if "\timg-3\t" not in l]      # 把 img-3 的所有行都删掉 → 编号断档

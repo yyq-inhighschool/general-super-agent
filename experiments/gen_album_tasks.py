@@ -13,7 +13,8 @@
   N+3  query="回滚窗口 48h" 关键词，多张都带这几个词 → 看 top-k 截断
   N+4  query="火星探测计划" 库里没有 → missed
 任务字段:
-  image_find: {kind: "image_find", text, query?}   text 里写自然语言，query 省略时用 text 检索
+  image_find: {kind: "image_find", text, query?, cat?, mode?}   text 里写自然语言，query 省略时用 text 检索
+  v1.7 分类：mode="cats" 只取分类目录；cat="<类>" 只查/只列该类；不带 cat 为全库检索（带分布）
 """
 import argparse, json, os, struct, zlib
 
@@ -69,19 +70,51 @@ def build_tasks(n, probe_purged=False):
     return tasks
 
 
+def build_cats_tasks(n):
+    """v1.7 分类目录场景：n 张图 + 分类目录 / 类内检索 / 类内列表 / 全库检索(分布) / 回看 / 结束。"""
+    tasks = []
+    for i in range(1, n + 1):
+        tasks.append({"turn": i, "kind": "image",
+                      "text": "第 %d 张截图传上来，登记要点。" % i,
+                      "attachments": [{"id": "img-%d" % i, "path": "images/album/p%03d.png" % i,
+                                       "caption": caption_for(i), "mime": "image/png"}]})
+    t = n
+    tasks.append({"turn": t + 1, "kind": "image_find", "mode": "cats", "query": "",
+                  "text": "图库里都有哪些分类？先看看分类目录。"})
+    tasks.append({"turn": t + 2, "kind": "image_find", "cat": "值班", "query": "值班",
+                  "text": "值班类里找带“值班”的图。"})
+    tasks.append({"turn": t + 3, "kind": "image_find", "cat": "发布", "query": "回滚窗口 48h",
+                  "text": "发布类里找 48h 回滚窗口的图。"})
+    tasks.append({"turn": t + 4, "kind": "image_find", "cat": "告警", "query": "",
+                  "text": "告警类最近几张是什么？"})
+    tasks.append({"turn": t + 5, "kind": "image_find", "query": "回滚窗口 48h",
+                  "text": "全库找 48h 回滚窗口的图（先看分布）。"})
+    tasks.append({"turn": t + 6, "kind": "image_probe", "image_id": "img-97",
+                  "text": "看一下 AB-097 那张原图，状态是什么？",
+                  "image_detail": "AB-097 原图：状态 待审批，处理人 ops-9"})
+    tasks.append({"turn": t + 7, "kind": "text", "text": "好，先到这里。"})
+    return tasks
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data")
     ap.add_argument("--n", type=int, default=120)
     ap.add_argument("--probe-purged", action="store_true",
                     help="末尾加一轮对第 1 张（预期已被 GC）的 image_probe，写成 album_gc_tasks.jsonl")
+    ap.add_argument("--cats", action="store_true",
+                    help="生成 v1.7 分类目录/按类查询场景，写成 album_cats_tasks.jsonl")
     a = ap.parse_args()
     img_dir = os.path.join(a.out, "images", "album")
     os.makedirs(img_dir, exist_ok=True)
     for i in range(1, a.n + 1):
         write_png(os.path.join(img_dir, "p%03d.png" % i), i)
-    tasks = build_tasks(a.n, a.probe_purged)
-    p = os.path.join(a.out, "album_gc_tasks.jsonl" if a.probe_purged else "album_tasks.jsonl")
+    if a.cats:
+        tasks = build_cats_tasks(a.n)
+        p = os.path.join(a.out, "album_cats_tasks.jsonl")
+    else:
+        tasks = build_tasks(a.n, a.probe_purged)
+        p = os.path.join(a.out, "album_gc_tasks.jsonl" if a.probe_purged else "album_tasks.jsonl")
     with open(p, "w", encoding="utf-8") as f:
         for t in tasks:
             f.write(json.dumps(t, ensure_ascii=False) + "\n")

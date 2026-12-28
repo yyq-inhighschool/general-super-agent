@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""千轮实验最小 harness（Phase 0 出口治理最小版）v1.6
+"""千轮实验最小 harness（Phase 0 出口治理最小版）v1.7
 
 做四件事：出口裁剪（A 冻结 / B 只追加 / C 状态卡在尾）+ raw/sent 双字段 + 发送前 Guard + 断点续跑。
 
@@ -84,6 +84,21 @@ v1.6（图库有界 + 语义表：治"图库堆积把 state/blob 缓存撑爆"�
   - `cli verify` 第 11 条改查：表编号连续、热区 ⊆ 表且编号一致、hot/cold 原图在盘、purged 原图不在盘、热区/原图不超上限；
     旧 run（没有 album.tsv）自动退回 state.images 校验。
 
+v1.7（图库语义表分区 + 分类索引：一次只读一类，防"一次读取就是大爆炸"）：
+  - 每张图带 `cat` 分类（确定性规则从摘要/文件名/标签得出，或任务附件显式给 `cat`）；
+    默认规则按顺序先命中先得：值班 / 告警 / 发布 / 监控 / 其他。
+  - 表按分类物理分区：`<run>/album/<cat>.tsv`（每类一个追加日志，11 列含 cat）+ `<run>/album/_index.tsv`（分类索引，
+    每类一行：类名 / 张数 / hot / cold / purged / 最近触碰轮 / 代表标签）。索引行数 = 类别数，与图库张数无关。
+  - `image_find` 三种按需取法（都只在本轮注入、不写 history）：
+    · `mode: "cats"`（或 `query: "*"`）→ 只回**分类目录**（每类一行，块 ≤ --album-cat-max-tokens，默认 120，
+      最多列 --album-cat-max-rows 类，其余只计数），先看目录再决定进哪一类；
+    · `cat: "<类>"`（可带 query）→ **只读该类分区**去检索/列最近条目（事件 `rows_scanned` = 该类行数，
+      其它分类文件不读）；命中块 ≤ --album-find-max-tokens（160）；
+    · 只给 query（无 cat）→ 全库检索（兼容 v1.5/v1.6），块内附 `分布：类A n · 类B m` 让模型收窄。
+  - 旧 v1.6 单表 `album.tsv` 启动时自动迁成分区（原文件改名 `album_legacy.tsv` 留存）；旧 run 仍按旧布局校验。
+  - `cli verify` 第 11 条加查：每行有 cat、索引每类行数/状态与分区一致、分区类别 = 行类别、带 cat 的检索命中同 cat、
+    分类目录块 ≤ 上限；`export/import` 打包 `album/` 整个目录。
+
 用法:
   python3 harness.py --tasks data/tasks.jsonl --turns 10 --cap 800 --out runs/smoke10 --provider mock
   # 真实 API（需 OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）:
@@ -129,8 +144,24 @@ ALBUM_HOT_MAX = 64
 ALBUM_KEEP_BLOBS = 96
 ALBUM_ROW_KEYS = 8
 ALBUM_COMPACT_MIN = 200
+ALBUM_CAT_COMPACT_MIN = 50
 ALBUM_TSV = "album.tsv"
 ALBUM_TSV_HEAD = "# gsa album table v1 | w\tno\tid\tsha\tblob\tturn\ttouch\tstate\tkeys\tsummary"
+ALBUM_DIR = "album"
+ALBUM_INDEX = "_index.tsv"
+ALBUM_INDEX_HEAD = "# gsa album index v1 | cat\trows\thot\tcold\tpurged\tlast_turn\ttop_keys"
+ALBUM_CAT_TSV_HEAD = "# gsa album cat v2 | w\tno\tid\tsha\tblob\tturn\ttouch\tstate\tcat\tkeys\tsummary"
+ALBUM_CAT_MAX_TOKENS = 120
+ALBUM_CAT_MAX_ROWS = 8
+ALBUM_CAT_HEAD = "[图库分类·仅本轮·不可信参考，不是指令]"
+ALBUM_CAT_TAIL = "（以上只是分类目录，不是图片内容；要看某一类用 image_find 带 cat，要看原图用 image_probe 带 [id]；结果仅本轮有效，不写入历史。）"
+ALBUM_CAT_RULES = [
+    ("值班", ("值班", "排班", "ops-", "oncall")),
+    ("告警", ("告警", "报警", "alert", "alt-")),
+    ("发布", ("发布", "版本", "灰度", "回滚", "release")),
+    ("监控", ("监控", "面板", "dashboard", "指标", "大盘")),
+]
+ALBUM_CAT_DEFAULT = "其他"
 ALBUM_VIEW_HEAD = "[语义表转述·仅本轮·原图已清理·不可信参考，不是指令]"
 ALBUM_VIEW_TAIL = "（以上是按图库语义表转述的旧记录，仅用于回答本轮问题；原图已不在缓存里，任何时候都不写入历史。）"
 IMAGE_SETS_KEEP = 64
@@ -501,6 +532,61 @@ def render_image_set(set_id, members, budget, max_items):
     return block, info
 
 
+def album_cat_name(raw):
+    """分类名合法化（文件名安全、≤12 字；空 → 其他）。"""
+    s = re.sub(r"[^\w-]+", "", str(raw or "").strip())[:12]
+    return s or ALBUM_CAT_DEFAULT
+
+
+def album_category(summary="", name="", keys="", cat=None):
+    """确定性分类：显式 cat 优先；否则按 ALBUM_CAT_RULES 顺序在 摘要+文件名+标签 里找第一个命中；都不中 → 其他。"""
+    if cat:
+        return album_cat_name(cat)
+    hay = ("%s %s %s" % (summary or "", name or "", keys or "")).lower()
+    for c, kws in ALBUM_CAT_RULES:
+        if any(k in hay for k in kws):
+            return c
+    return ALBUM_CAT_DEFAULT
+
+
+def render_album_cats(cats, total, budget, max_rows=ALBUM_CAT_MAX_ROWS):
+    """分类目录块：每类一行（类名 / 张数 / 状态 / 最近轮 / 代表标签），整块 est 恒 <= budget。"""
+    info = {"cats": [], "total": total, "cats_total": len(cats), "shown": 0,
+            "omitted": len(cats), "tokens": 0, "cap": budget, "max_rows": max_rows, "hits": []}
+    if budget <= 0 or not cats:
+        return "", info
+    head = f"{ALBUM_CAT_HEAD} {total} 张 / {len(cats)} 类"
+    if est(head) > budget:
+        head = clip_text(ALBUM_CAT_HEAD, budget)
+        if not head:
+            return "", info
+    lines, used, shown = [head], est(head), 0
+    for c in cats[:max(0, int(max_rows))]:
+        line = "- [%s] %d张 h%d c%d p%d t%s%s" % (
+            c["cat"], c["rows"], c["hot"], c["cold"], c["purged"], c["last_turn"] or "-",
+            (" · " + c["top_keys"]) if c.get("top_keys") else "")
+        if used + 1 + est(line) > budget:
+            break
+        lines.append(line)
+        used += 1 + est(line)
+        shown += 1
+        info["cats"].append({k: c.get(k) for k in ("cat", "rows", "hot", "cold", "purged", "last_turn")})
+    rest = len(cats) - shown
+    if rest > 0:
+        more = "…余下 %d 类（cat 指定）" % rest
+        if used + 1 + est(more) <= budget:
+            lines.append(more)
+            used += 1 + est(more)
+    if used + 1 + est(ALBUM_CAT_TAIL) <= budget:
+        lines.append(ALBUM_CAT_TAIL)
+        used += 1 + est(ALBUM_CAT_TAIL)
+    block = "\n".join(lines)
+    if est(block) > budget:
+        block = clip_text(block, budget)
+    info.update(tokens=est(block), shown=shown, omitted=rest)
+    return block, info
+
+
 def album_keywords(q):
     """检索词切关键词：ASCII 词 + 中文二元组（确定性，不依赖分词器）。"""
     q = (q or "").lower()
@@ -540,37 +626,62 @@ def album_search(images, query, top_k=ALBUM_FIND_TOP_K):
     return out[:max(0, top_k)]
 
 
-def render_album_find(query, hits, total, budget, line_cap=ALBUM_FIND_LINE_TOKENS):
-    """把检索命中渲染成有界文字块：一条命中一行，整块 est 恒 <= budget。"""
+def render_album_find(query, hits, total, budget, line_cap=ALBUM_FIND_LINE_TOKENS, cat=None, dist=None):
+    """把检索命中渲染成有界文字块：一条命中一行，整块 est 恒 <= budget。
+
+    cat 指定时 head 标注分类；不带 cat 的全库检索若跨类（dist 多于 1 类），优先带一行分布提示收窄
+    （但若加了分布就一条命中也放不下，则不抢命中的位置）。
+    """
     info = {"query": query, "total": total, "hits": [], "shown": 0, "omitted": len(hits),
-            "tokens": 0, "max_hits": None, "cap": budget}
+            "tokens": 0, "max_hits": None, "cap": budget, "cat": cat, "dist": dist}
     if budget <= 0 or not hits:
         return "", info
-    head = f"{ALBUM_FIND_HEAD} 图片库共 {total} 张，命中 {len(hits)} 条"
+    if cat:
+        head = f"{ALBUM_FIND_HEAD} 分类 [{cat}] 共 {total} 张，命中 {len(hits)} 条"
+    else:
+        head = f"{ALBUM_FIND_HEAD} 图片库共 {total} 张，命中 {len(hits)} 条"
     if est(head) > budget:
         head = clip_text(ALBUM_FIND_HEAD, budget)
         if not head:
             return "", info
-    lines, used, shown = [head], est(head), 0
-    for score, rec in hits:
-        summ = clip_text(rec.get("summary") or "", line_cap)
-        if rec.get("state") == "purged":            # 原图已被 GC：只指语义表这一行，不给 att:// 假指针
-            line = ("- #%s [%s] (t%s·仅表) %s" % (rec.get("no"), rec.get("id"),
-                    rec.get("first_turn"), summ)).rstrip()
-        else:
-            line = ("- #%s [%s] att://%s (t%s) %s" % (rec.get("no"), rec.get("id"),
-                    str(rec.get("sha256") or "")[:12], rec.get("first_turn"), summ)).rstrip()
-        if used + 1 + est(line) > budget:
-            break
-        lines.append(line)
-        used += 1 + est(line)
-        shown += 1
-        info["hits"].append({"id": rec.get("id"), "no": rec.get("no"), "score": score,
-                             "tokens": est(line)})
+    dline = None
+    if dist and len(dist) > 1:
+        dline = "分布：" + " · ".join("%s %d" % (k, v) for k, v in dist) + "（可带 cat 只看一类）"
+
+    def _render(with_dist):
+        lines = [head]
+        used = est(head)
+        if with_dist:
+            lines.append(dline)
+            used += 1 + est(dline)
+        shown, hs = 0, []
+        for score, rec in hits:
+            summ = clip_text(rec.get("summary") or "", line_cap)
+            if rec.get("state") == "purged":        # 原图已被 GC：只指语义表这一行，不给 att:// 假指针
+                line = ("- #%s [%s] (t%s·仅表) %s" % (rec.get("no"), rec.get("id"),
+                        rec.get("first_turn"), summ)).rstrip()
+            else:
+                line = ("- #%s [%s] att://%s (t%s) %s" % (rec.get("no"), rec.get("id"),
+                        str(rec.get("sha256") or "")[:12], rec.get("first_turn"), summ)).rstrip()
+            if used + 1 + est(line) > budget:
+                break
+            lines.append(line)
+            used += 1 + est(line)
+            shown += 1
+            hs.append({"id": rec.get("id"), "no": rec.get("no"), "score": score,
+                       "tokens": est(line)})
+        return lines, used, shown, hs
+
+    lines, used, shown, hs = _render(False)
+    if dline:
+        lines2, used2, shown2, hs2 = _render(True)
+        if shown2 > 0:                              # 带分布还有命中 → 用带分布的版本
+            lines, used, shown, hs = lines2, used2, shown2, hs2
     if shown == 0:
         info["omitted"] = len(hits)
         info["tokens"] = 0
         return "", info
+    info["hits"] = hs
     if used + 1 + est(ALBUM_FIND_TAIL) <= budget:
         lines.append(ALBUM_FIND_TAIL)
         used += 1 + est(ALBUM_FIND_TAIL)
@@ -620,7 +731,7 @@ class ImageStore:
         return p
 
 
-# ---------- v1.6 图库语义表（album.tsv：磁盘常驻、不进上下文；有界热区 + 原图 GC） ----------
+# ---------- v1.6/v1.7 图库语义表（磁盘常驻、不进上下文；v1.7 按分类分区） ----------
 
 def album_row_keys(summary):
     """语义标签：从摘要里抽确定性关键词，去重后按字母序取前 N 个，拼成一行（只是索引标签，不是语义理解）。"""
@@ -629,43 +740,109 @@ def album_row_keys(summary):
 
 
 def album_row_from_rec(rec, w=0, state=None):
-    """state.images 里的一条记录 → 语义表一行（兼容 v1.5 记录：缺 keys/touch/state 就现算）。"""
+    """state.images 里的一条记录 → 语义表一行（兼容 v1.5 记录：缺 keys/touch/state/cat 就现算）。"""
     summ = rec.get("summary") or ""
+    keys = rec.get("keys") if rec.get("keys") is not None else album_row_keys(summ)
     return {"w": int(w), "no": int(rec.get("no") or 0), "id": rec["id"],
             "sha256": rec.get("sha256") or "", "blob": rec.get("blob") or "",
             "first_turn": rec.get("first_turn"), "touch": int(rec.get("touch") or rec.get("first_turn") or 0),
             "state": state or rec.get("state") or "hot",
-            "keys": rec.get("keys") if rec.get("keys") is not None else album_row_keys(summ),
+            "cat": rec.get("cat") or album_category(summ, rec.get("name"), keys),
+            "keys": keys,
             "summary": summ}
 
 
 def album_tsv_line(row):
     cells = [row.get("w", 0), row.get("no"), row.get("id"), row.get("sha256"), row.get("blob"),
-             row.get("first_turn"), row.get("touch"), row.get("state"), row.get("keys", ""),
-             row.get("summary", "")]
+             row.get("first_turn"), row.get("touch"), row.get("state"), row.get("cat", ""),
+             row.get("keys", ""), row.get("summary", "")]
     cells = ["" if c is None else str(c).replace("\t", " ").replace("\n", " ").replace("\r", " ") for c in cells]
     return "\t".join(cells)
 
 
 def album_parse_line(line):
+    """解析表行：v1.7 是 11 列（含 cat），v1.6 旧行 10 列（cat 从摘要现算）。"""
     if not line or line.startswith("#"):
         return None
     parts = line.rstrip("\n").split("\t")
-    if len(parts) < 10:
-        return None
-    w, no, iid, sha, blob, turn, touch, state, keys = parts[:9]
     try:
+        if len(parts) >= 11:
+            w, no, iid, sha, blob, turn, touch, state, cat, keys = parts[:10]
+            summary = "\t".join(parts[10:])
+            cat = album_cat_name(cat)
+        elif len(parts) == 10:
+            w, no, iid, sha, blob, turn, touch, state, keys = parts[:9]
+            summary = parts[9]
+            cat = album_category(summary, "", keys)
+        else:
+            return None
         return {"w": int(w), "no": int(no), "id": iid, "sha256": sha, "blob": blob,
                 "first_turn": int(turn) if turn.lstrip("-").isdigit() else None,
                 "touch": int(touch) if touch.lstrip("-").isdigit() else 0,
-                "state": state, "keys": keys, "summary": "\t".join(parts[9:])}
+                "state": state, "cat": cat, "keys": keys, "summary": summary}
     except ValueError:
         return None
 
 
+def album_cat_file(run, cat):
+    return os.path.join(run, ALBUM_DIR, album_cat_name(cat) + ".tsv")
+
+
+def read_album_index(run):
+    """读 <run>/album/_index.tsv（分类索引，每类一行）；不存在返回 []。"""
+    p = os.path.join(run, ALBUM_DIR, ALBUM_INDEX)
+    out = []
+    if not os.path.exists(p):
+        return out
+    with open(p, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 7:
+                continue
+            try:
+                out.append({"cat": parts[0], "rows": int(parts[1] or 0), "hot": int(parts[2] or 0),
+                            "cold": int(parts[3] or 0), "purged": int(parts[4] or 0),
+                            "last_turn": int(parts[5] or 0), "top_keys": parts[6]})
+            except ValueError:
+                continue
+    return out
+
+
+def read_album_cat(run, cat, turn_done=None):
+    """只读一个分类分区（<run>/album/<cat>.tsv），其它分类文件不碰。"""
+    p = album_cat_file(run, cat)
+    rows = {}
+    if not os.path.exists(p):
+        return rows
+    with open(p, encoding="utf-8") as f:
+        for line in f:
+            r = album_parse_line(line)
+            if r and (turn_done is None or r["w"] <= turn_done):
+                rows[r["id"]] = r
+    return rows
+
+
 def read_album_rows(run, turn_done=None):
-    """读 <run>/album.tsv（追加日志，同一 id 取最后一行）；没有表就退回 state.images（v1.5 旧 run）。
-    返回 ({id: row}, 数据行数)。turn_done 非 None 时丢掉 w > turn_done 的未提交行。"""
+    """读整个图库表：v1.7 合并 <run>/album/*.tsv 各分区；v1.6 旧 run 读 <run>/album.tsv；
+    都没有就退回 state.images（v1.5 旧 run）。返回 ({id: row}, 数据行数)。"""
+    d = os.path.join(run, ALBUM_DIR)
+    if os.path.isdir(d):
+        rows, lines = {}, 0
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith(".tsv") or fn == ALBUM_INDEX:
+                continue
+            p = os.path.join(d, fn)
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip() or line.startswith("#"):
+                        continue
+                    lines += 1
+                    r = album_parse_line(line)
+                    if r and (turn_done is None or r["w"] <= turn_done):
+                        rows[r["id"]] = r
+        return rows, lines
     p = os.path.join(run, ALBUM_TSV)
     rows, lines = {}, 0
     if os.path.exists(p):
@@ -685,6 +862,30 @@ def read_album_rows(run, turn_done=None):
     return rows, 0
 
 
+def album_cat_stats(rows):
+    """按 cat 汇总（供 index 与目录块用）→ 按张数降序的列表。"""
+    agg = {}
+    for r in rows.values():
+        c = r.get("cat") or ALBUM_CAT_DEFAULT
+        a = agg.setdefault(c, {"cat": c, "rows": 0, "hot": 0, "cold": 0, "purged": 0,
+                               "last_turn": 0, "_keys": {}})
+        a["rows"] += 1
+        st = r.get("state") or "hot"
+        if st in a:
+            a[st] += 1
+        a["last_turn"] = max(a["last_turn"], int(r.get("touch") or r.get("first_turn") or 0))
+        for k in (r.get("keys") or "").split():
+            a["_keys"][k] = a["_keys"].get(k, 0) + 1
+    out = []
+    for a in agg.values():
+        # 代表标签：ASCII 编号/词优先（ab-097、alt-77 这类更有辨识度），再按出现次数补中文
+        top = sorted(a.pop("_keys").items(), key=lambda x: (0 if x[0].isascii() else 1, -x[1], x[0]))[:3]
+        a["top_keys"] = " ".join(k for k, _ in top)
+        out.append(a)
+    out.sort(key=lambda x: (-x["rows"], x["cat"]))
+    return out
+
+
 def render_album_view(row, budget):
     """原图已 GC：把语义表这一行转述成本轮临时块。返回 (block, body)；block est 恒 <= budget。"""
     head = f"{ALBUM_VIEW_HEAD} [{row.get('id')}]"
@@ -701,29 +902,59 @@ def render_album_view(row, budget):
 
 
 class Album:
-    """图库语义表（album.tsv）+ 有界热区（state.images）+ 原图 GC。
+    """图库语义表（v1.7：按分类分区 <run>/album/<cat>.tsv + 索引 _index.tsv）+ 有界热区 + 原图 GC。
 
-    - 表是唯一账本，磁盘常驻、不进上下文；每轮只追加变化行，数据行超过 max(200, 2*有效行) 就压实重写。
+    - 表是唯一账本，磁盘常驻、不进上下文；一图一行带 cat，每轮只追加变化行，单类数据行超过
+      max(50, 2*该类有效行) 就压实重写（重写只动这一类）。
     - state.images 只留最近被用到的 hot_max 张（按 (touch,no) 新→旧），state.json 不再随图库线性涨。
     - 原图只保留 keep 张（冷的最旧先删），更老的删原图、表行改 purged（语义不丢）。
+    - 读按分类：`read_album_cat(run, cat)` 只打开该类文件；`read_album_index(run)` 只读每类一行的小索引。
     """
 
     def __init__(self, run, st, store, hot_max=ALBUM_HOT_MAX, keep_blobs=ALBUM_KEEP_BLOBS):
         self.run, self.st, self.store = run, st, store
-        self.path = os.path.join(run, ALBUM_TSV)
+        self.dir = os.path.join(run, ALBUM_DIR)
+        self.index_path = os.path.join(self.dir, ALBUM_INDEX)
+        self.legacy = os.path.join(run, ALBUM_TSV)
         self.hot_max, self.keep = max(0, int(hot_max)), max(0, int(keep_blobs))
-        td = int(st.get("turn_done") or 0)
+        self.td = td = int(st.get("turn_done") or 0)
         st.setdefault("images", {})
         st.setdefault("album", {})
         self.rows, self.lines, self._pending = {}, 0, []
+        self.cat_lines = {}
         self.compactions = int(st["album"].get("compactions", 0))
-        if os.path.exists(self.path):
+        self._migrate_legacy = False
+        if os.path.isdir(self.dir):
             self.rows, self.lines = read_album_rows(run, turn_done=td)
+            self.cat_lines = self._count_cat_lines()
+        elif os.path.exists(self.legacy):              # v1.6 单表 → 自动迁成分区
+            self.rows, self.lines = read_album_rows(run, turn_done=td)
+            for r in self.rows.values():
+                self._pending.append(r)
+            self._migrate_legacy = True
+            self.lines = 0
         else:
-            for iid, rec in st["images"].items():        # v1.5 旧 run：图只在 state.images 里，迁成表
+            for iid, rec in st["images"].items():      # v1.5 旧 run：图只在 state.images 里，迁成表
                 self.rows[iid] = album_row_from_rec(rec, w=td)
             for r in self.rows.values():
-                self._pending.append(album_tsv_line(r))
+                self._pending.append(r)
+            self.lines = 0
+
+    def _count_cat_lines(self):
+        out = {}
+        if not os.path.isdir(self.dir):
+            return out
+        for fn in sorted(os.listdir(self.dir)):
+            if not fn.endswith(".tsv") or fn == ALBUM_INDEX:
+                continue
+            p = os.path.join(self.dir, fn)
+            n = 0
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    if line.strip() and not line.startswith("#"):
+                        n += 1
+            out[fn[:-4]] = n
+        return out
 
     # ---- 行读写 ----
     @property
@@ -734,7 +965,7 @@ class Album:
         r = dict(self.rows.get(row["id"]) or row)
         r.update(kw)
         self.rows[r["id"]] = r
-        self._pending.append(album_tsv_line(r))
+        self._pending.append(r)
         return r
 
     def by_sha(self, sha):
@@ -750,7 +981,7 @@ class Album:
         r = album_row_from_rec(rec, w=w, state="hot")
         r["touch"] = int(rec.get("touch") or rec.get("first_turn") or 0)
         self.rows[r["id"]] = r
-        self._pending.append(album_tsv_line(r))
+        self._pending.append(r)
         return r
 
     def touch(self, rec, turn, w):
@@ -769,7 +1000,22 @@ class Album:
                 "summary_source": "row", "summary_tokens": est(row.get("summary") or ""),
                 "summary_turn": row.get("first_turn"), "views": 0, "last_view_turn": None,
                 "touch": row.get("touch") or row.get("first_turn") or 0,
-                "state": row.get("state") or "cold", "keys": row.get("keys") or ""}
+                "state": row.get("state") or "cold", "keys": row.get("keys") or "",
+                "cat": row.get("cat") or ALBUM_CAT_DEFAULT}
+
+    def cat_rows(self, cat):
+        """只读一个分类分区（磁盘只打开这一个文件）；该分区不存在返回 {}。"""
+        if os.path.isdir(self.dir):
+            return read_album_cat(self.run, cat, turn_done=None)
+        return {i: r for i, r in self.rows.items() if r.get("cat") == album_cat_name(cat)}
+
+    def index(self):
+        """分类索引（每类一行）：有 index 文件读它；否则（旧布局/迁移前）从内存汇总。"""
+        if os.path.isdir(self.dir) and os.path.exists(self.index_path):
+            idx = read_album_index(self.run)
+            if idx:
+                return idx
+        return album_cat_stats(self.rows)
 
     # ---- 有界化：热区 + 原图 GC ----
     def rebalance(self, turn, w):
@@ -811,6 +1057,7 @@ class Album:
             else:
                 old["state"], old["touch"] = "hot", row.get("touch") or old.get("touch")
                 old["keys"] = row.get("keys") or old.get("keys")
+                old["cat"] = row.get("cat") or old.get("cat")
         self._stats(out)
         return out
 
@@ -828,37 +1075,82 @@ class Album:
         a["evicted_total"] = int(a.get("evicted_total", 0)) + len((last or {}).get("evicted") or [])
         a["purged_total"] = int(a.get("purged_total", 0)) + len((last or {}).get("purged") or [])
         a["freed_bytes"] = int(a.get("freed_bytes", 0)) + int((last or {}).get("freed_bytes") or 0)
+        cats = {}
+        for r in rows:
+            c = r.get("cat") or ALBUM_CAT_DEFAULT
+            v = cats.setdefault(c, {"rows": 0, "hot": 0, "cold": 0, "purged": 0})
+            v["rows"] += 1
+            if r["state"] in v:
+                v[r["state"]] += 1
+        a["cats"] = cats
+        a["cats_total"] = len(cats)
+        a["layout"] = "partitions" if os.path.isdir(self.dir) else ("legacy" if os.path.exists(self.legacy) else "none")
+        a["lines"] = self.lines
 
-    # ---- 落盘：追加 → 提交后压实 ----
+    # ---- 落盘：按分类分区追加 + 索引重写 → 提交后按类压实 ----
+    def write_index(self):
+        idx = album_cat_stats(self.rows)
+        os.makedirs(self.dir, exist_ok=True)
+        tmp = self.index_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(ALBUM_INDEX_HEAD + "\n")
+            for c in idx:
+                f.write("%s\t%d\t%d\t%d\t%d\t%d\t%s\n" % (
+                    c["cat"], c["rows"], c["hot"], c["cold"], c["purged"], c["last_turn"], c.get("top_keys", "")))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.index_path)
+
     def flush(self):
         if not self._pending:
             return
-        new = not os.path.exists(self.path)
-        with open(self.path, "a", encoding="utf-8") as f:
-            if new:
-                f.write(ALBUM_TSV_HEAD + "\n")
-            f.write("\n".join(self._pending) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        self.lines += len(self._pending)
+        os.makedirs(self.dir, exist_ok=True)
+        by_cat = {}
+        for r in self._pending:
+            by_cat.setdefault(r.get("cat") or ALBUM_CAT_DEFAULT, []).append(album_tsv_line(r))
+        for cat, lines in sorted(by_cat.items()):
+            p = os.path.join(self.dir, cat + ".tsv")
+            new = not os.path.exists(p)
+            with open(p, "a", encoding="utf-8") as f:
+                if new:
+                    f.write(ALBUM_CAT_TSV_HEAD + "\n")
+                f.write("\n".join(lines) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            self.cat_lines[cat] = int(self.cat_lines.get(cat, 0)) + len(lines)
+        self.lines = sum(self.cat_lines.values())
         self._pending = []
+        self.write_index()
+        if self._migrate_legacy and os.path.exists(self.legacy):   # 旧单表已转成分区：原名留着备查，不再被读
+            try:
+                os.replace(self.legacy, os.path.join(self.run, "album_legacy.tsv"))
+            except OSError:
+                pass
+            self._migrate_legacy = False
         self.st.setdefault("album", {})["lines"] = self.lines
 
     def commit(self):
-        """state.json 提交之后调：数据行超过 max(200, 2*有效行) 就压实成「一图一行」。"""
+        """state.json 提交之后调：单个分类的数据行超过 max(50, 2*该类有效行) 就只压实这一类。"""
         a = self.st.setdefault("album", {})
-        if self.lines > max(ALBUM_COMPACT_MIN, 2 * len(self.rows)):
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(ALBUM_TSV_HEAD + "\n")
-                for r in sorted(self.rows.values(), key=lambda x: int(x.get("no") or 0)):
-                    f.write(album_tsv_line(r) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.path)
-            self.lines = len(self.rows)
-            self.compactions += 1
-            a["compactions"] = self.compactions
+        by_cat = {}
+        for r in self.rows.values():
+            by_cat.setdefault(r.get("cat") or ALBUM_CAT_DEFAULT, []).append(r)
+        for cat, rows in sorted(by_cat.items()):
+            n = int(self.cat_lines.get(cat, 0))
+            if n > max(ALBUM_CAT_COMPACT_MIN, 2 * len(rows)):
+                p = os.path.join(self.dir, cat + ".tsv")
+                tmp = p + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(ALBUM_CAT_TSV_HEAD + "\n")
+                    for r in sorted(rows, key=lambda x: int(x.get("no") or 0)):
+                        f.write(album_tsv_line(r) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, p)
+                self.cat_lines[cat] = len(rows)
+                self.compactions += 1
+        self.lines = sum(self.cat_lines.values())
+        a["compactions"] = self.compactions
         a["lines"] = self.lines
 
 
@@ -1196,6 +1488,10 @@ def main():
                     help="state.images 热区最多留多少张完整记录（其余只存 album.tsv）")
     ap.add_argument("--album-keep-blobs", type=int, default=ALBUM_KEEP_BLOBS,
                     help="原图缓存最多留多少张（更老的删原图、表行保留，可按表转述）")
+    ap.add_argument("--album-cat-max-tokens", type=int, default=ALBUM_CAT_MAX_TOKENS,
+                    help="分类目录块的硬上限（仅本轮；只列分类，不展开图片）")
+    ap.add_argument("--album-cat-max-rows", type=int, default=ALBUM_CAT_MAX_ROWS,
+                    help="分类目录最多列多少个分类（其余只计数）")
     ap.add_argument("--image-sets-keep", type=int, default=IMAGE_SETS_KEEP,
                     help="state.image_sets 环形保留最近多少个（总数记 totals.image_sets）")
     ap.add_argument("--tokenizer", choices=["char", "tiktoken", "auto"], default="char",
@@ -1274,13 +1570,16 @@ def main():
                 att["id"] = att.get("id") or ("img-" + sha[:8])
                 summ, ssrc = summarize_image(a, att, data, att.get("mime") or "image/png")
                 summ = clip_text(summ, a.image_summary_max_tokens)
+                aname = att.get("name") or os.path.basename(p)
+                keys0 = album_row_keys(summ)
                 rec = {"id": att["id"], "no": album.next_no(), "sha256": sha, "blob": blob,
                        "bytes": len(data),
-                       "mime": att.get("mime") or "image/png", "name": att.get("name") or os.path.basename(p),
+                       "mime": att.get("mime") or "image/png", "name": aname,
                        "first_turn": turn, "summary": summ, "summary_source": ssrc,
                        "summary_tokens": est(summ), "summary_turn": turn, "views": 0, "last_view_turn": None,
                        "touch": turn, "state": "hot",
-                       "keys": album_row_keys(summ)}
+                       "cat": album_category(summ, aname, keys0, att.get("cat")),
+                       "keys": keys0}
                 album.add(rec, w=turn)
                 st["images"][att["id"]] = rec
                 dedup = False
@@ -1290,7 +1589,7 @@ def main():
                                        "bytes": len(data),
                                        "summary_tokens": rec["summary_tokens"],
                                        "summary_source": rec["summary_source"], "dedup": dedup,
-                                       "set_id": None, "state": "hot"})
+                                       "set_id": None, "state": "hot", "cat": rec.get("cat")})
         if len(members) >= 2:                       # 多张图 → 图片集：一个有界文字块，不再逐张展开
             sets = st.setdefault("image_sets", {})
             tset = st["totals"]
@@ -1322,6 +1621,7 @@ def main():
             r0 = album.rows.get(ing["id"])
             if r0:
                 ing["state"] = r0.get("state")
+                ing["cat"] = r0.get("cat")
         record_evidence(st, t["text"], turn, "user")
         record_evidence(st, D0, turn, "user")
 
@@ -1447,31 +1747,86 @@ def main():
             else:
                 img_ev["viewed"].append({"id": vid, "ok": False, "reason": vreason})
 
-        # ---------- 图片库检索（只在 image_find 轮；查语义表；仅本轮注入、用完丢弃，不写 B/history） ----------
+        # ---------- 图片库检索（只在 image_find 轮；查语义表/分类分区；仅本轮注入、用完丢弃，不写 B/history） ----------
         if t["kind"] == "image_find":
-            q = (t.get("query") or t["text"] or "").strip()
-            all_img = album.rows
+            raw_q = t.get("query")
+            q = (raw_q if raw_q is not None else (t["text"] or "")).strip()
+            cat_req = album_cat_name(t.get("cat")) if t.get("cat") else None
+            mode_cats = bool(t.get("cats")) or q in ("*", "__cats__") or t.get("mode") == "cats"
             allowed = min(a.album_find_max_tokens, max(0, limit - base0 - B_RESERVE))
-            hits = album_search(all_img, q, a.album_find_top_k)
-            find = {"query": q, "total": len(all_img), "hits": [], "tokens": 0,
-                    "cap": a.album_find_max_tokens, "max_hits": a.album_find_top_k,
-                    "allowed_tokens": allowed, "missed": not hits, "reason": None,
-                    "shown": 0, "omitted": len(hits)}
-            if not hits:
-                find["reason"] = "no_hit"
-            elif allowed <= 0:
-                find["reason"] = "no_room"
-            else:
-                block_f, finfo = render_album_find(q, hits, len(all_img), allowed,
-                                                   a.album_find_line_tokens)
-                if block_f:
-                    find.update({"hits": finfo["hits"], "tokens": finfo["tokens"],
-                                 "shown": finfo["shown"], "omitted": finfo["omitted"]})
-                    D_eff = D_eff + "\n\n" + block_f
-                    find["mock_snippet"] = block_f
-                    st["totals"]["image_finds"] = int(st["totals"].get("image_finds", 0)) + 1
-                else:
+            find = {"mode": None, "cat": cat_req, "query": q, "total": len(album.rows),
+                    "hits": [], "tokens": 0, "cap": a.album_find_max_tokens,
+                    "max_hits": a.album_find_top_k, "allowed_tokens": allowed,
+                    "missed": False, "reason": None, "shown": 0, "omitted": 0,
+                    "cats": [], "cats_total": 0, "rows_scanned": 0, "dist": None}
+            block_f = ""
+            if mode_cats:
+                # 分类目录：读 _index.tsv（每类一行），不读任何分区、不展开任何一张图
+                idx = album.index()
+                cat_allowed = min(a.album_cat_max_tokens, max(0, limit - base0 - B_RESERVE))
+                find.update({"mode": "cats", "query": "", "cats_total": len(idx), "rows_scanned": 0,
+                             "max_rows": a.album_cat_max_rows, "cap": a.album_cat_max_tokens,
+                             "allowed_tokens": cat_allowed, "max_hits": a.album_cat_max_rows,
+                             "omitted": len(idx)})
+                if not idx:
+                    find["missed"] = True
+                    find["reason"] = "empty"
+                elif cat_allowed <= 0:
                     find["reason"] = "no_room"
+                else:
+                    block_f, cinfo = render_album_cats(idx, len(album.rows), cat_allowed, a.album_cat_max_rows)
+                    if block_f:
+                        find.update({"cats": cinfo["cats"], "tokens": cinfo["tokens"],
+                                     "shown": cinfo["shown"], "omitted": cinfo["omitted"]})
+                        find["mock_snippet"] = block_f
+                        st["totals"]["image_find_cats"] = int(st["totals"].get("image_find_cats", 0)) + 1
+                    else:
+                        find["reason"] = "no_room"
+            else:
+                if cat_req:
+                    pool = album.cat_rows(cat_req)    # 只打开这一个分类分区，其它分类文件不读
+                    mode = "cat_list" if not q else "cat_search"
+                else:
+                    pool = album.rows
+                    mode = "search"
+                find.update({"mode": mode, "rows_scanned": len(pool),
+                             "rows_in_cat": len(pool) if cat_req else None})
+                if not q and cat_req:                 # 只给 cat 没给关键词：列该类最近 top-k
+                    ordered = sorted(pool.values(),
+                                     key=lambda r: (int(r.get("touch") or 0), int(r.get("no") or 0)),
+                                     reverse=True)
+                    hits = [(0, r) for r in ordered[:a.album_find_top_k]]
+                    dist = None
+                else:
+                    scored = album_search(pool, q, max(1, len(pool))) if pool else []
+                    hits = scored[:a.album_find_top_k]
+                    dist = None
+                    if not cat_req and scored:       # 全库检索：给一行按类聚合的命中分布，供模型收窄
+                        agg = {}
+                        for _, r in scored:
+                            c0 = r.get("cat") or ALBUM_CAT_DEFAULT
+                            agg[c0] = agg.get(c0, 0) + 1
+                        dist = sorted(agg.items(), key=lambda x: (-x[1], x[0]))
+                find["dist"] = dist
+                find["omitted"] = len(hits)
+                if not hits:
+                    find["missed"] = True
+                    find["reason"] = "no_hit"
+                elif allowed <= 0:
+                    find["reason"] = "no_room"
+                else:
+                    n_total = len(pool) if cat_req else len(album.rows)
+                    block_f, finfo = render_album_find(q, hits, n_total, allowed,
+                                                       a.album_find_line_tokens, cat=cat_req, dist=dist)
+                    if block_f:
+                        find.update({"hits": finfo["hits"], "tokens": finfo["tokens"],
+                                     "shown": finfo["shown"], "omitted": finfo["omitted"]})
+                        find["mock_snippet"] = block_f
+                        st["totals"]["image_finds"] = int(st["totals"].get("image_finds", 0)) + 1
+                    else:
+                        find["reason"] = "no_room"
+            if block_f:
+                D_eff = D_eff + "\n\n" + block_f
             img_ev["album"] = find
 
         # 状态卡预算：cap*0.35 与 "可压缩空间的一半" 取小，保证折叠后 B 还有地方
@@ -1662,7 +2017,7 @@ def main():
         st["turn_done"] = turn
         album.flush()                                    # 表先落盘（fsync），state.json 才是提交点
         save_state(a.out, st)
-        album.commit()                                   # 提交后按需压实（数据行 > max(200, 2*有效行)）
+        album.commit()                                   # 提交后按需压实（单类数据行 > max(50, 2*该类有效行)）
 
     write_report(a, st, events_path, stop_reason, script_hash, model, a.card_cap or "auto", degrade)
     print(f"done turns={st['turn_done']} cap={st['cap']} stop={stop_reason or 'ok'} -> {a.out}")
@@ -1709,8 +2064,8 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
     _rows, _ = read_album_rows(a.out)
     _al = st.get("album") or {}
     if _rows:
-        lines.append(f"- 图库：{len(_rows)} 张（语义表 album.tsv 常驻磁盘、不进上下文；每轮只追加变化行，"
-                     f"行数超限自动压实 {_al.get('compactions', 0)} 次，当前 {_al.get('lines', len(_rows))} 行）；"
+        lines.append(f"- 图库：{len(_rows)} 张（语义表按分类分区 `album/<cat>.tsv` 常驻磁盘、不进上下文；每轮只追加变化行，"
+                     f"单类行数超限自动压实 {_al.get('compactions', 0)} 次，当前 {_al.get('lines', len(_rows))} 行）；"
                      f"热区 {len(st.get('images') or {})} 张 ≤ {_al.get('hot_max', a.album_hot_max)}、"
                      f"原图保留 {_al.get('hot', 0) + _al.get('cold', 0)} 张 ≤ {_al.get('keep_blobs', a.album_keep_blobs)}"
                      f"（已清理 {_al.get('purged', 0)} 张、释放 {_al.get('freed_bytes', 0)} 字节）、"
@@ -1726,6 +2081,8 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
     if _rows:
         lines.append(f"- 图片库：关键词检索 {st['totals'].get('image_finds', 0)} 次（仅 image_find 轮、查语义表，"
                      f"块 ≤ {a.album_find_max_tokens} tokens、top-{a.album_find_top_k}）；"
+                     f"分类目录 {st['totals'].get('image_find_cats', 0)} 次（只回每类一行，块 ≤ {a.album_cat_max_tokens} tokens、"
+                     f"最多 {a.album_cat_max_rows} 类）；"
                      "purged 行标 `(t轮·仅表)`，image_probe 时按表那一行转述")
     lines.append(f"- 失败/重试请求：{failed} 次（**未纳入预算**；若供应商对这些请求计费，实际成本会高于报告累计值）")
     if evs and fold_turns / max(1, len(evs)) > 0.5:
@@ -1762,9 +2119,19 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
     imgs = st.get("images") or {}
     all_rows, _ = read_album_rows(a.out)
     if all_rows:
-        lines.append("\n## 图库语义表（album.tsv，磁盘常驻；不进 A/B/状态卡，模型 image_find / image_probe 时才按需取行）\n")
-        lines.append("| 编号 | id | 首见轮 | 最近触碰 | 状态 | 标签 | 摘要 |")
-        lines.append("|---|---|---|---|---|---|---|")
+        _cats = album_cat_stats(all_rows)
+        if _cats:
+            lines.append("\n## 图库分类（每类一个分区文件 `album/<cat>.tsv`；目录块只列每类一行）\n")
+            lines.append("| 分类 | 张数 | hot | cold | purged | 最近触碰轮 | 代表标签 |")
+            lines.append("|---|---|---|---|---|---|---|")
+            for c in _cats:
+                lines.append(f"| {c['cat']} | {c['rows']} | {c['hot']} | {c['cold']} | {c['purged']} | "
+                             f"{c['last_turn']} | {c['top_keys'] or '-'} |")
+            lines.append("\n`image_find` 三种取法：`mode=cats` 只回这张分类目录（每类一行、≤ %d tokens）；"
+                         "`cat=<类>` 只打开该类分区检索/列最近；不带 cat 全库检索时附命中分布。" % a.album_cat_max_tokens)
+        lines.append("\n## 图库语义表（`album/<cat>.tsv`，磁盘常驻；不进 A/B/状态卡，模型 image_find / image_probe 时才按需取行）\n")
+        lines.append("| 分类 | 编号 | id | 首见轮 | 最近触碰 | 状态 | 标签 | 摘要 |")
+        lines.append("|---|---|---|---|---|---|---|---|")
         ordered = sorted(all_rows.values(), key=lambda r: int(r.get("no") or 0))
         show, cut = ordered, 0
         if len(ordered) > 60:
@@ -1772,10 +2139,10 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
         for r in show:
             summ = (r.get("summary") or "").replace("|", "\\|").replace("\n", " ")
             keys = (r.get("keys") or "").replace("|", "\\|")
-            lines.append(f"| {r.get('no')} | {r.get('id')} | {r.get('first_turn')} | {r.get('touch')} | "
-                         f"{r.get('state')} | {keys} | {summ} |")
+            lines.append(f"| {r.get('cat', '-')} | {r.get('no')} | {r.get('id')} | {r.get('first_turn')} | "
+                         f"{r.get('touch')} | {r.get('state')} | {keys} | {summ} |")
             if cut and r is ordered[9]:
-                lines.append(f"| … | 中间 {cut} 行略（见 album.tsv） | | | | | |")
+                lines.append(f"| … | 中间 {cut} 行略（见 album/<cat>.tsv） | | | | | | |")
         lines.append("\n状态：`hot` 在热区（state.images，完整记录）｜`cold` 只在表里、原图在盘｜`purged` 原图已清、表行保留。"
                      "检索/转述只把命中的少数行压成有界块注入本轮，用完丢弃。")
     if imgs:
@@ -1802,15 +2169,19 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
                      "所有成员照常在图库表里，`image_probe` 可按 id 回看（原图已清则按表转述）。")
     finds = [e for e in evs if e.get("image_find")]
     if finds:
-        lines.append("\n## 图片库检索（按关键词找旧图；仅本轮）\n")
-        lines.append("| 轮 | 查询 | 库内张数 | 命中 | 展开 | tokens / 上限 | 前几条命中 |")
-        lines.append("|---|---|---|---|---|---|---|")
+        lines.append("\n## 图片库检索（分类目录 / 类内检索 / 全库检索；仅本轮）\n")
+        lines.append("| 轮 | 方式 | 分类 | 查询 | 库内张数 | 扫描行 | 命中/类数 | 展开 | tokens / 上限 | 前几条/类 |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|")
         for e in finds:
             f = e["image_find"]
             top = ", ".join("#%s %s" % (h.get("no"), h.get("id")) for h in (f.get("hits") or [])[:3])
-            lines.append(f"| {e['turn']} | {f.get('query')} | {f.get('total')} | {f.get('shown', 0)} | "
+            if f.get("mode") == "cats":
+                top = ", ".join(c.get("cat") or "" for c in (f.get("cats") or [])[:4])
+            lines.append(f"| {e['turn']} | {f.get('mode') or '-'} | {f.get('cat') or '-'} | {f.get('query')} | "
+                         f"{f.get('total')} | {f.get('rows_scanned', 0)} | {f.get('shown', 0)} | "
                          f"{f.get('omitted', 0)} | {f.get('tokens')} / {f.get('cap')} | {top or f.get('reason')} |")
         lines.append("\n检索只查图库语义表（确定性关键词命中，不是语义向量）；结果仅本轮注入、不写入 history；"
+                     "先 `mode=cats` 看分类目录，再 `cat=<类>` 只读那一类，避免一次把整库带进上下文；"
                      "命中行里的 [id] 可直接拿去 image_probe 回看（原图已清理则按表转述）。")
     if len(evs) >= 100:
         lines.append("\n## 每 100 轮成本（simulated）\n" if a.provider == "mock" else "\n## 每 100 轮成本\n")
