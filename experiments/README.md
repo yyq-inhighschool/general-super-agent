@@ -85,7 +85,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 
 一句话：**图片进上下文的是文字摘要；原图存成内容寻址 blob，只有 `image_probe` 轮才回看。**
 
-### 示例图（`data/images/`）
+### 你的图片去了哪里？（示例图 `data/images/`）
 
 两张示意图由 `gen_image_tasks.py` 生成（纯色底 + 三行文字），9 轮图片场景（`data/image_tasks.jsonl`）围着它们跑；
 原图逐字节相同地存在 `runs/imgdemo/images/blobs/`（`243814eddfda5be7.png` / `1c0d84c29c45b6e1.png`）。
