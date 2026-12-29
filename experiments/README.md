@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 场景 127 轮：120 张入语义表（120 行）→ 热区 64 条 / 冷 32 / 清原图 24；T127 回看 `img-1` 走表转述（旧单表 layout，verify 走兼容路径） |
 | `runs/catsdemo/` | v1.7 场景 127 轮：表按 3 类分区（发布 50 / 值班 45 / 告警 25），目录块 99/120 tokens、类内检索只扫 45 / 50 行、全库检索附分布；T126 回看 `img-97` |
 
-> **快照口径（2026-12-29，harness `d8445bc4752affe4`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 均由当前 harness 重跑，属**当前口径**；`albumdemo`（v1.5 图库）与 `gcdemo`（v1.6 单表）是**历史快照，未用当前 harness 重跑**（旧布局，verify 走兼容路径），其轮数/字节/最大 sent 不要与当前口径的 run 横比。
+> **快照口径（2026-12-29，harness `d8445bc4752affe4`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 均由当前 harness 重跑，属**当前口径**；`albumdemo`（v1.5 图库）与 `gcdemo`（v1.6 单表）是**历史快照，未用当前 harness 重跑**（旧布局，verify 走兼容路径），其轮数/字节/最大 sent 不要与当前口径的 run 横比。解析旧快照统一用 `.get("skipped_in_card", [])`、`.get("attempt")`（旧事件无这两个字段，硬取会 KeyError）；`albumdemo` / `gcdemo` 只作历史兼容证据，不为统一字段重跑。`t1000` 压缩事件 305→379 也不是异常：轨迹分叉后 `econ_gate` 更频繁、单次折叠更少，总折叠 1998→1994 几乎不变、最大 sent 711→694，方向正常。
 
 > 注：real50 执行单（HANDOFF）不放在本仓库，随任务单独发放给有 key 的执行 agent。
 
@@ -282,13 +282,14 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | `ab_continuity` / `ab_bytes` | A+B 字节前缀连续性（`first/same/extend/rebuild`；拒发轮为 `-`，如 strict350 第 1 轮）与字节数 |
 | `retries` / `failed_attempts` | 重试次数 / 失败请求数（**未纳入预算**，报告单列） |
 | `calib_max_ratio` / `calib_samples` | 当前生效比率与已积累样本数（<10 时按 1.0） |
-| `recall` | `called`、`allowed_tokens`、`injected[{id,pointer,chars,snippet}]`、`missed`、`skipped_budget`、`injected_tokens`、`untrusted_marked` |
+| `recall` | `called`、`allowed_tokens`、`injected[{id,pointer,chars,snippet}]`、`missed`、`skipped_budget`、`skipped_in_card`（已在状态卡、不重复注入）、`injected_tokens`、`untrusted_marked` |
 | `probe` | 每个靶子（金丝雀 id 或冷日志 needle）：`in_state_card / in_recent_b / in_cold / recalled / recall_pointer / in_answer`；`recalled` 只表示「在 `recall.injected` 里且答案含事实」，**不算回查命中**——已在卡内的金丝雀不再注入（`recall.skipped_in_card`，`recalled=false`），回查命中须叠加 `in_state_card=false` |
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
-| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id,state,cat}]`、`viewed[{id,ok,source,tokens,view_index}]` 或 `{id,ok:false,reason}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（**主对话文本请求**携带的原图字节，恒 0）、`evicted`（本轮热区转冷的 id，v1.6）、`gc={purged,freed_bytes}`（本轮删掉的原图，v1.6，没删为 `null`）、`album{mode,cat,query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason,cats,cats_total,max_rows,rows_scanned,rows_in_cat,dist}`（仅 `image_find` 轮；`mode` = `cats` / `cat_search` / `cat_list` / `search`，`dist` 为全库检索的按类命中分布） |
-| `vision` | 本轮独立视觉调用账：`calls`、`image_bytes`、`prompt_tokens`、`completion_tokens`、`total_tokens`；mock 下全 0（读 fixture）；**不混入主对话 usage / cap**，累计在 `state.totals.vision_*` |
+| `images` | `ingested[{id,no,sha,bytes,summary_tokens,summary_source,dedup,set_id,state,cat}]`、`viewed[{id,ok,source,tokens,view_index}]` 或 `{id,ok:false,reason[,attempt]}`、`sets[{id,members,shown,pointer_only,omitted,tokens,chars,turn,cap,max_items}]`、`bytes_sent`（**主对话文本请求**携带的原图字节，恒 0）、`evicted`（本轮热区转冷的 id，v1.6）、`gc={purged,freed_bytes}`（本轮删掉的原图，v1.6，没删为 `null`）、`album{mode,cat,query,total,hits,shown,omitted,tokens,cap,max_hits,allowed_tokens,missed,reason,cats,cats_total,max_rows,rows_scanned,rows_in_cat,dist}`（仅 `image_find` 轮；`mode` = `cats` / `cat_search` / `cat_list` / `search`，`dist` 为全库检索的按类命中分布） |
+| `vision` | 本轮独立视觉调用账（**成功**调用）：`calls`、`image_bytes`、`prompt_tokens`、`completion_tokens`、`total_tokens`；mock 下全 0（读 fixture）；**不混入主对话 usage / cap**，累计在 `state.totals.vision_*` |
+| 计数口径 | `totals.image_views` = **发起回看次数**（含失败尝试）；`vision.calls` = **成功调用视觉模型次数**；真实模式下失败尝试会出现 `image_views > vision.calls`，这是预期、不是账本矛盾（失败原因记 `images.viewed[].reason`，占用名额记 `attempt`） |
 | `image_probe` | 仅 `image_probe` 轮：`image_id`、`viewed`、`source`（`original` / `table` / `null`）、`detail_hit`（仅原图细读时校验，表转述为 `null`） |
 | `image_find` | 仅 `image_find` 轮：同 `images.album`（`mode`、`cat`、`query`、`total`、`hits[{id,no,score,tokens}]`、`cats[{cat,rows,hot,cold,purged,last_turn}]`、`cats_total`、`shown`、`omitted`、`tokens`、`cap`、`max_hits`、`missed`、`reason`、`rows_scanned`、`dist`） |
 

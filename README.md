@@ -391,7 +391,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **一次主对话请求里到底带什么**（`[A 稳定前缀] [B 已提交历史] [D0 本轮输入 + 摘要] [C 状态卡]`）：原图字节 **0**（每个事件 `images.bytes_sent` 恒为 0，专指主对话文本请求）；状态卡里 **0 条** `att://`；语义表 **0 行**——只有 `image_find` 那一轮，命中的那几行才以有界块出现在 D 里。
 
-**视觉调用是另外的请求，单独记账**：真实模式下收图摘要（`summarize_image`）和 `image_probe` 细读会调用视觉模型，这两次调用**必然带图片字节**，但它们是独立 HTTP 请求，不经过主对话出口裁剪：图片字节与本次 usage 记在事件 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` 与累计 `state.totals.vision_*`，**不混入主对话的 `sent_tokens` / `cap` / `usage` / `--budget-tokens`**。**`--budget-tokens` 是主对话预算，不是总预算**：它只累计主对话成功响应 usage。视觉调用有独立次数帽（每张新图摘要 1 次，同图去重不重调；原图细读整 run ≤ `--image-max-views`，默认 8；发起即占名额）和独立账 `vision{}` / `totals.vision_*`，按平台视觉价目另算；真实跑的报告必须把主对话与 `totals.vision_total_tokens` 分列并给出合计，当前没有 token 级视觉硬帽（`--vision-budget-tokens` 未实现，图量大时再补）。mock 下这两步读 fixture caption / `image_detail`，`vision.calls=0`；真实视觉分支尚未跑过。
+**视觉调用是另外的请求，单独记账**：真实模式下收图摘要（`summarize_image`）和 `image_probe` 细读会调用视觉模型，这两次调用**必然带图片字节**，但它们是独立 HTTP 请求，不经过主对话出口裁剪：图片字节与本次 usage 记在事件 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` 与累计 `state.totals.vision_*`，**不混入主对话的 `sent_tokens` / `cap` / `usage` / `--budget-tokens`**。**`--budget-tokens` 是主对话预算，不是总预算**：它只累计主对话成功响应 usage。视觉调用有独立次数帽（每张新图摘要 1 次，同图去重不重调；原图细读整 run ≤ `--image-max-views`，默认 8；发起即占名额）和独立账 `vision{}` / `totals.vision_*`，按平台视觉价目另算；真实跑的报告必须把主对话与 `totals.vision_total_tokens` 分列并给出合计，当前没有 token 级视觉硬帽（`--vision-budget-tokens` 未实现，图量大时再补）。mock 下这两步读 fixture caption / `image_detail`，`vision.calls=0`；真实视觉分支尚未跑过。 计数口径：`totals.image_views` 是**发起**回看次数（含失败尝试），`vision.calls` 是**成功**调用视觉模型次数；真实模式下失败尝试会让 `image_views > vision.calls`，属预期，不是账本矛盾。
 
 ### 图库越攒越大，为什么不爆
 
