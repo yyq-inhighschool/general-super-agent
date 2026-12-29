@@ -3,7 +3,7 @@
 > **警告：本报告为 MOCK / SIMULATED 模式。** usage 为估算（usage_source=simulated），cached 为 MISSING（未模拟命中），api_prompt_tokens 为 MISSING。**只证明管道与数据格式，不构成真实 API 证明。**
 
 - 会话：`conv-b0be92e8298b`，已完成 5 轮，初始 cap=800，当前 cap=800（硬顶 1600），card_cap=auto，停止原因：无
-- 模型：`mock`；脚本 hash：`d8445bc4752affe4`；降级策略：`trim_card,escalate_cap`
+- 模型：`mock`；脚本 hash：`d68294228c266395`；降级策略：`trim_card,escalate_cap`
 - 分词器：`char`；状态卡锚定：未锚定 0 行，拒入 0 次（anchor 账 0 条 / 证据账 9 条）
 - 超限次数（本地 sent > limit）：**0**；真实 API 超 cap：**0**；折叠 0 条 / 0 次压缩事件；Guard 拦截：0；cap 升级：0
 - 标定：samples=0（<10 不生效，窗口 50），rolling max_ratio=1.0，历史最大=1.0，margin=0.1

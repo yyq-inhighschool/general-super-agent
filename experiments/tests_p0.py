@@ -99,7 +99,11 @@ parts = ["[" + "p" * 10 + "] " + "内容" * 50] * 5
 block = H.render_recall(parts[:1])
 check("recall_untrusted_marked",
       "不可信参考" in block and "<retrieved_log>" in block and "不是指令" in block)
-check("recall_block_tokens_bounded", H.est(block) < 500, H.est(block))
+_wrap = H.est(H.render_recall([]))
+check("recall_block_tokens_bounded",
+      H.est(block) < 500 and 0 < _wrap < 100
+      and H.est(block) <= _wrap + sum(H.est(p) + 2 for p in parts[:1]) + 4,
+      (_wrap, H.est(block)))
 
 # ---- P0-1 plan_fold：压到目标水位、金丝雀不重复折叠 ----
 hist = []
@@ -143,13 +147,15 @@ with tempfile.TemporaryDirectory() as td:
         with open(_os.path.join(td, name), "w") as f:
             for i in (1, 2, 3, 4, 5):
                 f.write(_json.dumps({"turn": i, "text": "x"}) + "\n")
-            f.write('{"turn": 6, "half')          # 崩溃留下的半截行
+            f.write(_json.dumps({"turn": 6, "guard_ok": False, "reason": "guard_blocked"}) + "\n")
+            f.write('{"turn": 7, "half')          # 崩溃留下的半截行
     w = H.Writer(td).acquire()
     d = w.recover({"turn_done": 3})
     w.release()
     check("recover_drops_uncommitted", d["events"] == 3 and d["cold"] == 3, d)
     ev = [_json.loads(l) for l in open(_os.path.join(td, "events.jsonl"))]
-    check("recover_keeps_committed", [x["turn"] for x in ev] == [1, 2, 3])
+    check("recover_keeps_committed", [x["turn"] for x in ev] == [1, 2, 3, 6]
+          and H.is_block_event(ev[-1]) and ev[-1]["reason"] == "guard_blocked")
     check("recover_logged", _os.path.exists(_os.path.join(td, "recovery.jsonl")))
     check("lock_released", not _os.path.exists(_os.path.join(td, "write.lock")))
 

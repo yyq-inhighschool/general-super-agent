@@ -1515,6 +1515,20 @@ def append_event(events_path, ev):
         f.write(json.dumps(ev, ensure_ascii=False) + "\n")
 
 
+def is_block_event(ev):
+    """停发事件：guard 拒绝/前缀变更/cap 过紧，未调用模型，不计入成功轮次。"""
+    return ev.get("guard_ok") is False
+
+
+def append_block(events_path, st, ev, provider=None):
+    """停发作为完整审计事件入 events（带会话与 provider）；不计入 state.turn_done，recover() 会保留。"""
+    ev = dict(ev)
+    ev.setdefault("conversation_id", st.get("conversation_id"))
+    if provider is not None:
+        ev.setdefault("provider", provider)
+    append_event(events_path, ev)
+
+
 # ---------- 单写队列 + 崩溃恢复 ----------
 
 def _pid_alive(pid):
@@ -1529,7 +1543,8 @@ class Writer:
     """一个 run 目录只允许一个写者（write.lock 里记 pid）；写序固定。
 
     每轮写序：cold 追加（折叠时）→ events 追加 → record 上 state.json 原子替换（提交点）。
-    崩溃在提交点之前：events / cold 会留下 turn > state.turn_done 的行，下次启动 recover() 丢掉。
+    崩溃在提交点之前：events / cold 会留下 turn > state.turn_done 的行，下次启动 recover() 丢掉；
+    但停发事件（guard_ok=false，带 conversation_id/provider）会保留为审计证据。
     """
 
     def __init__(self, out):
@@ -1567,7 +1582,7 @@ class Writer:
             self.held = False
 
     def recover(self, st):
-        """丢弃未提交行（turn > state.turn_done，含崩溃时写了一半的行），返回 {"events":n,"cold":n}。"""
+        """丢弃未提交行（turn > state.turn_done，含崩溃时写了一半的行；保留已提交的停发事件），返回 {"events":n,"cold":n}。"""
         done = int(st.get("turn_done") or 0)
         dropped = {"events": 0, "cold": 0}
         for name, key in (("events.jsonl", "events"), ("cold.jsonl", "cold")):
@@ -1585,7 +1600,7 @@ class Writer:
                     except Exception:
                         drop += 1
                         continue
-                    if int(rec.get("turn", 0) or 0) > done:
+                    if int(rec.get("turn", 0) or 0) > done and not is_block_event(rec):
                         drop += 1
                     else:
                         kept.append(sline)
@@ -1803,13 +1818,13 @@ def main():
                 soft = int(limit * a.soft_pct); low = int(limit * a.low_pct)
                 guard_degraded = "escalate_cap"; cap_escalated = True
             else:
-                st["totals"]["blocked"] += 1
-                append_event(events_path, {"turn": turn, "ts": ts_start, "guard_ok": False,
-                                           "reason": "cap_too_tight_for_compaction", "cap": cap,
-                                           "limit": limit, "soft": soft, "min_required": base0,
-                                           "need_cap": need, "escalate_blocked": why,
-                                           "cap_hard_max": st["cap_hard_max"], "raw_tokens": base0,
-                                           "note": "cap 太小：prefix+D+最小状态卡+B预留 已超过 soft 水位，折叠会每轮触发；需调大 cap 或改滑动窗口"})
+                append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
+                                               "reason": "cap_too_tight_for_compaction", "cap": cap,
+                                               "limit": limit, "soft": soft, "min_required": base0,
+                                               "need_cap": need, "escalate_blocked": why,
+                                               "cap_hard_max": st["cap_hard_max"], "raw_tokens": base0,
+                                               "note": "cap 太小：prefix+D+最小状态卡+B预留 已超过 soft 水位，折叠会每轮触发；需调大 cap 或改滑动窗口"},
+                             provider=a.provider)
                 stop_reason = "cap_too_tight_for_compaction"; break
 
         # probe 的靶子：金丝雀（卡里也有）+ 冷日志专属 needle（只在 cold.jsonl）
@@ -1827,7 +1842,8 @@ def main():
             # 片段只本轮存在：用剩余余量（limit - base0 - B_RESERVE）当动态上限，不按 soft 水位砍
             allowed = min(a.recall_max_tokens, max(0, limit - base0 - B_RESERVE))
             recall["allowed_tokens"] = allowed
-            budget_tok = allowed
+            # 先扣 render_recall 的头尾包装，再给片段分额度（整块 est 必须 <= allowed）
+            budget_tok = max(0, allowed - est(render_recall([])))
             parts = []
             for cid, fact in probe_targets:
                 if fact and any(fact in x for x in st["state_card"]):
@@ -1848,9 +1864,14 @@ def main():
                 recall["injected"].append({"id": cid, "pointer": r["pointer"], "chars": len(r["text"]),
                                            "snippet": snippet})
             if parts:
-                block = render_recall(parts)
-                recall["injected_tokens"] = est(block)
-                D_eff = D0 + "\n\n" + block
+                # 拼接/分词边界可能多出几个 token：按实际渲染逐条回退，保证整块 <= allowed
+                while parts and est(render_recall(parts)) > allowed:
+                    recall["skipped_budget"].append(recall["injected"].pop()["id"])
+                    parts.pop()
+                if parts:
+                    block = render_recall(parts)
+                    recall["injected_tokens"] = est(block)
+                    D_eff = D0 + "\n\n" + block
 
         # ---------- 原图按需回看（只在 image_probe 轮；原图已 GC → 按语义表那一行转述；仅本轮，不写 B） ----------
         view_text = None
@@ -1869,7 +1890,9 @@ def main():
                 vreason = "view_limit"
             else:
                 allowed = min(a.image_view_max_tokens, max(0, limit - base0 - B_RESERVE))
-                if allowed <= 0:
+                # 头尾包装（含 img_id）先占位，正文额度 = allowed - 包装，避免整块超上限
+                body_allowed = allowed - est(render_image_view(vid, ""))
+                if body_allowed <= 0:
                     vreason = "no_room"
                 else:
                     # 发起即占次数帽：失败尝试也 +1，避免异常绕过 --image-max-views
@@ -1884,9 +1907,15 @@ def main():
                                 raw, vmeta = call_vision_raw(VISION_VIEW_PROMPT.format(q=t["text"]), data,
                                                              rec.get("mime") or "image/png", a.provider, allowed)
                                 vision_acc_add(vision_ev, vmeta)
-                            view_text = clip_text(raw, allowed) if raw else None
+                            view_text = clip_text(raw, body_allowed) if raw else None
                             view_src = "original"
                             view_block = render_image_view(vid, view_text) if view_text else None
+                            while view_block and est(view_block) > allowed:
+                                view_text = clip_text(view_text, max(0, est(view_text) - 2))
+                                if not view_text:
+                                    view_block = None
+                                    break
+                                view_block = render_image_view(vid, view_text)
                             vreason = None if view_text else "empty"
                         except Exception as e:  # noqa
                             vreason = "error: " + str(e)[:60]
@@ -2064,27 +2093,27 @@ def main():
                 cap = st["cap"]; limit = effective_limit(cap, st["calib"], a.margin, a.calib_min_samples)
                 guard_degraded = "escalate_cap"; cap_escalated = True
             elif why in ("max_escalations", "cap_hard_max_reached"):
-                st["totals"]["blocked"] += 1
-                append_event(events_path, {"turn": turn, "ts": ts_start, "guard_ok": False,
-                                           "reason": "guard_blocked", "escalate_blocked": why,
-                                           "raw_tokens": raw_tokens, "sent_tokens": sent_est,
-                                           "cap": cap, "limit": limit, "cap_hard_max": st["cap_hard_max"],
-                                           "degrade_policy": degrade})
+                append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
+                                               "reason": "guard_blocked", "escalate_blocked": why,
+                                               "raw_tokens": raw_tokens, "sent_tokens": sent_est,
+                                               "cap": cap, "limit": limit, "cap_hard_max": st["cap_hard_max"],
+                                               "degrade_policy": degrade},
+                             provider=a.provider)
                 stop_reason = "guard_blocked"; break
 
         guard_ok = sent_est <= limit and st["prefix_hash"] == phash
         if st["prefix_hash"] != phash:
-            st["totals"]["blocked"] += 1
-            append_event(events_path, {"turn": turn, "ts": ts_start, "guard_ok": False,
-                                       "reason": "prefix_changed", "prefix_hash_state": st["prefix_hash"],
-                                       "prefix_hash_now": phash, "sent_tokens": sent_est, "cap": cap})
+            append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
+                                           "reason": "prefix_changed", "prefix_hash_state": st["prefix_hash"],
+                                           "prefix_hash_now": phash, "sent_tokens": sent_est, "cap": cap},
+                         provider=a.provider)
             stop_reason = "prefix_changed"; break
         if not guard_ok:
-            st["totals"]["blocked"] += 1
-            append_event(events_path, {"turn": turn, "ts": ts_start, "guard_ok": False,
-                                       "reason": "guard_blocked", "raw_tokens": raw_tokens,
-                                       "sent_tokens": sent_est, "cap": cap, "limit": limit,
-                                       "degrade_policy": degrade})
+            append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
+                                           "reason": "guard_blocked", "raw_tokens": raw_tokens,
+                                           "sent_tokens": sent_est, "cap": cap, "limit": limit,
+                                           "degrade_policy": degrade},
+                         provider=a.provider)
             stop_reason = "guard_blocked"; break
 
         # ---------- 布局连续性（可验证 A+B 字节前缀） ----------
@@ -2206,7 +2235,9 @@ def _fmt(v):
 
 
 def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, degrade):
-    evs = [json.loads(l) for l in open(events_path, encoding="utf-8")] if os.path.exists(events_path) else []
+    all_evs = [json.loads(l) for l in open(events_path, encoding="utf-8")] if os.path.exists(events_path) else []
+    blocks = [e for e in all_evs if is_block_event(e)]
+    evs = [e for e in all_evs if not is_block_event(e)]
     overs = sum(1 for e in evs if e.get("sent_tokens", 0) > e.get("limit", e.get("cap", 0)))
     real_overs = sum(1 for e in evs if e.get("cap_exceeded_by_real_usage"))
     folds = sum(e.get("folds", 0) for e in evs)
@@ -2232,8 +2263,12 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
         lines.append(f"- 崩溃恢复：{len(_recs)} 次（丢弃未提交 events={sum(r.get('events', 0) for r in _recs)} / "
                      f"cold={sum(r.get('cold', 0) for r in _recs)}，详见 recovery.jsonl）")
     lines.append(f"- 超限次数（本地 sent > limit）：**{overs}**；真实 API 超 cap：**{real_overs}**；"
-                 f"折叠 {folds} 条 / {fold_turns} 次压缩事件；Guard 拦截：{st['totals']['blocked']}；"
+                 f"折叠 {folds} 条 / {fold_turns} 次压缩事件；Guard 拦截：{len(blocks)}；"
                  f"cap 升级：{st['totals'].get('escalations',0)}")
+    if blocks:
+        lines.append("- 停发事件（已入账，`events.jsonl` 中 `guard_ok=false`）：" +
+                     "；".join(f"T{e['turn']} {e.get('reason')}" for e in blocks[:10]) +
+                     (f" 等 {len(blocks)} 条" if len(blocks) > 10 else ""))
     lines.append(f"- 标定：samples={st['calib'].get('samples')}（<{a.calib_min_samples} 不生效，窗口 {a.calib_window}），"
                  f"rolling max_ratio={st['calib'].get('max_ratio')}，历史最大={st['calib'].get('max_ratio_seen')}，margin={a.margin}")
     lines.append(f"- AB 前缀连续性：{conts or '{}'}（`rebuild` 次 ≈ 前缀重建次数，缓存会在这里断；"

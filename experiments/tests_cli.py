@@ -31,11 +31,51 @@ def make_run(d, turns=6, cap=800):
     return d
 
 
+def _assert_block_and_injection_budget():
+    """停发事件入账/verify 对齐；原图细读注入块含头尾不超过上限。"""
+    import harness as H
+    with tempfile.TemporaryDirectory() as td:
+        rows = [json.loads(l) for l in open(TASKS, encoding="utf-8")][:2]
+        rows[0]["turn"], rows[1]["turn"] = 1, 2
+        rows[1]["text"] = rows[1]["text"] + " " + "长" * 3000
+        tdir = os.path.join(td, "t")
+        os.makedirs(tdir)
+        with open(os.path.join(tdir, "tasks.jsonl"), "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        shutil.copy(os.path.join(HERE, "data", "canary.json"), tdir)
+        run = os.path.join(td, "run")
+        cli("run", "--tasks", os.path.join(tdir, "tasks.jsonl"), "--turns", "2",
+            "--cap", "1000", "--degrade", "stop", "--out", run, "--provider", "mock")
+        st = json.load(open(os.path.join(run, "state.json"), encoding="utf-8"))
+        evs = [json.loads(l) for l in open(os.path.join(run, "events.jsonl"), encoding="utf-8")]
+        assert st["turn_done"] == 1 and sum(1 for e in evs if H.is_block_event(e)) == 1
+        assert H.is_block_event(evs[-1]) and evs[-1]["conversation_id"] and evs[-1]["provider"] == "mock"
+        assert "11/11 通过" in cli("verify", "--run", run).stdout
+        cli("run", "--tasks", os.path.join(tdir, "tasks.jsonl"), "--turns", "2",
+            "--cap", "1000", "--cap-hard-max", "8000", "--degrade", "trim_card,escalate_cap",
+            "--out", run, "--provider", "mock")
+        st = json.load(open(os.path.join(run, "state.json"), encoding="utf-8"))
+        evs = [json.loads(l) for l in open(os.path.join(run, "events.jsonl"), encoding="utf-8")]
+        assert st["turn_done"] == 2 and sum(1 for e in evs if H.is_block_event(e)) == 1
+        assert "11/11 通过" in cli("verify", "--run", run).stdout
+    with tempfile.TemporaryDirectory() as td:
+        run = os.path.join(td, "run")
+        cli("run", "--tasks", os.path.join(HERE, "data", "image_tasks.jsonl"), "--turns", "7",
+            "--cap", "1200", "--degrade", "trim_card,escalate_cap",
+            "--image-view-max-tokens", "50", "--out", run, "--provider", "mock")
+        for e in (json.loads(l) for l in open(os.path.join(run, "events.jsonl"), encoding="utf-8")):
+            for v in ((e.get("images") or {}).get("viewed") or []):
+                if v.get("ok"):
+                    assert v["tokens"] <= 50 and e["sent_tokens"] <= e["limit"], (v, e["turn"])
+
+
 def test_verify_passes_on_fresh_mock_run():
     with tempfile.TemporaryDirectory() as td:
         run = make_run(os.path.join(td, "run1"), 6)
         p = cli("verify", "--run", run)
         assert "11/11 通过" in p.stdout, p.stdout
+    _assert_block_and_injection_budget()
 
 
 def test_status_reads_progress():

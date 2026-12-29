@@ -114,7 +114,7 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "d8445bc4752affe4",
+  "harness_sha": "d68294228c266395",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +339,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **リリースゲート**：最小ループを塞ぐ P0 を直し + 実 `usage` を出せば `v0.1-alpha` を出す；既知バグ全修正は要求しない。
 
-**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`d8445bc4752affe4`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
+**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`d68294228c266395`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
 
 **バージョンごとの変更（すべて mock 証拠）**
 

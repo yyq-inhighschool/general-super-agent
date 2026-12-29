@@ -208,16 +208,20 @@ def cmd_verify(ns):
     if st is None:
         print("没有 state.json：%s" % run)
         return 2
-    evs = _read_events(run)
+    import harness as _H
+    all_evs = _read_events(run)
+    blocks = [e for e in all_evs if _H.is_block_event(e)]
+    evs = [e for e in all_evs if not _H.is_block_event(e)]
     checks = []
 
     def ck(name, ok, detail=""):
         checks.append((name, bool(ok), detail))
 
     turns = [e.get("turn") for e in evs]
-    ck("events 条数与 state.turn_done 一致",
-       len(evs) == int(st.get("turn_done") or 0),
-       "events=%d turn_done=%s" % (len(evs), st.get("turn_done")))
+    ck("events 条数与 state.turn_done 一致（停发事件单独记账且字段完整）",
+       len(evs) == int(st.get("turn_done") or 0)
+       and all(e.get("conversation_id") and e.get("provider") and e.get("reason") for e in blocks),
+       "events=%d turn_done=%s blocks=%d" % (len(evs), st.get("turn_done"), len(blocks)))
     ck("turn 连续不重复", turns == list(range(1, len(turns) + 1)),
        "首尾 %s..%s" % (turns[:1], turns[-1:]))
     ck("每轮含 conversation_id 且一致",
@@ -240,7 +244,6 @@ def cmd_verify(ns):
               if e.get("ab_continuity") in ("extend", "rebuild")
               and not e.get("ab_bytes")]
     ck("AB 连续性记账齐全", not bad_ab, str(bad_ab[:8]))
-    import harness as _H
     bad_card = _H.verify_card(st)
     ck("状态卡行都有 evidence 锚点（fact_id/evidence_hash）", not bad_card,
        "; ".join("%s:%s" % (x[:20], r) for x, r in bad_card[:3]))
@@ -364,11 +367,11 @@ def cmd_verify(ns):
     print("verify %s：%d/%d 通过" % (run, npass, len(checks)))
     for name, ok, detail in checks:
         print("  %s %s%s" % ("PASS" if ok else "FAIL", name, (" — " + detail) if detail and not ok else ""))
-    print("  汇总：%d 轮，折叠 %d 条 / %d 次压缩事件，rebuild %d，真实超 cap %d" % (
+    print("  汇总：%d 轮，折叠 %d 条 / %d 次压缩事件，rebuild %d，真实超 cap %d，停发证据 %d 条" % (
         len(evs), sum(e.get("folds", 0) for e in evs),
         sum(1 for e in evs if (e.get("folds") or 0) > 0),
         sum(1 for e in evs if e.get("ab_continuity") == "rebuild"),
-        sum(1 for e in evs if e.get("cap_exceeded_by_real_usage"))))
+        sum(1 for e in evs if e.get("cap_exceeded_by_real_usage")), len(blocks)))
     return 0 if npass == len(checks) else 1
 
 
