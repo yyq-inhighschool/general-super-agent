@@ -109,7 +109,7 @@
   记录 `recall.called / injected[].pointer / missed / injected_tokens`。
 - 片段**用完不写回 B**；进 B 的只有 D 原文与模型回复。
 - 逐金丝雀记 `recalled`、`recall_pointer`、`in_answer`；未命中时模型必须回答"查不到"，答案含"查不到"且不含事实才算合规（人工复核）。
-   - 注意：`probe.recalled` 只表示"该靶子出现在 `recall.injected` 里且回复含事实"，**不等于回查命中**——金丝雀常驻状态卡时同样 `recalled=true`；回查命中必须叠加 `in_state_card=false` 与 `in_recent_b=false`，否则只记状态卡命中。
+   - 注意：`probe.recalled` 只表示"该靶子出现在 `recall.injected` 里且回复含事实"，**不等于回查命中**——金丝雀常驻状态卡时同样 `recalled=true`；回查命中必须叠加 `in_state_card=false` 与 `in_recent_b=false`，否则只记状态卡命中。金丝雀 seed 折叠时也写进 cold，因此回查会重复注入卡里已有行（`t1000` 注入 5 条即此），这也不算回查证据。
 
 ### A.4 P0-4 Guard 降级出口
 

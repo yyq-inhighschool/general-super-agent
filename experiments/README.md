@@ -277,7 +277,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | `folds` / `fold_trigger` | 本轮折叠条数 / `cap_hard` \| `econ_gate` \| `below_gate` \| `none` |
 | `state_card_tokens` / `b_tokens` / `card_overflow` | 卡与 B 的估算，卡是否超硬上限 |
 | `degraded` / `cap_escalated` / `cap_before` | Guard 降级路径与升级记账 |
-| `ab_continuity` / `ab_bytes` | A+B 字节前缀连续性（`first/same/extend/rebuild`）与字节数 |
+| `ab_continuity` / `ab_bytes` | A+B 字节前缀连续性（`first/same/extend/rebuild`；拒发轮为 `-`，如 strict350 第 1 轮）与字节数 |
 | `retries` / `failed_attempts` | 重试次数 / 失败请求数（**未纳入预算**，报告单列） |
 | `calib_max_ratio` / `calib_samples` | 当前生效比率与已积累样本数（<10 时按 1.0） |
 | `recall` | `called`、`allowed_tokens`、`injected[{id,pointer,chars,snippet}]`、`missed`、`skipped_budget`、`injected_tokens`、`untrusted_marked` |
