@@ -133,11 +133,12 @@ def cmd_export(ns):
     album_dir = os.path.join(run, "album")
     if os.path.isdir(album_dir):
         names += ["album/" + fn for fn in sorted(os.listdir(album_dir))
-                  if os.path.isfile(os.path.join(album_dir, fn))]
+                  if os.path.isfile(os.path.join(album_dir, fn)) and not fn.endswith(".tmp")]
     for sub in ("blobs", "archive"):
         blob_dir = os.path.join(run, "images", sub)
         if os.path.isdir(blob_dir):
-            names += ["images/%s/%s" % (sub, fn) for fn in sorted(os.listdir(blob_dir))]
+            names += ["images/%s/%s" % (sub, fn) for fn in sorted(os.listdir(blob_dir))
+                      if not fn.endswith(".tmp")]
     files = {}
     for name in names:
         p = os.path.join(run, name)

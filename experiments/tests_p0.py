@@ -159,6 +159,34 @@ with tempfile.TemporaryDirectory() as td:
     check("recover_logged", _os.path.exists(_os.path.join(td, "recovery.jsonl")))
     check("lock_released", not _os.path.exists(_os.path.join(td, "write.lock")))
 
+# 提交点前的 cold 尾部与 album 分区未提交行也必须随 recover 对齐（并清 .tmp）
+with tempfile.TemporaryDirectory() as td:
+    _os.makedirs(_os.path.join(td, "album"))
+    with open(_os.path.join(td, "cold.jsonl"), "w", encoding="utf-8") as f:
+        for i in (1, 2):
+            f.write(_json.dumps({"turn": i, "role": "user", "text": "x"}) + "\n")
+    _row = {"id": "img-r", "no": 1, "sha256": "a" * 64, "blob": "a" * 16 + ".png",
+            "bytes": 1, "mime": "image/png", "name": "a.png", "first_turn": 1,
+            "summary": "summ", "summary_source": "fixture", "summary_tokens": 1,
+            "summary_turn": 1, "views": 0, "last_view_turn": None, "touch": 1,
+            "state": "hot", "cat": "告警", "keys": "alt-1", "w": 2}
+    with open(_os.path.join(td, "album", "告警.tsv"), "w", encoding="utf-8") as f:
+        f.write(H.ALBUM_CAT_TSV_HEAD + "\n")
+        f.write(H.album_tsv_line(_row) + "\n")
+        f.write(H.album_tsv_line({**_row, "id": "img-ghost", "no": 2, "w": 4}) + "\n")
+    with open(_os.path.join(td, "album", H.ALBUM_INDEX), "w", encoding="utf-8") as f:
+        f.write(H.ALBUM_INDEX_HEAD + "\n告警\t2\t2\t0\t0\t1\talt-1\n")
+    with open(_os.path.join(td, "album", "告警.tsv.tmp"), "w") as f:
+        f.write("half")
+    w = H.Writer(td).acquire()
+    d = w.recover({"turn_done": 3, "totals": {"folds": 1}})
+    w.release()
+    assert d == {"events": 0, "cold": 1, "album": 1}, d
+    assert len(H.read_album_rows(td)[0]) == 1 and "img-ghost" not in H.read_album_rows(td)[0]
+    idx = H.read_album_index(td)
+    assert idx and idx[0]["rows"] == 1 and idx[0]["hot"] == 1, idx
+    assert not _os.path.exists(_os.path.join(td, "album", "告警.tsv.tmp"))
+
 # ---- v1.2 真分词器（可选；没装 tiktoken 就跳过） ----
 check("tokenizer_char_default", H.tokenizer_name() == "char")
 try:

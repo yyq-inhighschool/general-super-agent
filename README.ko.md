@@ -114,7 +114,7 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "87c26d1eccd221c1",
+  "harness_sha": "f247097ddd03b6d8",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +339,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **릴리스 게이트**: 최소 루프를 막는 P0를 고치고 + 실제 `usage`를 뽑으면 `v0.1-alpha` 출시; 알려진 버그 전부 수정은 요구하지 않음.
 
-**Phase 0 진행(2026-12-29, harness v1.8)**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행; 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/`는 **10개 디렉터리**: **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**. verify 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`) — 11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다. 별도로 회조회 끄기 아블레이션 스냅샷 `experiments/runs_ablation/t1000_norecall`(verify 11/11, `runs/` 주 목록에 섞지 않음). 대외 진입점은 `experiments/cli.py`(`run / status / verify / export / import`). **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`87c26d1eccd221c1`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
+**Phase 0 진행(2026-12-29, harness v1.8)**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행; 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/`는 **10개 디렉터리**: **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**. verify 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`) — 11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다. 별도로 회조회 끄기 아블레이션 스냅샷 `experiments/runs_ablation/t1000_norecall`(verify 11/11, `runs/` 주 목록에 섞지 않음). 대외 진입점은 `experiments/cli.py`(`run / status / verify / export / import`). **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`f247097ddd03b6d8`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
 
 **버전별 변경(모두 mock 증거)**
 

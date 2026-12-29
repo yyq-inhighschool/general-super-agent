@@ -1567,9 +1567,10 @@ def _pid_alive(pid):
 class Writer:
     """一个 run 目录只允许一个写者（write.lock 里记 pid）；写序固定。
 
-    每轮写序：cold 追加（折叠时）→ events 追加 → record 上 state.json 原子替换（提交点）。
-    崩溃在提交点之前：events / cold 会留下 turn > state.turn_done 的行，下次启动 recover() 丢掉；
-    但停发事件（guard_ok=false，带 conversation_id/provider）会保留为审计证据。
+    每轮写序：cold 追加（折叠时）→ events 追加 → album.flush() → state.json 原子替换（提交点）。
+    崩溃在提交点之前：events / cold / album 分区会留下未提交的行，下次启动 recover() 按
+    turn_done / totals.folds 丢掉并重建分类索引；但停发事件（guard_ok=false，带
+    conversation_id/provider）会保留为审计证据。
     """
 
     def __init__(self, out):
@@ -1606,10 +1607,58 @@ class Writer:
                 pass
             self.held = False
 
+    def _recover_album(self, done):
+        """丢弃 album 分区/旧单表中 w > turn_done 的未提交行，并按保留行重建分类索引。"""
+        d = os.path.join(self.out, ALBUM_DIR)
+        if os.path.isdir(d):
+            paths = [os.path.join(d, fn) for fn in sorted(os.listdir(d))
+                     if fn.endswith(".tsv") and fn != ALBUM_INDEX]
+            indexed = os.path.exists(os.path.join(d, ALBUM_INDEX))
+        else:
+            p = os.path.join(self.out, ALBUM_TSV)
+            paths = [p] if os.path.exists(p) else []
+            indexed = False
+        rows, drop = {}, 0
+        for p in paths:
+            kept, head, cut = [], [], 0
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    if line.startswith("#"):
+                        head.append(line.rstrip("\n"))
+                        continue
+                    r = album_parse_line(line)
+                    if r and int(r.get("w") or 0) > done:
+                        cut += 1
+                        continue
+                    kept.append(line.rstrip("\n"))
+                    if r:
+                        rows[r["id"]] = r
+            if cut:
+                drop += cut
+                tmp = p + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write("\n".join(head + kept) + ("\n" if (head or kept) else ""))
+                    f.flush(); os.fsync(f.fileno())
+                os.replace(tmp, p)
+        if indexed:
+            tmp = os.path.join(d, ALBUM_INDEX + ".tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(ALBUM_INDEX_HEAD + "\n")
+                for c in album_cat_stats(rows):
+                    f.write("%s\t%d\t%d\t%d\t%d\t%d\t%s\n" % (
+                        c["cat"], c["rows"], c["hot"], c["cold"], c["purged"],
+                        c["last_turn"], c.get("top_keys", "")))
+                f.flush(); os.fsync(f.fileno())
+            os.replace(tmp, os.path.join(d, ALBUM_INDEX))
+        return drop
+
     def recover(self, st):
-        """丢弃未提交行（turn > state.turn_done，含崩溃时写了一半的行；保留已提交的停发事件），返回 {"events":n,"cold":n}。"""
+        """丢弃未提交行（turn > state.turn_done / cold 超出 state.totals.folds / album 中 w > turn_done；
+        保留已提交的停发事件），返回 {"events":n,"cold":n,"album":n}。"""
         done = int(st.get("turn_done") or 0)
-        dropped = {"events": 0, "cold": 0}
+        dropped = {"events": 0, "cold": 0, "album": 0}
         for name, key in (("events.jsonl", "events"), ("cold.jsonl", "cold")):
             p = os.path.join(self.out, name)
             if not os.path.exists(p):
@@ -1629,19 +1678,33 @@ class Writer:
                         drop += 1
                     else:
                         kept.append(sline)
+            # cold 是纯追加日志：每折叠 1 行对应 1 条，崩溃在提交点前会留下未提交的尾部
+            if name == "cold.jsonl" and isinstance((st.get("totals") or {}).get("folds"), int):
+                nf = int(st["totals"]["folds"])
+                if len(kept) > nf:
+                    drop += len(kept) - nf
+                    kept = kept[:nf]
             if drop:
                 tmp = p + ".tmp"
                 with open(tmp, "w", encoding="utf-8") as f:
                     f.write("\n".join(kept) + ("\n" if kept else ""))
                 os.replace(tmp, p)
                 dropped[key] = drop
+        dropped["album"] = self._recover_album(done)
         tmp_state = os.path.join(self.out, "state.json.tmp")
         if os.path.exists(tmp_state):
             try:
                 os.remove(tmp_state)
             except OSError:
                 pass
-        if dropped["events"] or dropped["cold"]:
+        for root, _, fns in os.walk(self.out):
+            for fn in fns:
+                if fn.endswith(".tmp"):
+                    try:
+                        os.remove(os.path.join(root, fn))
+                    except OSError:
+                        pass
+        if any(dropped.values()):
             with open(os.path.join(self.out, "recovery.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps({"ts": now_iso(), "turn_done": done, **dropped}, ensure_ascii=False) + "\n")
         return dropped

@@ -97,6 +97,14 @@ def test_export_import_roundtrip_and_resume():
             m = json.loads(z.read("manifest.json"))
             assert m["magic"] == "gsa-state/1"
             assert m["turn_done"] == 6 and "state.json" in m["files"]
+            assert not any(n.endswith(".tmp") for n in z.namelist())
+
+        # 崩溃残留的 .tmp 文件不进状态包
+        os.makedirs(os.path.join(r1, "album"), exist_ok=True)
+        open(os.path.join(r1, "album", "告警.tsv.tmp"), "w").write("half")
+        cli("export", "--run", r1, "-o", pack)
+        with zipfile.ZipFile(pack) as z:
+            assert not any(n.endswith(".tmp") for n in z.namelist()), z.namelist()
 
         r2 = os.path.join(td, "run2")
         cli("import", "--from", pack, "--to", r2)
