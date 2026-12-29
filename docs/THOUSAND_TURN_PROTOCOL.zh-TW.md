@@ -194,10 +194,9 @@
      將來有模型改卡路徑時必須走 `admit_card_line()`。
 
 2. **單寫佇列 + 崩潰恢復**
-   - 一個 run 目錄一把 `write.lock`（內容 = pid；pid 已死的舊鎖自動清）。同一目錄第二個寫者會被拒（`SystemExit`）。
-   - 寫序：cold 追加（摺疊時）→ events 追加 → `state.json` 原子替換 = **提交點**。
-   - 啟動時 `Writer.recover(st)`：把 `turn > state.turn_done` 的 events/cold 行（含崩潰寫了一半的行）丟掉，
-     記 `recovery.jsonl`；`state.json.tmp` 殘留一併清。
+   - 一個 run 目錄一把 `write.lock`（先寫 `<lock>.<pid>` 再 `os.link` 原子建鎖，鎖一出現就帶完整 pid；pid 已死的舊鎖自動清）。同一目錄第二個寫者會被拒（`SystemExit`）。
+   - 寫序：cold 追加（摺疊時）→ events 追加 → `state.json` 原子替換 = **提交點**；原圖 GC 的刪/移動作延後到提交點前，停發輪撤銷本輪新增原圖。
+   - 啟動時 `Writer.recover(st)`：保留 `guard_ok=false` 停發審計事件，丟掉未提交 events/cold 行（含半截行），依 `state.totals.folds` 截斷 `cold.jsonl`、丟棄 `album/` 中 `w > turn_done` 的未提交分割槽行並重建 `_index.tsv`，清所有 `.tmp` 殘留，記 `recovery.jsonl`。
    - 已知邊界：鎖只擋併發寫者，不做樂觀版本號（version）；單程序順序跑夠用。
 
 3. **真分詞器（`--tokenizer tiktoken|char|auto`）**

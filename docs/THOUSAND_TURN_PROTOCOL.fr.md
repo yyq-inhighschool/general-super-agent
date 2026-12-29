@@ -193,10 +193,9 @@ Exigence : récupérable depuis la carte d'état ou un pointeur de journal froid
      quand un chemin d'édition de carte par modèle existera, il devra passer par `admit_card_line()`.
 
 2. **File d'écriture unique + reprise après crash**
-   - Un `write.lock` par répertoire de run (contenu = pid ; un ancien verrou dont le pid est mort est nettoyé). Un second écrivain sur le même répertoire est refusé (`SystemExit`).
-   - Ordre d'écriture : ajout cold (au repli) → ajout events → remplacement atomique de `state.json` = **point de commit**.
-   - Au démarrage `Writer.recover(st)` : jeter les lignes events/cold avec `turn > state.turn_done` (y compris les lignes à moitié écrites au crash),
-     enregistrer dans `recovery.jsonl` ; nettoyer `state.json.tmp` résiduel.
+   - Un `write.lock` par répertoire de run (écrire `<lock>.<pid>` puis `os.link` atomique : le verrou porte un pid complet dès sa création ; un ancien verrou dont le pid est mort est nettoyé). Un second écrivain sur le même répertoire est refusé (`SystemExit`).
+   - Ordre d'écriture : ajout cold (au repli) → ajout events → remplacement atomique de `state.json` = **point de commit** ; suppression/déplacement des origines du GC différé jusqu'avant validation, nouveaux blobs annulés en cas d'arrêt.
+   - Au démarrage `Writer.recover(st)` : conserver les événements d'audit `guard_ok=false`, jeter les lignes events/cold non validées (y compris tronquées), tronquer `cold.jsonl` sur `state.totals.folds`, supprimer les lignes de partition `album/` avec `w > turn_done` et reconstruire `_index.tsv`, nettoyer tous les résidus `.tmp`, et consigner dans `recovery.jsonl`.
    - Frontière connue : le verrou ne bloque que les écrivains concurrents, pas de numéro de version optimiste ; suffisant pour un run séquentiel mono-processus.
 
 3. **Vrai tokenizer (`--tokenizer tiktoken|char|auto`)**

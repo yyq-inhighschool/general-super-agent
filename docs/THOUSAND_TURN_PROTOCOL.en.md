@@ -193,10 +193,9 @@ Requirement: recoverable from the state card or a cold-log pointer; if not recov
      when a model card-edit path exists it must go through `admit_card_line()`.
 
 2. **Single-write queue + crash recovery**
-   - One `write.lock` per run directory (content = pid; a stale lock with a dead pid is cleared). A second writer on the same directory is refused (`SystemExit`).
-   - Write order: cold append (on fold) → events append → `state.json` atomic replacement = **commit point**.
-   - On startup `Writer.recover(st)`: drop events/cold lines with `turn > state.turn_done` (including lines half-written at crash),
-     record to `recovery.jsonl`; clean leftover `state.json.tmp`.
+   - One `write.lock` per run directory (write `<lock>.<pid>` then atomic `os.link`, so the lock carries a full pid on creation; a stale lock with a dead pid is cleared). A second writer on the same directory is refused (`SystemExit`).
+   - Write order: cold append (on fold) → events append → `state.json` atomic replacement = **commit point**; original-image GC deletion/move is deferred until just before commit, and new blobs are undone on block.
+   - On startup `Writer.recover(st)`: keep `guard_ok=false` block-audit events, drop uncommitted events/cold lines (including half-written lines), truncate `cold.jsonl` to `state.totals.folds`, drop uncommitted `album/` partition rows with `w > turn_done` and rebuild `_index.tsv`, clean all `.tmp` leftovers, and record to `recovery.jsonl`.
    - Known boundary: the lock only blocks concurrent writers, no optimistic version; enough for single-process sequential runs.
 
 3. **Real tokenizer (`--tokenizer tiktoken|char|auto`)**

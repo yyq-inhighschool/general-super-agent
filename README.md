@@ -505,7 +505,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 - **不会静默超发**：每轮发送前 `sent_est ≤ limit` 是硬闸；剪不动就 `guard_blocked` 停，不退回完整历史。
 - **不会用错前缀**：`prefix_hash` 不匹配直接停（`prefix_changed`），不会拿新前缀冒旧缓存。
-- **崩溃只丢当前一轮**：写序是 `cold → events → state.json（原子替换提交点）`；启动 `recover()` 丢掉 `turn > turn_done` 的未提交行（含半截 JSON），记 `recovery.jsonl`，状态仍是上一轮完整提交。
+- **崩溃只丢当前一轮**：写序是 `cold → events → state.json（原子替换提交点，原图删/移延后到提交点前）`；启动 `recover()` 丢掉未提交行与 `.tmp` 残留、保留 `guard_ok=false` 停发审计事件，按 `totals.folds` 对齐 `cold.jsonl`、对齐 `album/` 未提交分区并重建索引，记 `recovery.jsonl`，状态仍是上一轮完整提交。
 - **重启后第一轮不炸缓存**：`state.json` 里存着 `last_ab` 与 `prefix_hash`；重启后重建同一个冻结 A，第一轮请求是 `A+B+D+C`，与上轮 `A+B` 是延长关系（`ab_continuity=extend`），不会把整段历史重新全价发一遍。若重启时换了模型/改了 System Prompt → `prefix_changed` 停，而不是默默换前缀。`tests_cli.py` 的导出/导入/续跑用例已断言这一条。
 - **自检可复核**：`cli verify` 11 条 + 118 条单测；真实长跑前先 `export` 一份快照，坏了可回滚。
 - **仍缺的**：启动前 `doctor` 自检、运行时 watchdogs、磁盘损坏冗余；这些是后续要补的，当前靠“停 + 快照 + verify”兜底。

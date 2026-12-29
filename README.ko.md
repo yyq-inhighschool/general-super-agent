@@ -505,7 +505,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 - **조용히 초과 전송하지 않는다**: 매 전송 전 `sent_est ≤ limit`가 하드 게이트; 잘라낼 수 없으면 `guard_blocked`로 정지, 전체 이력으로 되돌아가지 않음.
 - **잘못된 접두사를 쓰지 않는다**: `prefix_hash` 불일치 시 즉시 정지(`prefix_changed`), 새 접두사를 옛 캐시인 척 쓰지 않음.
-- **크래시로 잃는 것은 당턴뿐**: 쓰기 순서는 `cold → events → state.json(원자적 교체가 커밋 지점)`; 시작 시 `recover()`가 `turn > turn_done`의 미커밋 행(반쪽 JSON 포함)을 버리고 `recovery.jsonl`에 기록, 상태는 이전 턴 완전 커밋 그대로.
+- **크래시로 잃는 것은 당턴뿐**: 쓰기 순서는 `cold → events → state.json(원자적 교체가 커밋 지점, 원본 삭제/이동은 커밋 직전까지 지연)`; 시작 시 `recover()`가 미커밋 행과 `.tmp` 잔여물을 버리고 `guard_ok=false` 중지 감사 이벤트는 보존하며, `cold.jsonl`을 `totals.folds`에, `album/` 미커밋 파티션 행에 맞추고(인덱스 재구축) `recovery.jsonl`에 기록, 상태는 이전 턴 완전 커밋 그대로.
 - **재시작 후 첫 턴에 캐시를 깨지 않는다**: `state.json`에 `last_ab`와 `prefix_hash`가 남음; 재시작 후 같은 고정 A를 재구축, 첫 요청은 `A+B+D+C`로 이전 `A+B`의 연장 관계(`ab_continuity=extend`), 이력 전체를 정가로 다시 보내지 않음. 재시작 시 모델이나 System Prompt를 바꿨다면 → `prefix_changed` 정지, 조용히 접두사를 바꾸지 않음. `tests_cli.py`의 내보내기/가져오기/재개 케이스가 이를 단언.
 - **자기 점검 재확인 가능**: `cli verify` 11조 + 118개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
 - **아직 없는 것**: 시작 전 `doctor` 자기 점검, 실행 중 watchdogs, 디스크 손상 중복화; 이후에 보충, 지금은 "정지 + 스냅샷 + verify"로 받친다.

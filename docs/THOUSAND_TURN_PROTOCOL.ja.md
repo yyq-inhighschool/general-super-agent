@@ -194,10 +194,9 @@
      将来モデル改卡経路があるときは `admit_card_line()` を通す必要。
 
 2. **単一書き込みキュー + クラッシュ復旧**
-   - run ディレクトリごとに `write.lock` 1 つ（内容 = pid；pid が死んだ旧ロックは自動清掃）。同ディレクトリの 2 番目の書き手は拒否（`SystemExit`）。
-   - 書き順：cold 追加（折り畳み時）→ events 追加 → `state.json` 原子置換 = **コミット点**。
-   - 起動時 `Writer.recover(st)`：`turn > state.turn_done` の events/cold 行（クラッシュで半書きした行を含む）を捨て、
-     `recovery.jsonl` に記録；`state.json.tmp` 残留も清掃。
+   - run ディレクトリごとに `write.lock` 1 つ（`<lock>.<pid>` を書いてから原子 `os.link`、生成時点で完全な pid を持ち、pid が死んだ旧ロックは自動清掃）。同ディレクトリの 2 番目の書き手は拒否（`SystemExit`）。
+   - 書き順：cold 追加（折り畳み時）→ events 追加 → `state.json` 原子置換 = **コミット点**；GC の原図削除/移動はコミット直前まで遅延し、停発輪では新規 blob を取消。
+   - 起動時 `Writer.recover(st)`：`guard_ok=false` 停発監査イベントを保持し、未コミット events/cold 行（半書き行含む）を捨て、`cold.jsonl` を `state.totals.folds` に切り詰め、`album/` の `w > turn_done` 未コミット分区行を捨てて `_index.tsv` を再構築、全 `.tmp` 残骸を掃除し `recovery.jsonl` に記録。
    - 既知境界：ロックは同時書き手のみ遮り、楽観バージョン番号（version）はしない；単一プロセス順次実行には十分。
 
 3. **真のトークナイザ（`--tokenizer tiktoken|char|auto`）**

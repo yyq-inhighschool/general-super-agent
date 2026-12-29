@@ -31,7 +31,7 @@
 | `runs/tight500/` | 10턴 촘촘한 cap(cap=500): 압축 이벤트 1회, 카나리아 카드 내 주입 스킵 1조 |
 | `runs/t50/` | 50턴(cap=800): `econ_gate` 5회 + `cap_hard` 3회, rebuild=8 |
 | `runs/t1000/` | 1000턴(cap=800): 압축 이벤트 379회(rebuild 375 + same 4), cap 승격 0 |
-| `runs/strict350/` | `--degrade stop` + cap=350: 제1턴에 `cap_too_tight_for_compaction` 판정 후 정지(보고서 `Guard 拦截：1` = 이 전송 중지, `totals.blocked`에 실행 불가 설정 포함) |
+| `runs/strict350/` | `--degrade stop` + cap=350: 제1턴에 `cap_too_tight_for_compaction` 판정 후 정지(보고서 `Guard 拦截：1` = 이 전송 중지; 중지 이벤트는 `events.jsonl`에 기록, `state.json` 없음) |
 | `runs_ablation/t1000_norecall/` | 회고 끔 대조(`--recall-max-tokens 0`): 콜드 probe 0/4, `recall.injected` 0, verify 11/11; `runs/` 주 목록에 섞지 않음 |
 | `runs/imgdemo/` | 이미지 시나리오 9턴: 이미지 요약 2장이 컨텍스트 진입, 원본 회고 2회(각 1회), 동일 이미지 중복 제거 1회 |
 | `runs/setdemo/` | 이미지 세트 시나리오 5턴: T1에서 3장 동시 → `set-1` 블록 130/200 tokens; T3/T4 각 1장 회고 |
@@ -81,7 +81,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 ```
 
 - `run` 파라미터는 `harness.py`와 완전히 동일(통과), mock과 실제 provider 모두 사용 가능.
-- `verify`는 `events.jsonl` + `state.json`에 11조 일관성 검사: events 조수 = turn_done, turn 연속,
+- `verify`는 `events.jsonl` + `state.json`에 11조 일관성 검사: events 조수 = turn_done, cold 줄 수 = folds, 중지 이벤트 필드 완비 및 세션/턴 일치, turn 연속,
   conversation_id 일치, `sent_tokens ≤ limit`, `rebuild`는 압축 턴에만, `cap_exceeded_by_real_usage=0`,
   실제 provider의 `cached_tokens`가 MISSING 아님, AB 장부 완비, 상태 카드 고정, 이미지(요약이 장부 / 원본이 history에 없음 / 이미지 세트 tokens ≤ 상한 및 멤버가 장부),
   앨범(번호 연속 / 각 행에 cat / 핫 ⊆ 표 및 번호 일치 / hot+cold 원본 디스크 존재, purged 원본 부재 / 핫과 원본 상한 이내 /
@@ -89,8 +89,8 @@ python3 cli.py import --from state.zip --to runs/me2                            
   구 run에 `album/`도 `album.tsv`도 없으면 `state.images`로 퇴피, 역사 스냅샷도 11/11. 모두 통과하면 종료 0, 아니면 1.
   **공집합 통과 설명**: 7조는 `provider != mock` 이벤트에만 적용(mock은 공집합 통과); 이미지 없는 run의 10/11조, `rebuild` 턴 없는 run의 5조도 공집합 통과——11/11은 각 조가 그 run에서 실질적으로 발동했음을 뜻하지 않음.
 - `export`는 zip 생성: `manifest.json`(`magic: gsa-state/1`, harness sha, turn_done, 각 파일 sha256)
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`(이미지 있으면 `album/` 파티션 디렉터리 전체(또는 구 `album.tsv`)와 `images/blobs/*` 함께 패키징); `import`는 sha256을 하나씩 검증, 대상에 이미
-  `state.json`이 있으면 기본 거부(`--force`만 덮어씀), 복구 후 `run`은 다음 턴부터 재개 가능(이미 한 턴 반복 안 함).
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`(이미지 있으면 `album/` 파티션 디렉터리 전체(또는 구 `album.tsv`)와 `images/blobs/*` 함께 패키징, `.tmp` 잔여물 제외); `import`는 sha256을 하나씩 검증하고 경로 탐색을 거부, 대상에 이미
+  `state.json`이 있으면 기본 거부(`--force`는 기존 관리 파일을 정리한 뒤 덮어씀), 복구 후 `run`은 다음 턴부터 재개 가능(이미 한 턴 반복 안 함).
 - 단위 테스트: `python3 tests_cli.py`(7조, 모두 mock).
 
 ## v1.2 네 가지(key 없이도 구현 가능, 코드 + 단위 테스트 완료)
@@ -98,7 +98,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | # | 능력 | 방법 | 어떻게 검증 |
 |---|---|---|---|
 | 1 | 상태 카드 고정 | 카드 진입 각 행에 `fact_id` + `evidence_hash`(= 접힌 원문 / 시드 원문의 sha256[:12]) 등록, 앵커는 `state.evidence` 장부에 실제 있는 메시지 hash만 지시 가능; 증거가 장부에 없으면 → 진입 거부(`totals.card_rejected`); `verify_card()`가 미고정 행 검사(접기 요약 행 제외) | `tests_p0.py` 고정 5조; `cli verify` 9조 |
-| 2 | 단일 쓰기 큐 + 크래시 복구 | run 디렉터리당 `write.lock` 하나(pid 기록, 교착 자동 정리); 쓰기 순서 cold → events → state(`state.json` 원자 교체 = 커밋 점); 시작 시 `Writer.recover()`가 `turn > state.turn_done` 미커밋 행과 반쪽 행을 버리고 `recovery.jsonl` 기록 | `tests_p0.py` 복구 4조 |
+| 2 | 단일 쓰기 큐 + 크래시 복구 | run 디렉터리당 `write.lock` 하나(`<lock>.<pid>` 기록 후 원자적 `os.link`, 생성 즉시 완전한 pid 보유, 교착 자동 정리); 쓰기 순서 cold → events → state(`state.json` 원자 교체 = 커밋 점, GC 파일 부수 효과는 커밋 직전까지 지연, 중지 턴에서는 새 blob 취소); 시작 시 `Writer.recover()`는 `guard_ok=false` 중지 감사 이벤트를 보존하고 미커밋 행과 `.tmp` 잔여물을 버리며, `cold.jsonl`을 `totals.folds`에, `album/` 미커밋 파티션 행에 맞추고(인덱스 재구축) `recovery.jsonl`에 기록 | `tests_p0.py` 복구 4조 |
 | 3 | 진짜 토크나이저 | `--tokenizer tiktoken`이 cl100k_base 인코딩으로 `est()` 계산; 기본 `char`는 역사 스냅샷 수치와 일치 유지; `auto` = 설치되어 있으면 사용 | `tests_p0.py` 3조(tiktoken 미설치 시 자동 SKIP) |
 | 4 | 콜드 로그 전용 probe | `data/tasks.jsonl`이 T450/T700/T850/T950에서 **이미 접혀 cold.jsonl에만 있는** 구 대장 번호(`ngx-33` / `cert-55` / `mon-77` / `ngx-123`)를 질문; "카드에도 있음" 카나리아와 분리 기록; `--recall-max-tokens 0`을 절제로 | 아래: 주입 켬 4/4 적중, 끔 0/4 |
 
@@ -389,7 +389,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 5. **고정은 「카드 진입」만 커버**: 거부 로직은 구현(`admit_card_line`), 그러나 현재 harness에 「모델이 카드 개정 제안」 입력 경로가 없어
    mock에서 `card_rejected`는 항상 0——실제 모델 연결 후 「모델이 카드 쓰기 제안」 경로가 있으면 같은 함수를 통과.
 6. **단일 쓰기 잠금은 다중 프로세스 「읽기-쓰기」 경쟁을 막지 못함**: 잠금은 동시 쓰기만 막음; 낙관 버전 번호(state.version) 미구현. 현재 단일 프로세스 순차 실행에는 충분.
-7. **이미지: 실제 시각 분기 미검증**: `call_vision()` 요청 구성과 강등 경로는 작성, 독립 장부 필드(`vision` / `totals.vision_*`) 추가, 그러나 key가 없어 미실행; mock 요약은 fixture로 시각 모델 효과를 대표하지 않음.
+7. **이미지: 실제 시각 분기 미검증**: `call_vision()` 요청 구성과 강등 경로는 작성, 독립 장부 필드(`vision` / `totals.vision_*`) 추가, 로컬 모의 HTTP 서버로 요청 구성·usage·오류 강등을 실측함; 실제 시각 모델 출력 품질은 실제 key가 필요; mock 요약은 fixture로 시각 모델 효과를 대표하지 않음.
 8. **이미지: 정독 캐시 없음, 요약은 history 진입 후 원본 갱신 미추종**: 같은 이미지는 `image_probe`마다 재정독(`--image-max-views` 제약);
    요약 오타는 텍스트와 함께 B 진입(손실 요약과 동성질). 또 원본 회고는 **시작 즉시 자리 소모**(`image_views` 먼저 +1, 실패 시도도 계산, `--image-max-views` 우회 폐지); 시각 호출 이상 시 `vision` 장부 미포함(실패 요청 예산 외, 3조 참조).
 9. **이미지 세트: 같은 턴만 병합; 미전개 멤버는 id+포인터만**: 턴을 넘어 누적된 이미지는 자동으로 같은 세트가 안 됨; `omitted` 이미지는 컨텍스트에 요약 텍스트가 없어

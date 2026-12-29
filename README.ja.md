@@ -505,7 +505,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 - **黙って超過送信しない**：毎回の送信前に `sent_est ≤ limit` がハードゲート；切れないなら `guard_blocked` で停止、完全履歴へは戻らない。
 - **誤ったプレフィックスを使わない**：`prefix_hash` 不一致で即停止（`prefix_changed`）、新しいプレフィックスを旧キャッシュのふりに使わない。
-- **クラッシュで失うのは当ターンのみ**：書き込み順は `cold → events → state.json（アトミック置換がコミット点）`；起動時 `recover()` が `turn > turn_done` の未コミット行（半端な JSON 含む）を捨て、`recovery.jsonl` に記録、状態は前ターンの完全コミットのまま。
+- **クラッシュで失うのは当ターンのみ**：書き込み順は `cold → events → state.json（アトミック置換がコミット点、原図の削除/移動はコミット直前まで遅延）`；起動時 `recover()` が未コミット行と `.tmp` 残骸を捨て、`guard_ok=false` の停発監査イベントを保持し、`cold.jsonl` を `totals.folds` に、`album/` の未コミット分区行に揃えて（索引を再構築）`recovery.jsonl` に記録、状態は前ターンの完全コミットのまま。
 - **再起動後の初ターンでキャッシュを壊さない**：`state.json` に `last_ab` と `prefix_hash` が残る；再起動後は同じ固定 A を再構築し、初リクエストは `A+B+D+C` で、前ターンの `A+B` の延長関係（`ab_continuity=extend`）、履歴全体を満額で送り直すことはない。再起動時にモデルや System Prompt を変えたなら → `prefix_changed` 停止、黙ってプレフィックスを替えない。`tests_cli.py` のエクスポート/インポート/再開ケースがこれを断言している。
 - **自己点検は再確認可能**：`cli verify` 11 条 + 118 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
 - **まだ欠けている**：起動前 `doctor` 自己点検、実行時 watchdogs、ディスク破損冗長化；これらは後で足す、今は「停止 + スナップショット + verify」で兜底する。

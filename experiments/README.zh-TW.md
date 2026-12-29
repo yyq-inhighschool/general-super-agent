@@ -31,7 +31,7 @@
 | `runs/tight500/` | 10 輪緊 cap（cap=500）：1 次壓縮事件、金絲雀卡內跳過注入 1 條 |
 | `runs/t50/` | 50 輪（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
 | `runs/t1000/` | 1000 輪（cap=800）：379 次壓縮事件（375 次 rebuild + 4 次 same），0 次 cap 升級 |
-| `runs/strict350/` | `--degrade stop` + cap=350：第 1 輪判 `cap_too_tight_for_compaction` 並停止（報告 `Guard 拦截：1` 即這次停發，`totals.blocked` 含不可行配置） |
+| `runs/strict350/` | `--degrade stop` + cap=350：第 1 輪判 `cap_too_tight_for_compaction` 並停止（報告 `Guard 拦截：1` 即這次停發；停發事件記在 `events.jsonl`，無 `state.json`） |
 | `runs_ablation/t1000_norecall/` | 回查關閉對照（`--recall-max-tokens 0`）：冷 probe 0/4、`recall.injected` 0、verify 11/11；不混入 `runs/` 主清單 |
 | `runs/imgdemo/` | 圖片場景 9 輪：2 張圖摘要入上下文、原圖回看 2 次（各 1 次）、同圖去重 1 次 |
 | `runs/setdemo/` | 圖片集場景 5 輪：T1 一次 3 張 → `set-1` 一塊 130/200 tokens；T3/T4 各回看 1 張 |
@@ -81,7 +81,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 ```
 
 - `run` 的引數與 `harness.py` 完全一致（透傳），mock 和真實 provider 都適用。
-- `verify` 對 `events.jsonl` + `state.json` 做 11 條一致性檢查：events 條數 = turn_done、turn 連續、
+- `verify` 對 `events.jsonl` + `state.json` 做 11 條一致性檢查：events 條數 = turn_done、cold 行數 = folds、停發事件欄位完整且工作階段/輪次一致、turn 連續、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` 只在壓縮輪、`cap_exceeded_by_real_usage=0`、
   真實 provider 的 `cached_tokens` 非 MISSING、AB 記賬齊全、狀態卡錨定、圖片（摘要在賬 / 原圖未進 history / 圖片集 tokens ≤ 上限且成員在賬）、
   圖片庫（編號連續 / 每行有 cat / 熱區 ⊆ 表且編號一致 / hot+cold 原圖在盤、purged 原圖不在盤 / 熱區與原圖不超上限 /
@@ -89,8 +89,8 @@ python3 cli.py import --from state.zip --to runs/me2                            
   舊 run 沒有 `album/` 也沒有 `album.tsv` 時退回 `state.images` 校驗，歷史快照仍 11/11。全過退出 0，否則 1。
   **空過說明**：第 7 條只對 `provider != mock` 的事件生效（mock 下空過）；無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也是空集合透過——11/11 不等於每條都在該 run 上被實質觸發。
 - `export` 產出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每個檔案 sha256）
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有圖時連 `album/` 整個分割槽目錄（或舊 `album.tsv`）與 `images/blobs/*` 一起打包）；`import` 逐個校驗 sha256，目標已有
-  `state.json` 時預設拒絕（`--force` 才覆蓋），恢復後 `run` 可從下一輪續跑（不重複已做輪次）。
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有圖時連 `album/` 整個分割槽目錄（或舊 `album.tsv`）與 `images/blobs/*` 一起打包，排除 `.tmp` 殘留）；`import` 逐個校驗 sha256 並拒絕路徑穿越，目標已有
+  `state.json` 時預設拒絕（`--force` 才覆蓋並清理舊管理檔案），恢復後 `run` 可從下一輪續跑（不重複已做輪次）。
 - 單測：`python3 tests_cli.py`（7 條，全 mock）。
 
 ## v1.2 四件（無 key 也能落地，已進程式碼 + 單測）
@@ -98,7 +98,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | # | 能力 | 做法 | 怎麼驗 |
 |---|---|---|---|
 | 1 | 狀態卡錨定 | 每條入卡行登記 `fact_id` + `evidence_hash`（= 被摺疊原文 / 種子原話的 sha256[:12]），錨點只能指向 `state.evidence` 賬本里真實出現過的訊息 hash；證據不在賬 → 拒入（`totals.card_rejected`）；`verify_card()` 查未錨定行（摺疊摘要行除外） | `tests_p0.py` 錨定 5 條；`cli verify` 第 9 條 |
-| 2 | 單寫佇列 + 崩潰恢復 | 一個 run 目錄一把 `write.lock`（pid 寫在裡面，死鎖自動清）；寫序 cold → events → state（`state.json` 原子替換 = 提交點）；啟動時 `Writer.recover()` 丟掉 `turn > state.turn_done` 的未提交行和半截行，記 `recovery.jsonl` | `tests_p0.py` 恢復 4 條 |
+| 2 | 單寫佇列 + 崩潰恢復 | 一個 run 目錄一把 `write.lock`（先寫 `<lock>.<pid>` 再原子 `os.link`，鎖一出現就帶完整 pid，死鎖自動清）；寫序 cold → events → state（`state.json` 原子替換 = 提交點，原圖 GC 檔案副作用延後到提交點前、停發輪撤銷新增 blob）；啟動時 `Writer.recover()` 保留 `guard_ok=false` 停發事件，丟掉未提交行與 `.tmp` 殘留，依 `totals.folds` 對齊 `cold.jsonl`、對齊 `album/` 未提交分割槽並重建索引，記 `recovery.jsonl` | `tests_p0.py` 恢復 4 條 |
 | 3 | 真分詞器 | `--tokenizer tiktoken` 用 cl100k_base 編碼算 `est()`；預設 `char` 保持與歷史快照數字一致；`auto` = 裝了就用 | `tests_p0.py` 3 條（沒裝 tiktoken 自動 SKIP） |
 | 4 | 冷日誌專屬 probe | `data/tasks.jsonl` 在 T450/T700/T850/T950 問一條**早被摺疊、只在 cold.jsonl 裡**的舊臺賬編號（`ngx-33` / `cert-55` / `mon-77` / `ngx-123`）；與"卡里也有"的金絲雀分開記；`--recall-max-tokens 0` 當消融 | 見下：開注入 4/4 命中，關閉 0/4 |
 
@@ -389,7 +389,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 5. **錨定只覆蓋"入卡"**：拒入邏輯已就位（`admit_card_line`），但當前 harness 沒有"模型提案改卡"的輸入通道，
    所以 `card_rejected` 在 mock 裡恆 0——接真實模型後若有"模型建議寫卡"的路徑，要走同一個函式。
 6. **單寫鎖不防多程序"讀-改-寫"競爭**：鎖只擋併發寫者；沒做樂觀版本號（state.version）。當前單程序順序跑夠用。
-7. **圖片：真實視覺分支未驗**：`call_vision()` 的請求構造與降級路徑已寫、獨立賬欄位（`vision` / `totals.vision_*`）已加，但沒 key 沒跑過；mock 的摘要是 fixture，不代表視覺模型效果。
+7. **圖片：真實視覺分支未驗**：`call_vision()` 的請求構造與降級路徑已寫、獨立賬欄位（`vision` / `totals.vision_*`）已加，已用本機假 HTTP 服務實測請求構造、usage 與異常降級；真實視覺模型輸出品質仍需真實 key；mock 的摘要是 fixture，不代表視覺模型效果。
 8. **圖片：細讀不快取、摘要進 history 後不隨原圖更新**：同一張圖每次 `image_probe` 都重新細讀（受 `--image-max-views` 約束）；
    摘要錯字會跟著文字進 B（與有損摘要同性質）。另：原圖回看**發起即佔次數帽**（`image_views` 先 +1，失敗嘗試也計數，不再繞過 `--image-max-views`）；視覺呼叫異常時不計 `vision` 賬（失敗請求未納入預算，見第 3 條）。
 9. **圖片集：只按同一輪合併；未展開成員只有 id+指標**：跨輪累計的圖不會自動歸成同一集；被 `omitted` 的圖在上下文裡沒有摘要文字，

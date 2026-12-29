@@ -31,7 +31,7 @@ Protocole correspondant : [../docs/THOUSAND_TURN_PROTOCOL.fr.md](../docs/THOUSAN
 | `runs/tight500/` | 10 tours cap serré (cap=500) : 1 événement de compaction, 1 canari dans la carte, injection ignorée |
 | `runs/t50/` | 50 tours (cap=800) : 5 `econ_gate` + 3 `cap_hard`, rebuild=8 |
 | `runs/t1000/` | 1000 tours (cap=800) : 379 événements de compaction (375 rebuild + 4 same), 0 montée de cap |
-| `runs/strict350/` | `--degrade stop` + cap=350 : tour 1 juge `cap_too_tight_for_compaction` et s'arrête (rapport `Guard 拦截：1` = cet arrêt d'envoi, `totals.blocked` inclut les configurations infaisables) |
+| `runs/strict350/` | `--degrade stop` + cap=350 : tour 1 juge `cap_too_tight_for_compaction` et s'arrête (rapport `Guard 拦截：1` = cet arrêt d'envoi ; l'événement d'arrêt est dans `events.jsonl`, pas de `state.json`) |
 | `runs_ablation/t1000_norecall/` | Contrôle avec rappel désactivé (`--recall-max-tokens 0`) : probes à froid 0/4, `recall.injected` 0, verify 11/11 ; hors de la liste principale `runs/` |
 | `runs/imgdemo/` | Scénario image 9 tours : 2 résumés d'image entrent dans le contexte, 2 consultations d'original (1 chacune), 1 déduplication d'image identique |
 | `runs/setdemo/` | Scénario ensemble 5 tours : T1 3 images à la fois → un bloc `set-1` de 130/200 tokens ; T3/T4 consultent 1 image chacun |
@@ -81,7 +81,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 ```
 
 - Les paramètres de `run` sont identiques à ceux de `harness.py` (transmis tels quels), valables en mock comme en provider réel.
-- `verify` fait 11 contrôles de cohérence sur `events.jsonl` + `state.json` : nombre d'events = turn_done, tours continus,
+- `verify` fait 11 contrôles de cohérence sur `events.jsonl` + `state.json` : nombre d'events = turn_done, lignes cold = folds, événements de blocage complets avec conversation/tour cohérents, tours continus,
   conversation_id identique, `sent_tokens ≤ limit`, `rebuild` seulement aux tours de compaction, `cap_exceeded_by_real_usage=0`,
   `cached_tokens` non MISSING pour un provider réel, comptabilité AB complète, ancrage de la carte d'état, images (résumé comptabilisé / original pas dans history / tokens de l'ensemble ≤ plafond et membres comptabilisés),
   galerie (numéros continus / chaque ligne a un cat / zone chaude ⊆ table et numéros cohérents / originaux hot+cold sur disque, originaux purged absents / zone chaude et originaux sous le plafond /
@@ -89,8 +89,8 @@ python3 cli.py import --from state.zip --to runs/me2                            
   Si un ancien run n'a ni `album/` ni `album.tsv`, on retombe sur `state.images`, les instantanés historiques restent 11/11. Sortie 0 si tout passe, sinon 1.
   **Passages à vide** : le point 7 ne s'applique qu'aux événements `provider != mock` (vide en mock) ; les points 10/11 d'un run sans image, le point 5 d'un run sans tour `rebuild` passent aussi sur ensemble vide — 11/11 ne signifie pas que chaque point a été réellement déclenché sur ce run.
 - `export` produit un zip : `manifest.json` (`magic: gsa-state/1`, sha du harness, turn_done, sha256 de chaque fichier)
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md` (s'il y a des images, tout le répertoire de partition `album/` (ou l'ancien `album.tsv`) et `images/blobs/*` sont empaquetés ensemble) ; `import` vérifie chaque sha256, si la cible a déjà
-  `state.json` il refuse par défaut (`--force` pour écraser), après restauration `run` peut reprendre au tour suivant (sans refaire les tours déjà faits).
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md` (s'il y a des images, tout le répertoire de partition `album/` (ou l'ancien `album.tsv`) et `images/blobs/*` sont empaquetés ensemble, en excluant les résidus `.tmp`) ; `import` vérifie chaque sha256 et rejette toute traversée de chemin, si la cible a déjà
+  `state.json` il refuse par défaut (`--force` écrase après nettoyage des anciens fichiers gérés), après restauration `run` peut reprendre au tour suivant (sans refaire les tours déjà faits).
 - Tests unitaires : `python3 tests_cli.py` (7 tests, tout en mock).
 
 ## Les quatre éléments v1.2 (réalisables même sans clé, déjà dans le code + tests)
@@ -98,7 +98,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | # | Capacité | Méthode | Comment vérifier |
 |---|---|---|---|
 | 1 | Ancrage de la carte d'état | Chaque ligne entrant dans la carte enregistre `fact_id` + `evidence_hash` (= sha256[:12] du texte original plié / des propos de la graine), l'ancre ne peut pointer que vers un hash de message réellement présent dans le registre `state.evidence` ; preuve absente du registre → refus d'entrée (`totals.card_rejected`) ; `verify_card()` cherche les lignes non ancrées (sauf lignes de résumé de pliage) | `tests_p0.py` ancrage 5 tests ; `cli verify` point 9 |
-| 2 | File d'écriture unique + récupération après crash | Un verrou `write.lock` par répertoire de run (pid inscrit dedans, verrou mort nettoyé automatiquement) ; ordre d'écriture cold → events → state (remplacement atomique de `state.json` = point de validation) ; au démarrage `Writer.recover()` jette les lignes non validées `turn > state.turn_done` et les lignes tronquées, les note dans `recovery.jsonl` | `tests_p0.py` récupération 4 tests |
+| 2 | File d'écriture unique + récupération après crash | Un verrou `write.lock` par répertoire de run (écrire `<lock>.<pid>` puis `os.link` atomique : le verrou porte un pid complet dès sa création ; verrou mort nettoyé automatiquement) ; ordre d'écriture cold → events → state (remplacement atomique de `state.json` = point de validation ; effets fichier du GC différés jusqu'avant validation, nouveaux blobs annulés en cas d'arrêt) ; au démarrage `Writer.recover()` conserve les événements d'audit `guard_ok=false`, jette les lignes non validées et résidus `.tmp`, aligne `cold.jsonl` sur `totals.folds` et les lignes de partition `album/` non validées (en reconstruisant l'index), consigne dans `recovery.jsonl` | `tests_p0.py` récupération 4 tests |
 | 3 | Vrai tokenizer | `--tokenizer tiktoken` utilise l'encodage cl100k_base pour calculer `est()` ; par défaut `char` garde la cohérence avec les chiffres des instantanés historiques ; `auto` = l'utiliser s'il est installé | `tests_p0.py` 3 tests (SKIP auto si tiktoken absent) |
 | 4 | Probe dédié au journal froid | `data/tasks.jsonl` pose à T450/T700/T850/T950 un numéro d'ancien registre **déjà plié, présent seulement dans cold.jsonl** (`ngx-33` / `cert-55` / `mon-77` / `ngx-123`) ; compté séparément des canaris « aussi dans la carte » ; `--recall-max-tokens 0` sert d'ablation | voir ci-dessous : avec injection 4/4 touchés, désactivé 0/4 |
 
@@ -389,7 +389,7 @@ Pour un provider réel, `cached_tokens` doit être non MISSING (0 est une valeur
 5. **L'ancrage ne couvre que « l'entrée en carte »** : la logique de refus est en place (`admit_card_line`), mais le harness actuel n'a pas de canal d'entrée « le modèle propose de modifier la carte »,
    donc `card_rejected` est toujours 0 en mock — après branchement d'un modèle réel, s'il y a un chemin « le modèle suggère d'écrire la carte », il doit passer par la même fonction.
 6. **Le verrou d'écriture unique ne protège pas la concurrence multi-processus « lire-modifier-écrire »** : le verrou ne bloque que les écrivains concurrents ; pas de numéro de version optimiste (state.version). Suffisant pour une exécution séquentielle mono-processus actuelle.
-7. **Images : branche visuelle réelle non vérifiée** : la construction de requête et le chemin de dégradation de `call_vision()` sont écrits, les champs de compte indépendants (`vision` / `totals.vision_*`) ajoutés, mais pas de clé donc jamais exécuté ; le résumé mock est un fixture, ne représente pas l'effet d'un modèle visuel.
+7. **Images : branche visuelle réelle non vérifiée** : la construction de requête et le chemin de dégradation de `call_vision()` sont écrits, les champs de compte indépendants (`vision` / `totals.vision_*`) ajoutés, la construction de requête, l'usage et la dégradation en erreur ont été testés sur un serveur HTTP local factice ; la qualité réelle d'un modèle visuel requiert toujours une clé ; le résumé mock est un fixture, ne représente pas l'effet d'un modèle visuel.
 8. **Images : lecture fine non mise en cache, résumé dans history non mis à jour avec l'original** : la même image est relue finement à chaque `image_probe` (soumis à `--image-max-views`) ;
    une faute dans le résumé entre dans B avec le texte (même nature que le résumé avec perte). Autre point : la consultation d'original **consomme le plafond dès l'initiation** (`image_views` +1 d'abord, les tentatives échouées comptent aussi, plus de contournement de `--image-max-views`) ; une exception d'appel visuel n'entre pas dans le compte `vision` (requêtes échouées hors budget, voir point 3).
 9. **Ensemble d'images : fusion seulement au même tour ; membres non développés seulement id+pointeur** : les images cumulées sur des tours différents ne forment pas automatiquement un ensemble ; une image `omitted` n'a pas de texte de résumé dans le contexte,

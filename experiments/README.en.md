@@ -31,7 +31,7 @@ Corresponding protocol: [../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TUR
 | `runs/tight500/` | 10 turns tight cap (cap=500): 1 compaction event, 1 canary skipped in card |
 | `runs/t50/` | 50 turns (cap=800): 5 econ_gate + 3 cap_hard, rebuild=8 |
 | `runs/t1000/` | 1000 turns (cap=800): 379 compaction events (375 rebuild + 4 same), 0 cap escalations |
-| `runs/strict350/` | `--degrade stop` + cap=350: turn 1 judged `cap_too_tight_for_compaction` and stops (report `Guard blocked: 1` is this stop, `totals.blocked` includes infeasible config) |
+| `runs/strict350/` | `--degrade stop` + cap=350: turn 1 judged `cap_too_tight_for_compaction` and stops (report `Guard blocked: 1` is this stop; the block event is recorded in `events.jsonl`, no `state.json`) |
 | `runs_ablation/t1000_norecall/` | recall-off control (`--recall-max-tokens 0`): cold probe 0/4, `recall.injected` 0, verify 11/11; not mixed into the `runs/` main list |
 | `runs/imgdemo/` | Image scenario 9 turns: 2 image summaries enter context, 2 original look-backs (1 each), 1 same-image dedup |
 | `runs/setdemo/` | Image set scenario 5 turns: T1 3 images at once → `set-1` one block 130/200 tokens; T3/T4 each look back 1 image |
@@ -81,7 +81,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 ```
 
 - `run` takes exactly the same parameters as `harness.py` (pass-through); works for mock and real providers.
-- `verify` does 11 consistency checks on `events.jsonl` + `state.json`: events count = turn_done, turns consecutive,
+- `verify` does 11 consistency checks on `events.jsonl` + `state.json`: events count = turn_done, cold lines = folds, block events complete with matching conversation/turn, turns consecutive,
   conversation_id consistent, `sent_tokens ≤ limit`, `rebuild` only on compaction turns, `cap_exceeded_by_real_usage=0`,
   `cached_tokens` non-MISSING for a real provider, AB bookkeeping complete, state-card anchoring, images (summary in ledger / original not in history / image-set tokens ≤ cap and members in ledger),
   album (ids consecutive / every row has cat / hot zone ⊆ table with matching ids / hot+cold originals on disk, purged originals not on disk / hot zone and originals within caps /
@@ -89,8 +89,8 @@ python3 cli.py import --from state.zip --to runs/me2                            
   A run without `album/` and without `album.tsv` falls back to `state.images` verification; historical snapshots still 11/11. Exit 0 if all pass, else 1.
   **Vacuous-pass notes**: check #7 only applies to events with `provider != mock` (vacuous under mock); #10/11 on image-less runs and #5 on runs without `rebuild` turns also pass on empty sets — 11/11 does not mean every check was substantively triggered on that run.
 - `export` produces a zip: `manifest.json` (`magic: gsa-state/1`, harness sha, turn_done, per-file sha256)
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md` (with images, the whole `album/` partition directory (or old `album.tsv`) and `images/blobs/*` are packed too); `import` verifies sha256 one by one, refuses by default if the target already has
-  `state.json` (`--force` overwrites), after restore `run` resumes from the next turn (no repeated turns).
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md` (with images, the whole `album/` partition directory (or old `album.tsv`) and `images/blobs/*` are packed too, excluding `.tmp` leftovers); `import` verifies sha256 one by one and rejects path traversal, refuses by default if the target already has
+  `state.json` (`--force` overwrites after cleaning old managed files), after restore `run` resumes from the next turn (no repeated turns).
 - Unit tests: `python3 tests_cli.py` (7 cases, all mock).
 
 ## v1.2 four items (work without a key, in code + unit tests)
@@ -98,7 +98,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | # | Capability | How | How verified |
 |---|---|---|---|
 | 1 | State-card anchoring | every card row registers `fact_id` + `evidence_hash` (= sha256[:12] of the folded raw text / seed words), anchors must point to a message hash that really exists in the `state.evidence` ledger; evidence not in ledger → refused (`totals.card_rejected`); `verify_card()` finds unanchored rows (except folded summary rows) | `tests_p0.py` 5 anchoring cases; `cli verify` check #9 |
-| 2 | Single-write queue + crash recovery | one `write.lock` per run directory (pid inside, dead lock auto-cleared); write order cold → events → state (`state.json` atomic replacement = commit point); on startup `Writer.recover()` drops uncommitted rows and half rows with `turn > state.turn_done`, logs to `recovery.jsonl` | `tests_p0.py` 4 recovery cases |
+| 2 | Single-write queue + crash recovery | one `write.lock` per run directory (write `<lock>.<pid>` then atomic `os.link`, so the lock carries a full pid on creation; dead lock auto-cleared); write order cold → events → state (`state.json` atomic replacement = commit point; GC file side effects deferred until just before commit, new blobs undone on block); on startup `Writer.recover()` keeps `guard_ok=false` block-audit events, drops uncommitted rows and `.tmp` leftovers, aligns `cold.jsonl` with `totals.folds` and uncommitted `album/` partition rows (rebuilding the index), logs to `recovery.jsonl` | `tests_p0.py` 4 recovery cases |
 | 3 | Real tokenizer | `--tokenizer tiktoken` encodes with cl100k_base to compute `est()`; default `char` keeps numbers consistent with historical snapshots; `auto` = use if installed | `tests_p0.py` 3 cases (auto-SKIP if tiktoken not installed) |
 | 4 | Cold-log-only probe | `data/tasks.jsonl` at T450/T700/T850/T950 asks an old ledger id **folded long ago, only in cold.jsonl** (`ngx-33` / `cert-55` / `mon-77` / `ngx-123`); recorded separately from canaries "also in the card"; `--recall-max-tokens 0` as ablation | see below: injection on 4/4 hits, off 0/4 |
 
@@ -389,7 +389,7 @@ For a real provider `cached_tokens` must be non-MISSING (0 counts as a value); i
 5. **Anchoring only covers "entry into the card"**: refusal logic is in place (`admit_card_line`), but the current harness has no "model proposes card edit" input channel,
    so `card_rejected` is always 0 in mock — once a real model has a "model suggests card write" path it must go through the same function.
 6. **Single-write lock does not guard multi-process "read-modify-write" races**: the lock only blocks concurrent writers; no optimistic version (state.version). Enough for single-process sequential runs.
-7. **Images: real vision branch unverified**: `call_vision()` request construction and degradation path written, separate ledger fields (`vision` / `totals.vision_*`) added, but no key, never run; mock summaries are fixtures, not vision-model results.
+7. **Images: real vision branch unverified**: `call_vision()` request construction and degradation path written, separate ledger fields (`vision` / `totals.vision_*`) added, request construction, usage and error-degradation were tested against a local stub HTTP server; real vision-model output quality still needs a real key; mock summaries are fixtures, not vision-model results.
 8. **Images: detail read not cached, summary in history not updated with the original**: every `image_probe` re-reads the original (bounded by `--image-max-views`);
    a typo in a summary follows the text into B (same nature as lossy summarisation). Also: original look-back **counts a slot on initiation** (`image_views` +1 first, failed attempts also count, no longer bypassing `--image-max-views`); vision call anomalies do not count in the `vision` ledger (failed requests not in budget, see item 3).
 9. **Image sets: merge only within the same turn; unexpanded members have only id+pointer**: images accumulated across turns are not auto-grouped; `omitted` images have no summary text in context,

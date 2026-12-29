@@ -194,10 +194,9 @@
      향후 모델 개卡 경로가 있으면 `admit_card_line()`을 통과해야.
 
 2. **단일 쓰기 큐 + 크래시 복구**
-   - run 디렉터리당 `write.lock` 하나(내용 = pid; pid 죽은 구 잠금 자동 정리). 같은 디렉터리 두 번째 쓰기는 거부(`SystemExit`).
-   - 쓰기 순서: cold 추가(접기 시) → events 추가 → `state.json` 원자 교체 = **커밋 점**.
-   - 시작 시 `Writer.recover(st)`: `turn > state.turn_done`의 events/cold 행(크래시 반쓰기 행 포함) 버리고,
-     `recovery.jsonl` 기록; `state.json.tmp` 잔여도 정리.
+   - run 디렉터리당 `write.lock` 하나(`<lock>.<pid>` 기록 후 원자적 `os.link`, 생성 즉시 완전한 pid 보유, pid 죽은 구 잠금 자동 정리). 같은 디렉터리 두 번째 쓰기는 거부(`SystemExit`).
+   - 쓰기 순서: cold 추가(접기 시) → events 추가 → `state.json` 원자 교체 = **커밋 점**; GC의 원본 삭제/이동은 커밋 직전까지 지연, 중지 턴에서는 새 blob 취소.
+   - 시작 시 `Writer.recover(st)`: `guard_ok=false` 중지 감사 이벤트를 보존하고 미커밋 events/cold 행(반쪽 행 포함)을 버리며, `cold.jsonl`을 `state.totals.folds`로 자르고 `album/`의 `w > turn_done` 미커밋 파티션 행을 버린 뒤 `_index.tsv`를 재구축, 모든 `.tmp` 잔여물을 정리하고 `recovery.jsonl`에 기록.
    - 알려진 경계: 잠금은 동시 쓰기만 막고, 낙관 버전 번호(version)는 안 함; 단일 프로세스 순차 실행에는 충분.
 
 3. **진짜 토크나이저(`--tokenizer tiktoken|char|auto`)**

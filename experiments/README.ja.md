@@ -31,7 +31,7 @@
 | `runs/tight500/` | 10 ターン厳しい cap（cap=500）：圧縮イベント 1 回、カナリアがカード内で注入スキップ 1 条 |
 | `runs/t50/` | 50 ターン（cap=800）：`econ_gate` 5 回 + `cap_hard` 3 回、rebuild=8 |
 | `runs/t1000/` | 1000 ターン（cap=800）：圧縮イベント 379 回（rebuild 375 + same 4）、cap 昇格 0 |
-| `runs/strict350/` | `--degrade stop` + cap=350：第 1 ターンで `cap_too_tight_for_compaction` 判定して停止（報告 `Guard 拦截：1` がこの送信停止、`totals.blocked` に実行不能設定を含む） |
+| `runs/strict350/` | `--degrade stop` + cap=350：第 1 ターンで `cap_too_tight_for_compaction` 判定して停止（報告 `Guard 拦截：1` がこの送信停止；停発イベントは `events.jsonl` に記録、`state.json` なし） |
 | `runs_ablation/t1000_norecall/` | 回顧オフ対照（`--recall-max-tokens 0`）：コールド probe 0/4、`recall.injected` 0、verify 11/11；`runs/` 主リストには混ぜない |
 | `runs/imgdemo/` | 画像シーン 9 ターン：画像要約 2 枚がコンテキストに入る、原図回顧 2 回（各 1 回）、同図重複排除 1 回 |
 | `runs/setdemo/` | 画像セットシーン 5 ターン：T1 で 3 枚同時 → `set-1` ブロック 130/200 tokens；T3/T4 各 1 枚回顧 |
@@ -81,7 +81,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 ```
 
 - `run` のパラメータは `harness.py` と完全一致（透過）、mock でも実 provider でも使える。
-- `verify` は `events.jsonl` + `state.json` に 11 条の整合性検査：events 件数 = turn_done、turn 連続、
+- `verify` は `events.jsonl` + `state.json` に 11 条の整合性検査：events 件数 = turn_done、cold 行数 = folds、停発イベントの欄位完了とセッション/ターン一致、turn 連続、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` は圧縮ターンのみ、`cap_exceeded_by_real_usage=0`、
   実 provider の `cached_tokens` が MISSING でない、AB 記帳が揃う、状態カードアンカー、画像（要約が台帳 / 原図が history にない / 画像セット tokens ≤ 上限かつメンバーが台帳）、
   アルバム（番号連続 / 各行に cat / ホット ⊆ 表かつ番号一致 / hot+cold 原図がディスクにあり、purged 原図はなし / ホットと原図が上限以内 /
@@ -89,8 +89,8 @@ python3 cli.py import --from state.zip --to runs/me2                            
   旧 run に `album/` も `album.tsv` もなければ `state.images` に退避、歴史スナップショットも 11/11。全部通れば終了 0、そうでなければ 1。
   **空通過の説明**：第 7 条は `provider != mock` のイベントにのみ有効（mock では空通過）；画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空集合で通過——11/11 は各条がその run で実質的に発火したことを意味しない。
 - `export` は zip を生成：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、各ファイル sha256）
-  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（画像があれば `album/` パーティションディレクトリ全体（または旧 `album.tsv`）と `images/blobs/*` を一緒に梱包）；`import` は sha256 を 1 つずつ検証、対象に既に
-  `state.json` があれば既定で拒否（`--force` で上書き）、復元後 `run` は次のターンから再開可能（実施済みターンを繰り返さない）。
+  + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（画像があれば `album/` パーティションディレクトリ全体（または旧 `album.tsv`）と `images/blobs/*` を一緒に梱包、`.tmp` 残骸は除外）；`import` は sha256 を 1 つずつ検証しパストラバーサルを拒否、対象に既に
+  `state.json` があれば既定で拒否（`--force` は旧管理ファイルを掃除して上書き）、復元後 `run` は次のターンから再開可能（実施済みターンを繰り返さない）。
 - 単体テスト：`python3 tests_cli.py`（7 条、すべて mock）。
 
 ## v1.2 の四つ（key なしでも実装可能、コード + 単体テスト済み）
@@ -98,7 +98,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | # | 能力 | やり方 | どう検証するか |
 |---|---|---|---|
 | 1 | 状態カードアンカー | カードに入る各行に `fact_id` + `evidence_hash`（= 折り畳まれた原文 / シード原話の sha256[:12]）を登録、アンカーは `state.evidence` 台帳に実際にあるメッセージ hash のみ指せる；証拠が台帳にない → 入場拒否（`totals.card_rejected`）；`verify_card()` が未アンカー行を検出（折り畳み要約行を除く） | `tests_p0.py` アンカー 5 条；`cli verify` 第 9 条 |
-| 2 | 単一書き込みキュー + クラッシュ復旧 | run ディレクトリごとに `write.lock` 1 つ（pid を書き込み、デッドロックは自動掃除）；書き順 cold → events → state（`state.json` 原子置換 = コミット点）；起動時 `Writer.recover()` が `turn > state.turn_done` の未コミット行と半端行を捨て、`recovery.jsonl` に記録 | `tests_p0.py` 復旧 4 条 |
+| 2 | 単一書き込みキュー + クラッシュ復旧 | run ディレクトリごとに `write.lock` 1 つ（`<lock>.<pid>` を書いてから原子 `os.link`、生成時点で完全な pid を持ちデッドロックは自動掃除）；書き順 cold → events → state（`state.json` 原子置換 = コミット点、GC のファイル副作用はコミット直前まで遅延し停発輪では新規 blob を取消）；起動時 `Writer.recover()` は `guard_ok=false` 停発監査イベントを保持し、未コミット行と `.tmp` 残骸を捨て、`cold.jsonl` を `totals.folds` に、`album/` 未コミット分区行に揃えて（索引を再構築）`recovery.jsonl` に記録 | `tests_p0.py` 復旧 4 条 |
 | 3 | 真のトークナイザ | `--tokenizer tiktoken` が cl100k_base エンコードで `est()` を計算；既定 `char` は歴史スナップショット数値との一致を維持；`auto` = 入っていれば使用 | `tests_p0.py` 3 条（tiktoken 未導入なら自動 SKIP） |
 | 4 | コールドログ専用 probe | `data/tasks.jsonl` が T450/T700/T850/T950 で**既に折り畳まれ cold.jsonl にしかない**旧台帳番号（`ngx-33` / `cert-55` / `mon-77` / `ngx-123`）を問う；「カードにもある」カナリアとは別に記録；`--recall-max-tokens 0` をアブレーションに | 下記：注入あり 4/4 命中、オフ 0/4 |
 
@@ -389,7 +389,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 5. **アンカーは「カード入り」のみカバー**：拒否ロジックは実装済み（`admit_card_line`）だが、現行 harness に「モデルがカード改訂を提案」する入力経路がなく、
    よって mock では `card_rejected` は常に 0——実モデル接続後に「モデルがカード書き込みを提案」する経路があれば同じ関数を通す。
 6. **単一書き込みロックはマルチプロセスの「読み-書き」競合を防がない**：ロックは同時書き手のみ遮る；楽観バージョン番号（state.version）は未実装。現行の単一プロセス順次実行には十分。
-7. **画像：実視覚分岐未検証**：`call_vision()` のリクエスト構築と降格経路は実装済み、独立勘定フィールド（`vision` / `totals.vision_*`）も追加したが、key がなく未実行；mock の要約は fixture で視覚モデルの効果を表さない。
+7. **画像：実視覚分岐未検証**：`call_vision()` のリクエスト構築と降格経路は実装済み、独立勘定フィールド（`vision` / `totals.vision_*`）も追加したが、ローカルのモック HTTP サーバーでリクエスト構築・usage・異常時降格を実測済み；実視覚モデルの出力品質には実 key が必要；mock の要約は fixture で視覚モデルの効果を表さない。
 8. **画像：精読はキャッシュせず、要約は history に入った後原図更新に追随しない**：同じ画像は `image_probe` ごとに再精読（`--image-max-views` 制約）；
    要約の誤字はテキストと共に B に入る（損失要約と同性質）。また原図回顧は**開始即枠消費**（`image_views` を先に +1、失敗試行も数え、`--image-max-views` の迂回を廃止）；視覚呼び出し異常時は `vision` 勘定に入れない（失敗リクエスト予算外、第 3 条参照）。
 9. **画像セット：同ターンのみ統合；未展開メンバーは id+ポインタのみ**：ターンをまたいだ画像は自動で同一セットにならない；`omitted` の図はコンテキストに要約テキストがなく、

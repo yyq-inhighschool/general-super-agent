@@ -194,10 +194,9 @@
      将来有模型改卡路径时必须走 `admit_card_line()`。
 
 2. **单写队列 + 崩溃恢复**
-   - 一个 run 目录一把 `write.lock`（内容 = pid；pid 已死的旧锁自动清）。同一目录第二个写者会被拒（`SystemExit`）。
-   - 写序：cold 追加（折叠时）→ events 追加 → `state.json` 原子替换 = **提交点**。
-   - 启动时 `Writer.recover(st)`：把 `turn > state.turn_done` 的 events/cold 行（含崩溃写了一半的行）丢掉，
-     记 `recovery.jsonl`；`state.json.tmp` 残留一并清。
+   - 一个 run 目录一把 `write.lock`（先写 `<lock>.<pid>` 再 `os.link` 原子建锁，锁一出现就带完整 pid；pid 已死的旧锁自动清）。同一目录第二个写者会被拒（`SystemExit`）。
+   - 写序：cold 追加（折叠时）→ events 追加 → `state.json` 原子替换 = **提交点**；原图 GC 的删/移动作延后到提交点前，停发轮撤销本轮新增原图。
+   - 启动时 `Writer.recover(st)`：保留 `guard_ok=false` 停发审计事件，丢掉未提交 events/cold 行（含半截行），按 `state.totals.folds` 截断 `cold.jsonl`、丢弃 `album/` 中 `w > turn_done` 的未提交分区行并重建 `_index.tsv`，清所有 `.tmp` 残留，记 `recovery.jsonl`。
    - 已知边界：锁只挡并发写者，不做乐观版本号（version）；单进程顺序跑够用。
 
 3. **真分词器（`--tokenizer tiktoken|char|auto`）**
