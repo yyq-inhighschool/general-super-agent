@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 シーン 127 ターン：120 枚が意味表（120 行）→ ホット 64 / コールド 32 / 原図削除 24；T127 `img-1` 回顧は表転述（旧単一表 layout、verify は互換経路） |
 | `runs/catsdemo/` | v1.7 シーン 127 ターン：表を 3 分類にパーティション（リリース 50 / 当直 45 / アラート 25）、目録ブロック 99/120 tokens、分類内検索は 45 / 50 行のみ走査、全庫検索は分布付き；T126 `img-97` 回顧 |
 
-> **スナップショット口径（2026-12-29、harness `731f3afbc053c4ef`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現行 harness で再実行した**現行口径**；`albumdemo`（v1.5 アルバム）と `gcdemo`（v1.6 単一表）は**現行 harness で再実行していない歴史スナップショット**（旧レイアウト、verify は互換経路）、そのターン数/バイト/最大 sent を現行口径の run と横比較しないこと。旧スナップショットの解析は一律 `.get("skipped_in_card", [])`、`.get("attempt")` を使う（旧イベントにこの 2 フィールドがなく、直接取ると KeyError）；`albumdemo` / `gcdemo` は歴史互換の証拠のみで、フィールド統一のため再実行しない。`t1000` の圧縮イベント 305→379 も異常ではない：軌跡分岐後に `econ_gate` がより頻繁になり 1 回の折りが少なくなり、総折り 1998→1994 はほぼ不変、最大 sent 711→694、方向は正常。
+> **スナップショット口径（2026-12-29、harness `619f3b653a317464`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現行 harness で再実行した**現行口径**；`albumdemo`（v1.5 アルバム）と `gcdemo`（v1.6 単一表）は**現行 harness で再実行していない歴史スナップショット**（旧レイアウト、verify は互換経路）、そのターン数/バイト/最大 sent を現行口径の run と横比較しないこと。旧スナップショットの解析は一律 `.get("skipped_in_card", [])`、`.get("attempt")` を使う（旧イベントにこの 2 フィールドがなく、直接取ると KeyError）；`albumdemo` / `gcdemo` は歴史互換の証拠のみで、フィールド統一のため再実行しない。`t1000` の圧縮イベント 305→379 も異常ではない：軌跡分岐後に `econ_gate` がより頻繁になり 1 回の折りが少なくなり、総折り 1998→1994 はほぼ不変、最大 sent 711→694、方向は正常。
 
 > 注：real50 実行票（HANDOFF）は本リポジトリには置かず、key を持つ実行 agent に個別配布する。
 
@@ -83,7 +83,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `run` のパラメータは `harness.py` と完全一致（透過）、mock でも実 provider でも使える。
 - `verify` は `events.jsonl` + `state.json` に 11 条の整合性検査：events 件数 = turn_done、cold 行数 = folds、停発イベントの欄位完了とセッション/ターン一致、turn 連続、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` は圧縮ターンのみ、`cap_exceeded_by_real_usage=0`、
-  実 provider の `cached_tokens` が MISSING でない、AB 記帳が揃う、状態カードアンカー、画像（要約が台帳 / 原図が history にない / 画像セット tokens ≤ 上限かつメンバーが台帳）、
+  実 provider の `cached_tokens` が MISSING でない、AB 記帳が揃う（再起動/取込後の初回 extend と prefix_hash 一致を含む）、状態カードアンカー、画像（要約が台帳 / 原図が history にない / 画像セット tokens ≤ 上限かつメンバーが台帳）、
   アルバム（番号連続 / 各行に cat / ホット ⊆ 表かつ番号一致 / hot+cold 原図がディスクにあり、purged 原図はなし / ホットと原図が上限以内 /
   パーティション layout ではインデックスの分類別行数が状態とパーティションに一致、パーティション分類 = 行分類 / 検索ヒットはすべて表内、cat 付きヒットは原図と同 cat、ブロック ≤ 上限かつ top-k 以内 / 分類目録ブロック ≤ 上限 / 検索ブロックが history に書かれない）。
   旧 run に `album/` も `album.tsv` もなければ `state.images` に退避、歴史スナップショットも 11/11。全部通れば終了 0、そうでなければ 1。
@@ -405,7 +405,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 
 ## real50 準備チェックリスト（順にチェック）
 
-口径細則は `../docs/THOUSAND_TURN_PROTOCOL.ja.md` A.7。
+口径細則は `../docs/THOUSAND_TURN_PROTOCOL.ja.md` A.7。事前登録プラン（三群比較・ハード指標・合格基準）は [`../docs/REAL50_PREREG.ja.md`](../docs/REAL50_PREREG.ja.md)。
 
 - [ ] `OPENAI_MODEL` / 温度（harness は 0 固定）/ provider / 価格表を固定、途中で変更しない
 - [ ] パラメータ固定：`--provider openai` または `--provider anthropic`、`--cap 8000`、`--budget-tokens 300000`、`--degrade stop`、出力は `runs/real50`（mock ディレクトリと分離）。**`--budget-tokens` はメイン対話成功レスポンス usage のみ制約（視覚呼び出し含まず）**；視覚呼び出しは `vision{}` / `totals.vision_*` に別記、回数キャップ = 新画像ごと要約 1 回 + run 全体精読 ≤ `--image-max-views`（既定 8）、実総勘定 = メイン対話 + 視覚、報告は分列合計（`--vision-budget-tokens` 未実装）

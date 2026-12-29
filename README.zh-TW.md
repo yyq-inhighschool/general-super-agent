@@ -36,8 +36,9 @@
 | 可執行的 harness、單測、演示 run、引數 | [experiments/](experiments/) |
 | 圖片這條線（摘要 / 圖片集 / 相簿 / 分類分割槽） | 本檔案「你的圖片去了哪裡？」一節 + 協議 A.10–A.14 |
 | 逐條審閱意見與回應（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.zh-TW.md) |
+| real50 預註冊驗證方案（外部參考案例、三組對照、通過門檻） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md) |
 
-> 註：`docs/` 下 5 份文件與 `experiments/README.md` 均另有全文翻譯：`<name>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；各語言 README 的連結指向對應語言版本。
+> 註：`docs/` 下 6 份文件與 `experiments/README.md` 均另有全文翻譯：`<name>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；各語言 README 的連結指向對應語言版本。
 
 ---
 
@@ -114,7 +115,7 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "731f3afbc053c4ef",
+  "harness_sha": "619f3b653a317464",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +340,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **發版門禁**：修完阻斷最小閉環的 P0 + 跑出真實 `usage`，即發 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 進展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 輪，以及 5 個圖片場景（9 / 5 / 126 / 127 / 127 輪）；7 個測試套件共 **118 條**單測全過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 個目錄**：**9 個有狀態 run 的 `cli verify` 均 11/11**；`strict350` 第 1 輪停發、**沒有 `state.json`，不計入 verify**。verify 的 11 條裡，第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過，無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）——11/11 不等於每條都在該 run 上被實質觸發。另有回查關閉消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清單）。對外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`731f3afbc053c4ef`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫比。
+**Phase 0 進展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 輪，以及 5 個圖片場景（9 / 5 / 126 / 127 / 127 輪）；7 個測試套件共 **118 條**單測全過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 個目錄**：**9 個有狀態 run 的 `cli verify` 均 11/11**；`strict350` 第 1 輪停發、**沒有 `state.json`，不計入 verify**。verify 的 11 條裡，第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過，無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）——11/11 不等於每條都在該 run 上被實質觸發。另有回查關閉消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清單）。對外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫比。
 
 **版本做過的改動（全部 mock 證據）**
 
@@ -356,7 +357,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 3. **驗**：每題都落 `events.jsonl`（逐輪 `raw/sent/limit/folds/ab_continuity/recall/probe`）與 `state.json`；`cli verify` 11 條檢查是否超限、是否只在壓縮輪 rebuild、金絲雀是否錨定、圖片/相簿賬本是否一致。
 4. **對照**：`t1000` 1000 輪 = 摺疊 1994 條 / **379 次壓縮事件**、`extend` **620** / `rebuild` **375**（另 1 次 first、4 次 same）、最大 `sent` **694/727**；冷日誌 probe 開注入 4/4 命中、`--recall-max-tokens 0` 時 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**這些全是模擬數字，不是真實 API 證據。**
 
-**下一步是 real50**：在此之前本倉庫沒有任何真實 API 數字，`cached` 與 `api_prompt_tokens` 一律記 MISSING。
+**下一步是 real50**：在此之前本倉庫沒有任何真實 API 數字，`cached` 與 `api_prompt_tokens` 一律記 MISSING。對照、指標與通過門檻已預註冊在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md)（寫於跑真實 key 之前，外部截圖只作參考案例、不得當 GSA 成績）。
 
 ---
 

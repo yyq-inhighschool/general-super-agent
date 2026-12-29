@@ -284,7 +284,29 @@ def cmd_verify(ns):
     bad_ab = [e["turn"] for e in evs
               if e.get("ab_continuity") in ("extend", "rebuild")
               and not e.get("ab_bytes")]
-    ck("AB 连续性记账齐全", not bad_ab, str(bad_ab[:8]))
+    # 重启/导入后的首个提交轮：前缀必须续上（turn>1 时 extend；本轮真有压缩才允许 rebuild），prefix_hash 与 state 一致
+    by_ep = {}
+    for e in evs:
+        if e.get("run_epoch") is not None:
+            by_ep.setdefault(int(e["run_epoch"]), []).append(e)
+    bad_ep = []
+    if by_ep:
+        eps = sorted(by_ep)
+        if eps != list(range(1, len(eps) + 1)):
+            bad_ep.append("epochs=%s" % eps)
+        for ep in eps:
+            first = min(by_ep[ep], key=lambda x: int(x.get("turn") or 0))
+            if int(first.get("turn") or 0) <= 1:
+                if first.get("ab_continuity") != "first":
+                    bad_ep.append("ep%d:t%s %s!=first" % (ep, first.get("turn"), first.get("ab_continuity")))
+                continue
+            if first.get("prefix_hash") != st.get("prefix_hash"):
+                bad_ep.append("ep%d:t%s prefix_hash" % (ep, first.get("turn")))
+            want = "rebuild" if int(first.get("folds") or 0) > 0 else "extend"
+            if first.get("ab_continuity") != want:
+                bad_ep.append("ep%d:t%s %s!=%s" % (ep, first.get("turn"), first.get("ab_continuity"), want))
+    ck("AB 连续性记账齐全（重启/导入首轮 extend 且前缀 hash 一致）",
+       not bad_ab and not bad_ep, str((bad_ab + bad_ep)[:8]))
     bad_card = _H.verify_card(st)
     ck("状态卡行都有 evidence 锚点（fact_id/evidence_hash）", not bad_card,
        "; ".join("%s:%s" % (x[:20], r) for x, r in bad_card[:3]))

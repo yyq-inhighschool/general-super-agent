@@ -145,6 +145,8 @@ def test_export_import_roundtrip_and_resume():
         first = evs[6]
         assert first["turn"] == 7 and first["ab_continuity"] == "extend", first
         assert first["prefix_hash"] == evs[5]["prefix_hash"], (first["prefix_hash"], evs[5]["prefix_hash"])
+        assert first["run_epoch"] == 2, first.get("run_epoch")
+        assert json.load(open(os.path.join(r2, "state.json"), encoding="utf-8"))["run_epoch"] == 2
         assert "prefix_changed" not in [e.get("reason") for e in evs]
         cli("verify", "--run", r2)
 
@@ -228,6 +230,20 @@ def test_verify_catches_violation():
         p = cli("verify", "--run", run, check=False)
         assert p.returncode == 1 and "未记账原图" in p.stdout, p.stdout
         os.remove(orphan)
+
+        # 重启续跑首轮若不是 extend（伪造 rebuild 且无压缩），必须被 AB 连续性项抓到
+        cli("run", "--tasks", TASKS, "--turns", "6", "--cap", "800",
+            "--out", run, "--provider", "mock", "--budget-tokens", "300000",
+            "--degrade", "stop")
+        evs = [json.loads(l) for l in open(evp, encoding="utf-8")]
+        e5 = next(e for e in evs if e["turn"] == 5)
+        assert e5["run_epoch"] == 2 and e5["ab_continuity"] == "extend", (e5["run_epoch"], e5["ab_continuity"])
+        e5["ab_continuity"] = "rebuild"
+        with open(evp, "w", encoding="utf-8") as f:
+            for e in evs:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        p = cli("verify", "--run", run, check=False)
+        assert p.returncode == 1 and "FAIL AB 连续性" in p.stdout, p.stdout
 
 
 def test_canary_in_card_not_reinjected():

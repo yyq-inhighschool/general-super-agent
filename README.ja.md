@@ -36,6 +36,7 @@
 | 実行可能な harness・単体テスト・デモ run・パラメータ | [experiments/](experiments/) |
 | 画像の線（要約 / 画像セット / アルバム / 分類パーティション） | 下の「画像はどこへ行った？」節 + プロトコル A.10–A.14 |
 | レビューコメントと逐条回答（2026-12-29） | [docs/REVIEW-2026-12-29.ja.md](docs/REVIEW-2026-12-29.ja.md) |
+| real50 事前登録検証プラン（外部参考事例・三群比較・合格基準） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ja.md) |
 
 > 注：`docs/` 配下の各文書には中国語原文の隣に全文翻訳がある：`<名前>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；本ファイルは `.ja.md` を指す。本ファイルは `README.md` の全文翻訳であり、相違があれば中国語原文が優先する。
 
@@ -114,7 +115,7 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "731f3afbc053c4ef",
+  "harness_sha": "619f3b653a317464",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +340,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **リリースゲート**：最小ループを塞ぐ P0 を直し + 実 `usage` を出せば `v0.1-alpha` を出す；既知バグ全修正は要求しない。
 
-**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`731f3afbc053c4ef`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
+**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`619f3b653a317464`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
 
 **バージョンごとの変更（すべて mock 証拠）**
 
@@ -356,7 +357,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 3. **検証**：各ターンが `events.jsonl`（ターンごとの `raw/sent/limit/folds/ab_continuity/recall/probe`）と `state.json` に落ちる；`cli verify` の 11 条が上限超過、圧縮ターンのみ rebuild、カナリア錨、画像/アルバム台帳の一致を調べる。
 4. **対照**：`t1000` 1000 ターン = 折り込み 1994 条 / **379 回の圧縮イベント**、`extend` **620** / `rebuild` **375**（別に first 1、same 4）、最大 `sent` **694/727**；コールドログ probe は注入あり 4/4、`--recall-max-tokens 0` で 0/4（スナップショット `experiments/runs_ablation/t1000_norecall`）。**これらはすべて模擬数字であり、実 API の証拠ではない。**
 
-**次のステップは real50**：それまで本リポジトリに実 API の数字は一切なく、`cached` と `api_prompt_tokens` は一律 MISSING と記す。
+**次のステップは real50**：それまで本リポジトリに実 API の数字は一切なく、`cached` と `api_prompt_tokens` は一律 MISSING と記す。比較群・指標・合格基準は [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ja.md) に事前登録済み（実キーを走らせる前に作成。外部スクリーンショットは参考事例のみで GSA の成績ではない）。
 
 ---
 

@@ -36,6 +36,7 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 | Harnais exécutable, tests unitaires, runs de démonstration, paramètres | [experiments/](experiments/) |
 | La ligne images (résumé / ensemble d'images / album / partitions par catégorie) | la section « Où sont passées vos images ? » ci-dessous + protocole A.10–A.14 |
 | Commentaires de relecture point par point et réponses (2026-12-29) | [docs/REVIEW-2026-12-29.fr.md](docs/REVIEW-2026-12-29.fr.md) |
+| Plan de validation pré-enregistré real50 (cas externe, trois bras, seuils) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.fr.md) |
 
 > Note : chaque document sous `docs/` a une traduction complète à côté de l'original chinois : `<nom>.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md` ; ce fichier pointe vers les versions `.fr.md`. Ce fichier est la traduction complète de `README.md` ; en cas de divergence, l'original chinois fait foi.
 
@@ -114,7 +115,7 @@ Pas « qui peut tout faire », mais une **coquille générique** : découpler la
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "731f3afbc053c4ef",
+  "harness_sha": "619f3b653a317464",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +340,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Porte de sortie** : corriger les P0 bloquant la boucle minimale + produire un `usage` réel, puis publier `v0.1-alpha` ; pas besoin de corriger tous les bugs connus.
 
-**Progrès de la phase 0 (2026-12-29, harnais v1.8)** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours) ; 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` contient **10 répertoires** : **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**. Sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`) — 11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run. Il existe aussi un instantané d'ablation rappel coupé `experiments/runs_ablation/t1000_norecall` (verify 11/11, hors liste principale `runs/`). L'entrée publique est `experiments/cli.py` (`run / status / verify / export / import`). **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`731f3afbc053c4ef`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
+**Progrès de la phase 0 (2026-12-29, harnais v1.8)** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours) ; 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` contient **10 répertoires** : **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**. Sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`) — 11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run. Il existe aussi un instantané d'ablation rappel coupé `experiments/runs_ablation/t1000_norecall` (verify 11/11, hors liste principale `runs/`). L'entrée publique est `experiments/cli.py` (`run / status / verify / export / import`). **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`619f3b653a317464`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
 
 **Ce que chaque version a changé (toutes preuves mock)**
 
@@ -356,7 +357,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 3. **Vérifier** : chaque tour atterrit dans `events.jsonl` (par tour `raw/sent/limit/folds/ab_continuity/recall/probe`) et `state.json` ; `cli verify` fait 11 vérifications : dépassement, rebuild seulement aux tours de compaction, ancrage du canari, cohérence du registre images/album.
 4. **Comparer** : `t1000` 1000 tours = 1994 pliages / **379 événements de compaction**, `extend` **620** / `rebuild` **375** (plus 1 first, 4 same), `sent` max **694/727** ; sonde journal froid 4/4 avec injection, 0/4 avec `--recall-max-tokens 0` (instantané `experiments/runs_ablation/t1000_norecall`). **Tous ces chiffres sont simulés, pas des preuves d'API réelle.**
 
-**La prochaine étape est real50** : avant cela, ce dépôt n'a aucun chiffre d'API réelle ; `cached` et `api_prompt_tokens` sont toujours consignés MISSING.
+**La prochaine étape est real50** : avant cela, ce dépôt n'a aucun chiffre d'API réelle ; `cached` et `api_prompt_tokens` sont toujours consignés MISSING. Les bras, métriques et seuils sont pré-enregistrés dans [docs/REAL50_PREREG.md](docs/REAL50_PREREG.fr.md) (écrit avant de lancer la vraie clé ; la capture externe n'est qu'un cas de référence, jamais un résultat GSA).
 
 ---
 

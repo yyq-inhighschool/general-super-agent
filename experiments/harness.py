@@ -1519,6 +1519,7 @@ def load_state(out, prefix_hash, cap):
     st["calib"].setdefault("max_ratio_seen", 1.0)
     st.setdefault("escalations", 0)
     st.setdefault("last_ab", None)
+    st.setdefault("run_epoch", 0)                  # 进程启动代数：重启/导入续跑后递增，供 verify 校验首轮连续性
     t = st.setdefault("totals", {})
     for k in ("folds", "blocked", "fold_turns", "card_trims", "real_over", "escalations",
               "retries", "failed_attempts", "card_rejected", "image_views", "image_finds",
@@ -1817,6 +1818,7 @@ def main():
     atexit.register(writer.release)
     st = load_state(a.out, phash, a.cap)              # 拿锁后才读 state：否则会用前一位写者提交前的旧状态 recover 回滚
     recovered = writer.recover(st)
+    run_epoch = int(st.get("run_epoch") or 0) + 1      # 每次进程启动 +1；只在该轮真提交后落盘
     if a.cap_hard_max:
         st["cap_hard_max"] = a.cap_hard_max
     if a.budget_tokens:
@@ -2326,7 +2328,7 @@ def main():
                          "detail_hit": (needle in reply) if (needle and view_src == "original") else None}
 
         ev = {"turn": turn, "ts_start": ts_start, "ts_end": ts_end, "conversation_id": st["conversation_id"],
-              "kind": t["kind"], "prefix_hash": phash, "model": model,
+              "kind": t["kind"], "run_epoch": run_epoch, "prefix_hash": phash, "model": model,
               "ab_continuity": cont, "ab_bytes": len(cur_ab),
               "raw_tokens": raw_tokens, "sent_tokens": sent_est, "sent_est": sent_est,
               "cap": cap, "limit": limit, "cap_before": old_cap, "cap_escalated": cap_escalated,
@@ -2369,6 +2371,7 @@ def main():
             st["totals"][tk] = int(st["totals"].get(tk, 0)) + int(vision_ev.get(k, 0))
         st["last_ab"] = cur_ab
         st["turn_done"] = turn
+        st["run_epoch"] = run_epoch
         album.flush()                                    # 表先落盘（fsync），state.json 才是提交点
         for blob, archive in purge_plan:
             images.purge_file(blob, archive)             # 提交点前才真正删/移本轮 GC 的原图

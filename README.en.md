@@ -36,6 +36,7 @@ Externally, the user sees one continuous session; internally, every request sent
 | The runnable harness, unit tests, demo runs, parameters | [experiments/](experiments/) |
 | The image line (summary / image set / album / category partitions) | the "Where did your images go?" section below + protocol A.10–A.14 |
 | Point-by-point review comments and responses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.en.md) |
+| real50 pre-registered validation plan (external reference, three arms, pass gates) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.en.md) |
 
 > Note: every doc under `docs/` has full translations alongside the Chinese original: `<name>.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`; this file links to the `.en.md` ones. This file is a full translation of `README.md`; if the two ever disagree, the Chinese original wins.
 
@@ -114,7 +115,7 @@ Not "can do anything" general, but a **general shell**: decoupling the session s
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "731f3afbc053c4ef",
+  "harness_sha": "619f3b653a317464",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +340,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **Release gate**: fix the P0s blocking the minimal loop + produce real `usage`, then ship `v0.1-alpha`; not required to fix every known bug.
 
-**Phase 0 progress (2026-12-29, harness v1.8)**: under mock, `experiments/` ran 10 / 50 / 1000 turns plus 5 image scenarios (9 / 5 / 126 / 127 / 127 turns); 7 test suites with **118** unit tests all pass (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` holds **10 directories**: **9 stateful runs pass `cli verify` 11/11**; `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**. Of verify's 11 checks, #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`) — 11/11 does not mean every check was substantively triggered on that run. There is also a recall-off ablation snapshot `experiments/runs_ablation/t1000_norecall` (verify 11/11, not mixed into the `runs/` main list). The public entry is `experiments/cli.py` (`run / status / verify / export / import`). **Snapshot provenance**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were re-run by the current harness (`731f3afbc053c4ef`); `albumdemo` (v1.5) and `gcdemo` (v1.6) are **legacy snapshots, not re-run** (old layout, verify takes the compatibility path) — do not compare the current t1000 with those two old runs.
+**Phase 0 progress (2026-12-29, harness v1.8)**: under mock, `experiments/` ran 10 / 50 / 1000 turns plus 5 image scenarios (9 / 5 / 126 / 127 / 127 turns); 7 test suites with **118** unit tests all pass (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` holds **10 directories**: **9 stateful runs pass `cli verify` 11/11**; `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**. Of verify's 11 checks, #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`) — 11/11 does not mean every check was substantively triggered on that run. There is also a recall-off ablation snapshot `experiments/runs_ablation/t1000_norecall` (verify 11/11, not mixed into the `runs/` main list). The public entry is `experiments/cli.py` (`run / status / verify / export / import`). **Snapshot provenance**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were re-run by the current harness (`619f3b653a317464`); `albumdemo` (v1.5) and `gcdemo` (v1.6) are **legacy snapshots, not re-run** (old layout, verify takes the compatibility path) — do not compare the current t1000 with those two old runs.
 
 **What each version changed (all mock evidence)**
 
@@ -356,7 +357,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 3. **Verify**: every turn lands in `events.jsonl` (per-turn `raw/sent/limit/folds/ab_continuity/recall/probe`) and `state.json`; `cli verify` runs 11 checks: over-limit, rebuild only on compaction turns, canary anchoring, image/album ledger consistency.
 4. **Compare**: `t1000` 1000 turns = 1994 folds / **379 compaction events**, `extend` **620** / `rebuild` **375** (plus 1 first, 4 same), max `sent` **694/727**; cold-log probe 4/4 with injection, 0/4 with `--recall-max-tokens 0` (snapshot `experiments/runs_ablation/t1000_norecall`). **All of these are simulated numbers, not real API evidence.**
 
-**The next step is real50**: before that, this repository has no real API numbers at all; `cached` and `api_prompt_tokens` are always recorded as MISSING.
+**The next step is real50**: before that, this repository has no real API numbers at all; `cached` and `api_prompt_tokens` are always recorded as MISSING. Arms, metrics and pass gates are pre-registered in [docs/REAL50_PREREG.md](docs/REAL50_PREREG.en.md) (written before running the real key; the external screenshot is only a reference case, never a GSA result).
 
 ---
 

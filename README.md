@@ -36,8 +36,9 @@
 | 可运行的 harness、单测、演示 run、参数 | [experiments/](experiments/) |
 | 图片这条线（摘要 / 图片集 / 图库 / 分类分区） | 本文件「你的图片去了哪里？」一节 + 协议 A.10–A.14 |
 | 逐条审阅意见与回应（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
+| real50 预注册验证方案（外部参考案例、三组对照、通过门槛） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md) |
 
-> 注：`docs/` 下 5 份文档与 `experiments/README.md` 均另有全文翻译：`<name>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；各语言 README 的链接指向对应语言版本。
+> 注：`docs/` 下 6 份文档与 `experiments/README.md` 均另有全文翻译：`<name>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；各语言 README 的链接指向对应语言版本。
 
 ---
 
@@ -114,7 +115,7 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "731f3afbc053c4ef",
+  "harness_sha": "619f3b653a317464",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +340,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **118 条**单测全过（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。verify 的 11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过，无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）——11/11 不等于每条都在该 run 上被实质触发。另有回查关闭消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清单）。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 由当前 harness（`731f3afbc053c4ef`）重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）是**历史快照、未重跑**（旧布局，verify 走兼容路径），不要拿当前口径的 t1000 与这两个旧 run 横比。
+**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **118 条**单测全过（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。verify 的 11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过，无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）——11/11 不等于每条都在该 run 上被实质触发。另有回查关闭消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清单）。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 由当前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）是**历史快照、未重跑**（旧布局，verify 走兼容路径），不要拿当前口径的 t1000 与这两个旧 run 横比。
 
 **版本做过的改动（全部 mock 证据）**
 
@@ -356,7 +357,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 3. **验**：每题都落 `events.jsonl`（逐轮 `raw/sent/limit/folds/ab_continuity/recall/probe`）与 `state.json`；`cli verify` 11 条检查是否超限、是否只在压缩轮 rebuild、金丝雀是否锚定、图片/图库账本是否一致。
 4. **对照**：`t1000` 1000 轮 = 折叠 1994 条 / **379 次压缩事件**、`extend` **620** / `rebuild` **375**（另 1 次 first、4 次 same）、最大 `sent` **694/727**；冷日志 probe 开注入 4/4 命中、`--recall-max-tokens 0` 时 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**这些全是模拟数字，不是真实 API 证据。**
 
-**下一步是 real50**：在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
+**下一步是 real50**：在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。对照、指标与通过门槛已预注册在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md)（写于跑真实 key 之前，外部截图只作参考案例、不得当 GSA 成绩）。
 
 ---
 

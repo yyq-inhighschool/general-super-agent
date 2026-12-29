@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 場景 127 輪：120 張入語義表（120 行）→ 熱區 64 條 / 冷 32 / 清原圖 24；T127 回看 `img-1` 走錶轉述（舊單表 layout，verify 走相容路徑） |
 | `runs/catsdemo/` | v1.7 場景 127 輪：表按 3 類分割槽（釋出 50 / 值班 45 / 告警 25），目錄塊 99/120 tokens、類內檢索只掃 45 / 50 行、全庫檢索附分佈；T126 回看 `img-97` |
 
-> **快照口徑（2026-12-29，harness `731f3afbc053c4ef`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 均由當前 harness 重跑，屬**當前口徑**；`albumdemo`（v1.5 相簿）與 `gcdemo`（v1.6 單表）是**歷史快照，未用當前 harness 重跑**（舊佈局，verify 走相容路徑），其輪數/位元組/最大 sent 不要與當前口徑的 run 橫比。解析舊快照統一用 `.get("skipped_in_card", [])`、`.get("attempt")`（舊事件無這兩個欄位，硬取會 KeyError）；`albumdemo` / `gcdemo` 只作歷史相容證據，不為統一欄位重跑。`t1000` 壓縮事件 305→379 也不是異常：軌跡分叉後 `econ_gate` 更頻繁、單次摺疊更少，總摺疊 1998→1994 幾乎不變、最大 sent 711→694，方向正常。
+> **快照口徑（2026-12-29，harness `619f3b653a317464`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 均由當前 harness 重跑，屬**當前口徑**；`albumdemo`（v1.5 相簿）與 `gcdemo`（v1.6 單表）是**歷史快照，未用當前 harness 重跑**（舊佈局，verify 走相容路徑），其輪數/位元組/最大 sent 不要與當前口徑的 run 橫比。解析舊快照統一用 `.get("skipped_in_card", [])`、`.get("attempt")`（舊事件無這兩個欄位，硬取會 KeyError）；`albumdemo` / `gcdemo` 只作歷史相容證據，不為統一欄位重跑。`t1000` 壓縮事件 305→379 也不是異常：軌跡分叉後 `econ_gate` 更頻繁、單次摺疊更少，總摺疊 1998→1994 幾乎不變、最大 sent 711→694，方向正常。
 
 > 注：real50 執行單（HANDOFF）不放在本倉庫，隨任務單獨發放給有 key 的執行 agent。
 
@@ -83,7 +83,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `run` 的引數與 `harness.py` 完全一致（透傳），mock 和真實 provider 都適用。
 - `verify` 對 `events.jsonl` + `state.json` 做 11 條一致性檢查：events 條數 = turn_done、cold 行數 = folds、停發事件欄位完整且工作階段/輪次一致、turn 連續、
   conversation_id 一致、`sent_tokens ≤ limit`、`rebuild` 只在壓縮輪、`cap_exceeded_by_real_usage=0`、
-  真實 provider 的 `cached_tokens` 非 MISSING、AB 記賬齊全、狀態卡錨定、圖片（摘要在賬 / 原圖未進 history / 圖片集 tokens ≤ 上限且成員在賬）、
+  真實 provider 的 `cached_tokens` 非 MISSING、AB 記賬齊全（含重啟/匯入首輪 extend 與 prefix_hash 一致）、狀態卡錨定、圖片（摘要在賬 / 原圖未進 history / 圖片集 tokens ≤ 上限且成員在賬）、
   圖片庫（編號連續 / 每行有 cat / 熱區 ⊆ 表且編號一致 / hot+cold 原圖在盤、purged 原圖不在盤 / 熱區與原圖不超上限 /
   分割槽佈局下索引每類行數與狀態和分割槽一致、分割槽類別 = 行類別 / 檢索命中都在表、帶 cat 的命中原圖同 cat、塊 ≤ 上限且不超 top-k / 分類目錄塊 ≤ 上限 / 檢索塊沒寫進 history）。
   舊 run 沒有 `album/` 也沒有 `album.tsv` 時退回 `state.images` 校驗，歷史快照仍 11/11。全過退出 0，否則 1。
@@ -405,7 +405,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 
 ## real50 準備清單（按順序勾）
 
-口徑細則見 `docs/THOUSAND_TURN_PROTOCOL.md` A.7。
+口徑細則見 `docs/THOUSAND_TURN_PROTOCOL.md` A.7。預註冊方案（三組對照、硬指標、通過門檻）見 [`../docs/REAL50_PREREG.md`](../docs/REAL50_PREREG.zh-TW.md)。
 
 - [ ] 固定 `OPENAI_MODEL` / 溫度（harness 寫死 0）/ provider / 價目表，中途不換
 - [ ] 固定引數：`--provider openai` 或 `--provider anthropic`、`--cap 8000`、`--budget-tokens 300000`、`--degrade stop`，輸出到 `runs/real50`（與 mock 目錄分開）。**`--budget-tokens` 僅約束主對話成功響應 usage（不含視覺呼叫）**；視覺呼叫單列 `vision{}` / `totals.vision_*`，次數帽 = 每張新圖摘要 1 次 + 整 run 細讀 ≤ `--image-max-views`（預設 8），真實總賬 = 主對話 + 視覺，報告分列求和（`--vision-budget-tokens` 未實現）

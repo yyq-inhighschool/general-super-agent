@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 시나리오 127턴: 120장 의미 표 진입(120행) → 핫 64 / 콜드 32 / 원본 삭제 24; T127 `img-1` 회고는 표 전달(구 단일 표 layout, verify 호환 경로) |
 | `runs/catsdemo/` | v1.7 시나리오 127턴: 표를 3개 분류로 파티션(릴리스 50 / 당직 45 / 알림 25), 목록 블록 99/120 tokens, 분류 내 검색은 45 / 50행만 스캔, 전체 검색에 분포 포함; T126 `img-97` 회고 |
 
-> **스냅샷 기준(2026-12-29, harness `731f3afbc053c4ef`)**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현행 harness로 재실행한 **현행 기준**; `albumdemo`(v1.5 앨범)와 `gcdemo`(v1.6 단일 표)는 **현행 harness로 재실행하지 않은 역사 스냅샷**(구 레이아웃, verify 호환 경로), 그 턴 수/바이트/최대 sent를 현행 기준 run과 가로 비교하지 말 것. 구 스냅샷 분석은 일괄 `.get("skipped_in_card", [])`, `.get("attempt")` 사용(구 이벤트에 이 두 필드가 없어 직접 읽으면 KeyError); `albumdemo` / `gcdemo`는 역사 호환 증거일 뿐 필드 통일을 위해 재실행하지 않음. `t1000` 압축 이벤트 305→379도 이상이 아님: 궤적 분기 후 `econ_gate`가 더 빈번해지고 1회 접기가 줄어 총 접기 1998→1994는 거의 불변, 최대 sent 711→694, 방향은 정상.
+> **스냅샷 기준(2026-12-29, harness `619f3b653a317464`)**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현행 harness로 재실행한 **현행 기준**; `albumdemo`(v1.5 앨범)와 `gcdemo`(v1.6 단일 표)는 **현행 harness로 재실행하지 않은 역사 스냅샷**(구 레이아웃, verify 호환 경로), 그 턴 수/바이트/최대 sent를 현행 기준 run과 가로 비교하지 말 것. 구 스냅샷 분석은 일괄 `.get("skipped_in_card", [])`, `.get("attempt")` 사용(구 이벤트에 이 두 필드가 없어 직접 읽으면 KeyError); `albumdemo` / `gcdemo`는 역사 호환 증거일 뿐 필드 통일을 위해 재실행하지 않음. `t1000` 압축 이벤트 305→379도 이상이 아님: 궤적 분기 후 `econ_gate`가 더 빈번해지고 1회 접기가 줄어 총 접기 1998→1994는 거의 불변, 최대 sent 711→694, 방향은 정상.
 
 > 주: real50 실행표(HANDOFF)는 본 저장소에 두지 않고 key가 있는 실행 agent에게 별도 배포.
 
@@ -83,7 +83,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `run` 파라미터는 `harness.py`와 완전히 동일(통과), mock과 실제 provider 모두 사용 가능.
 - `verify`는 `events.jsonl` + `state.json`에 11조 일관성 검사: events 조수 = turn_done, cold 줄 수 = folds, 중지 이벤트 필드 완비 및 세션/턴 일치, turn 연속,
   conversation_id 일치, `sent_tokens ≤ limit`, `rebuild`는 압축 턴에만, `cap_exceeded_by_real_usage=0`,
-  실제 provider의 `cached_tokens`가 MISSING 아님, AB 장부 완비, 상태 카드 고정, 이미지(요약이 장부 / 원본이 history에 없음 / 이미지 세트 tokens ≤ 상한 및 멤버가 장부),
+  실제 provider의 `cached_tokens`가 MISSING 아님, AB 장부 완비(재시작/가져오기 후 첫 턴 extend 및 prefix_hash 일치 포함), 상태 카드 고정, 이미지(요약이 장부 / 원본이 history에 없음 / 이미지 세트 tokens ≤ 상한 및 멤버가 장부),
   앨범(번호 연속 / 각 행에 cat / 핫 ⊆ 표 및 번호 일치 / hot+cold 원본 디스크 존재, purged 원본 부재 / 핫과 원본 상한 이내 /
   파티션 layout에서 인덱스 분류별 행 수가 상태·파티션과 일치, 파티션 분류 = 행 분류 / 검색 히트 모두 표 내, cat 있는 히트는 원본과 같은 cat, 블록 ≤ 상한 및 top-k 이내 / 분류 목록 블록 ≤ 상한 / 검색 블록이 history에 안 씀).
   구 run에 `album/`도 `album.tsv`도 없으면 `state.images`로 퇴피, 역사 스냅샷도 11/11. 모두 통과하면 종료 0, 아니면 1.
@@ -405,7 +405,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 
 ## real50 준비 체크리스트(순서대로 체크)
 
-기준 세칙은 `../docs/THOUSAND_TURN_PROTOCOL.ko.md` A.7.
+기준 세칙은 `../docs/THOUSAND_TURN_PROTOCOL.ko.md` A.7. 사전등록 계획(세 비교군·하드 지표·통과 기준)은 [`../docs/REAL50_PREREG.ko.md`](../docs/REAL50_PREREG.ko.md).
 
 - [ ] `OPENAI_MODEL` / 온도(harness는 0 고정) / provider / 가격표 고정, 중도 변경 금지
 - [ ] 파라미터 고정: `--provider openai` 또는 `--provider anthropic`, `--cap 8000`, `--budget-tokens 300000`, `--degrade stop`, 출력은 `runs/real50`(mock 디렉터리와 분리). **`--budget-tokens`는 메인 대화 성공 응답 usage만 제약(시각 호출 제외)**; 시각 호출은 `vision{}` / `totals.vision_*`에 별도, 횟수 캡 = 새 이미지마다 요약 1회 + run 전체 정독 ≤ `--image-max-views`(기본 8), 실제 총계 = 메인 대화 + 시각, 보고서 분리 열거 합산(`--vision-budget-tokens` 미구현)

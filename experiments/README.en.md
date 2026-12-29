@@ -39,7 +39,7 @@ Corresponding protocol: [../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TUR
 | `runs/gcdemo/` | v1.6 scenario 127 turns: 120 images in semantic table (120 rows) → hot 64 / cold 32 / originals purged 24; T127 look-back `img-1` goes through table paraphrase (old single-table layout, verify takes compatibility path) |
 | `runs/catsdemo/` | v1.7 scenario 127 turns: table partitioned into 3 categories (release 50 / on-call 45 / alert 25), index block 99/120 tokens, per-category search scans only 45 / 50 rows, whole-library search attaches distribution; T126 look-back `img-97` |
 
-> **Snapshot scope (2026-12-29, harness `731f3afbc053c4ef`)**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were all rerun by the current harness, **current scope**; `albumdemo` (v1.5 album) and `gcdemo` (v1.6 single table) are **historical snapshots, not rerun with the current harness** (old layout, verify takes the compatibility path), do not compare their turns/bytes/max sent with current-scope runs. Parse old snapshots with `.get("skipped_in_card", [])`, `.get("attempt")` (old events lack these two fields, direct access raises KeyError); `albumdemo` / `gcdemo` serve only as historical compatibility evidence, not rerun just to unify fields. `t1000` compaction events 305→379 is not an anomaly either: after the trajectory fork `econ_gate` is more frequent and single folds are smaller, total folds 1998→1994 almost unchanged, max sent 711→694, a normal direction.
+> **Snapshot scope (2026-12-29, harness `619f3b653a317464`)**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were all rerun by the current harness, **current scope**; `albumdemo` (v1.5 album) and `gcdemo` (v1.6 single table) are **historical snapshots, not rerun with the current harness** (old layout, verify takes the compatibility path), do not compare their turns/bytes/max sent with current-scope runs. Parse old snapshots with `.get("skipped_in_card", [])`, `.get("attempt")` (old events lack these two fields, direct access raises KeyError); `albumdemo` / `gcdemo` serve only as historical compatibility evidence, not rerun just to unify fields. `t1000` compaction events 305→379 is not an anomaly either: after the trajectory fork `econ_gate` is more frequent and single folds are smaller, total folds 1998→1994 almost unchanged, max sent 711→694, a normal direction.
 
 > Note: the real50 execution sheet (HANDOFF) is not in this repo; it is issued separately with the task to the execution agent that has a key.
 
@@ -83,7 +83,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `run` takes exactly the same parameters as `harness.py` (pass-through); works for mock and real providers.
 - `verify` does 11 consistency checks on `events.jsonl` + `state.json`: events count = turn_done, cold lines = folds, block events complete with matching conversation/turn, turns consecutive,
   conversation_id consistent, `sent_tokens ≤ limit`, `rebuild` only on compaction turns, `cap_exceeded_by_real_usage=0`,
-  `cached_tokens` non-MISSING for a real provider, AB bookkeeping complete, state-card anchoring, images (summary in ledger / original not in history / image-set tokens ≤ cap and members in ledger),
+  `cached_tokens` non-MISSING for a real provider, AB bookkeeping complete (incl. first turn after restart/import is extend with matching prefix_hash), state-card anchoring, images (summary in ledger / original not in history / image-set tokens ≤ cap and members in ledger),
   album (ids consecutive / every row has cat / hot zone ⊆ table with matching ids / hot+cold originals on disk, purged originals not on disk / hot zone and originals within caps /
   under partition layout index rows per category match state and partition, partition categories = row categories / search hits all in table, cat hits same cat, block ≤ cap and ≤ top-k / category index block ≤ cap / search block not written to history).
   A run without `album/` and without `album.tsv` falls back to `state.images` verification; historical snapshots still 11/11. Exit 0 if all pass, else 1.
@@ -405,7 +405,7 @@ For a real provider `cached_tokens` must be non-MISSING (0 counts as a value); i
 
 ## real50 preparation checklist (tick in order)
 
-Scope details in `docs/THOUSAND_TURN_PROTOCOL.md` A.7.
+Scope details in `docs/THOUSAND_TURN_PROTOCOL.md` A.7. The pre-registered plan (three arms, hard metrics, pass gates) is in [`../docs/REAL50_PREREG.md`](../docs/REAL50_PREREG.en.md).
 
 - [ ] Fix `OPENAI_MODEL` / temperature (harness hard-codes 0) / provider / price list, no switching mid-way
 - [ ] Fix parameters: `--provider openai` or `--provider anthropic`, `--cap 8000`, `--budget-tokens 300000`, `--degrade stop`, output to `runs/real50` (separate from mock directories). **`--budget-tokens` only constrains main-conversation successful-response usage (excluding vision calls)**; vision calls listed separately in `vision{}` / `totals.vision_*`, count caps = 1 summary per new image + whole-run detail reads ≤ `--image-max-views` (default 8), real total = main conversation + vision, report lists and sums them (`--vision-budget-tokens` not implemented)
