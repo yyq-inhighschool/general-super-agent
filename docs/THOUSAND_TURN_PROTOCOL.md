@@ -431,3 +431,4 @@
 - **口径锁进测试**：`tests_p0` +5 → 61 条（`plan_fold` 计入 `r_est`、`R_TAIL_EST` 桩、`call_vision_raw` 返回 `(text, meta)`、`vision_acc` 累加与字段隔离）；`tests_cli` +1 → 7 条（T10 金丝雀在卡内不注入）；7 套件合计 118 条。
 - **预算措辞**：`--budget-tokens` 统一写“上限（轮前闸）”，不再写“预算硬帽”（最后一轮可超出 ≤ 单轮 usage）。
 - harness hash 更新为 `d8445bc4752affe4`；9 个有状态 run 与消融快照仍 `verify 11/11`。
+- **快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 为当前 harness 重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）为历史快照、未重跑（旧布局，verify 走兼容路径），不与当前口径 run 横比。对外分发的旧 zip（harness `977be3f38fbd0456` / `d8445bc4752affe4` 之前）数字已过期，一律以新 zip 与当前 hash 为准。

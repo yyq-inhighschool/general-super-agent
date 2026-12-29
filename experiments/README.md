@@ -39,6 +39,8 @@
 | `runs/gcdemo/` | v1.6 场景 127 轮：120 张入语义表（120 行）→ 热区 64 条 / 冷 32 / 清原图 24；T127 回看 `img-1` 走表转述（旧单表 layout，verify 走兼容路径） |
 | `runs/catsdemo/` | v1.7 场景 127 轮：表按 3 类分区（发布 50 / 值班 45 / 告警 25），目录块 99/120 tokens、类内检索只扫 45 / 50 行、全库检索附分布；T126 回看 `img-97` |
 
+> **快照口径（2026-12-29，harness `d8445bc4752affe4`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 均由当前 harness 重跑，属**当前口径**；`albumdemo`（v1.5 图库）与 `gcdemo`（v1.6 单表）是**历史快照，未用当前 harness 重跑**（旧布局，verify 走兼容路径），其轮数/字节/最大 sent 不要与当前口径的 run 横比。
+
 > 注：real50 执行单（HANDOFF）不放在本仓库，随任务单独发放给有 key 的执行 agent。
 
 ## 运行
