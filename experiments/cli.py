@@ -357,6 +357,19 @@ def cmd_verify(ns):
     if miss_cat:
         bad_album.append("无分类=%s" % miss_cat[:3])
     album_dir = os.path.join(run, "album")
+    blob_dir = os.path.join(run, "images", "blobs")
+    ref_blobs = {r.get("blob") for r in rows.values() if r.get("blob")}
+    orphans = sorted(fn for fn in (os.listdir(blob_dir) if os.path.isdir(blob_dir) else [])
+                     if not fn.endswith(".tmp") and fn not in ref_blobs)
+    if orphans:
+        bad_album.append("未记账原图=%s" % orphans[:3])
+    if isinstance(al.get("lines"), int) and os.path.isdir(album_dir):
+        disk_lines = sum(1 for fn in sorted(os.listdir(album_dir))
+                         if fn.endswith(".tsv") and fn != _H.ALBUM_INDEX
+                         for l in open(os.path.join(album_dir, fn), encoding="utf-8")
+                         if l.strip() and not l.startswith("#"))
+        if al["lines"] != disk_lines:
+            bad_album.append("表行数不符 state.lines=%s 分区=%s" % (al["lines"], disk_lines))
     if os.path.isdir(album_dir):                       # v1.7 分区布局：索引/分区/表三者一致
         idx = _H.read_album_index(run)
         idx_map = {c["cat"]: c for c in idx}

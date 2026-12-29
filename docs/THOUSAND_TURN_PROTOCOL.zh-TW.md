@@ -430,5 +430,5 @@
 - **口徑鎖進測試**：`tests_p0` +5 → 61 條（`plan_fold` 計入 `r_est`、`R_TAIL_EST` 樁、`call_vision_raw` 返回 `(text, meta)`、`vision_acc` 累加與欄位隔離）；`tests_cli` +1 → 7 條（T10 金絲雀在卡內不注入）；7 套件合計 118 條。
 - **預算措辭**：`--budget-tokens` 統一寫“上限（輪前閘）”，不再寫“預算硬帽”（最後一輪可超出 ≤ 單輪 usage）。
 - **計數口徑**：`totals.image_views` 為發起回看次數（含失敗嘗試），`vision.calls` 為成功呼叫視覺模型次數；真真實模式失敗嘗試會出現 `image_views > vision.calls`，屬預期、不是賬本矛盾（失敗原因見 `images.viewed[].reason`，名額見 `attempt`）。
-- harness hash 更新為 `65b10b0d75641d74`；9 個有狀態 run 與消融快照仍 `verify 11/11`。
-- **快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 為當前 harness 重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）為歷史快照、未重跑（舊佈局，verify 走相容路徑），不與當前口徑 run 橫比。解析舊快照統一用 `.get("skipped_in_card", [])`、`.get("attempt")`；`t1000` 壓縮事件 305→379 是軌跡分叉後的正常方向（`econ_gate` 更頻繁、單次摺疊更少，總摺疊 1998→1994、最大 sent 711→694）。對外分發的舊 zip（harness `977be3f38fbd0456` / `65b10b0d75641d74` 之前）數字已過期，一律以新 zip 與當前 hash 為準。
+- harness hash 更新為 `731f3afbc053c4ef`；9 個有狀態 run 與消融快照仍 `verify 11/11`。
+- **快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 為當前 harness 重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）為歷史快照、未重跑（舊佈局，verify 走相容路徑），不與當前口徑 run 橫比。解析舊快照統一用 `.get("skipped_in_card", [])`、`.get("attempt")`；`t1000` 壓縮事件 305→379 是軌跡分叉後的正常方向（`econ_gate` 更頻繁、單次摺疊更少，總摺疊 1998→1994、最大 sent 711→694）。對外分發的舊 zip（harness `977be3f38fbd0456` / `731f3afbc053c4ef` 之前）數字已過期，一律以新 zip 與當前 hash 為準。

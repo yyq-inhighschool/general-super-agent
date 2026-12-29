@@ -289,9 +289,11 @@ def test_journal_compacts_and_stays_bounded():
         rows, lines = H.read_album_rows(out)
         assert len(rows) == 80 and st["album"]["rows"] == 80
         assert st["album"]["compactions"] >= 1, st["album"]
+        assert st["album"]["lines"] == lines, (st["album"]["lines"], lines)   # 压实后 state 行数须落盘
         assert lines <= max(H.ALBUM_COMPACT_MIN, 2 * 80) + 8, (lines, st["album"])
         assert lines <= 2 * 80 + 8
         assert len(st["images"]) == 4 and len(os.listdir(os.path.join(out, "images", "blobs"))) == 4
+        assert set(os.listdir(os.path.join(out, "images", "blobs"))) <= {r["blob"] for r in rows.values()}
         cli("verify", "--run", out)
 
 

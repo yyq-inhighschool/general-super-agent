@@ -186,6 +186,10 @@ with tempfile.TemporaryDirectory() as td:
     idx = H.read_album_index(td)
     assert idx and idx[0]["rows"] == 1 and idx[0]["hot"] == 1, idx
     assert not _os.path.exists(_os.path.join(td, "album", "告警.tsv.tmp"))
+    # 写锁必须先拿再读 state.json，否则后启动者会用前一位写者提交前的旧状态 recover 回滚
+    import inspect
+    _src = inspect.getsource(H.main)
+    assert _src.index(".acquire()") < _src.index("st = load_state("), "state 必须在拿锁后读取"
 
 # ---- v1.2 真分词器（可选；没装 tiktoken 就跳过） ----
 check("tokenizer_char_default", H.tokenizer_name() == "char")

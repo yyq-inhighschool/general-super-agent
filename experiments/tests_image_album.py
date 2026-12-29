@@ -187,17 +187,27 @@ def test_find_then_probe_chain():
 
 
 def test_same_image_twice_keeps_one_album_entry():
-    """同图重复上传（哪怕隔了很多轮）：只占一个图库编号，不重复存 blob。"""
+    """同图重复上传（含换扩展名）：只占一个图库编号与一份 blob，不留孤儿原图。"""
     with tempfile.TemporaryDirectory() as td:
+        img_dir = os.path.join(td, "images", "album")
+        os.makedirs(img_dir, exist_ok=True)
+        seed = b"\x89PNG\r\n\x1a\n" + b"p1" * 6      # 与 make_album 的 p001.png 同字节、不同扩展名
+        open(os.path.join(img_dir, "p001.png"), "wb").write(seed)
+        open(os.path.join(img_dir, "dup.jpg"), "wb").write(seed)
         extra = [{"kind": "image", "text": "把第一张再传一次。",
                   "attachments": [{"id": "again", "path": "images/album/p001.png",
-                                   "caption": "重复上传", "mime": "image/png"}]}]
+                                   "caption": "重复上传", "mime": "image/png"}]},
+                 {"kind": "image", "text": "换扩展名再传一次。",
+                  "attachments": [{"id": "again2", "path": "images/album/dup.jpg",
+                                   "caption": "重复上传", "mime": "image/jpeg"}]}]
         tp, imgs, n = make_album(td, 20, extra)
         out = run_harness(os.path.join(td, "r"), tp, n)
         st, evs = load(out)
         assert len(st["images"]) == 20
         assert sorted(v["no"] for v in st["images"].values()) == list(range(1, 21))
         assert len(os.listdir(os.path.join(out, "images", "blobs"))) == 20
+        rows, _ = H.read_album_rows(out)
+        assert set(os.listdir(os.path.join(out, "images", "blobs"))) == {r["blob"] for r in rows.values()}
         ing = evs[-1]["images"]["ingested"]
         assert len(ing) == 1 and ing[0]["dedup"] is True and ing[0]["id"] == "img-1"
         assert ing[0]["no"] == 1

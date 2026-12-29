@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 시나리오 127턴: 120장 의미 표 진입(120행) → 핫 64 / 콜드 32 / 원본 삭제 24; T127 `img-1` 회고는 표 전달(구 단일 표 layout, verify 호환 경로) |
 | `runs/catsdemo/` | v1.7 시나리오 127턴: 표를 3개 분류로 파티션(릴리스 50 / 당직 45 / 알림 25), 목록 블록 99/120 tokens, 분류 내 검색은 45 / 50행만 스캔, 전체 검색에 분포 포함; T126 `img-97` 회고 |
 
-> **스냅샷 기준(2026-12-29, harness `65b10b0d75641d74`)**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현행 harness로 재실행한 **현행 기준**; `albumdemo`(v1.5 앨범)와 `gcdemo`(v1.6 단일 표)는 **현행 harness로 재실행하지 않은 역사 스냅샷**(구 레이아웃, verify 호환 경로), 그 턴 수/바이트/최대 sent를 현행 기준 run과 가로 비교하지 말 것. 구 스냅샷 분석은 일괄 `.get("skipped_in_card", [])`, `.get("attempt")` 사용(구 이벤트에 이 두 필드가 없어 직접 읽으면 KeyError); `albumdemo` / `gcdemo`는 역사 호환 증거일 뿐 필드 통일을 위해 재실행하지 않음. `t1000` 압축 이벤트 305→379도 이상이 아님: 궤적 분기 후 `econ_gate`가 더 빈번해지고 1회 접기가 줄어 총 접기 1998→1994는 거의 불변, 최대 sent 711→694, 방향은 정상.
+> **스냅샷 기준(2026-12-29, harness `731f3afbc053c4ef`)**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현행 harness로 재실행한 **현행 기준**; `albumdemo`(v1.5 앨범)와 `gcdemo`(v1.6 단일 표)는 **현행 harness로 재실행하지 않은 역사 스냅샷**(구 레이아웃, verify 호환 경로), 그 턴 수/바이트/최대 sent를 현행 기준 run과 가로 비교하지 말 것. 구 스냅샷 분석은 일괄 `.get("skipped_in_card", [])`, `.get("attempt")` 사용(구 이벤트에 이 두 필드가 없어 직접 읽으면 KeyError); `albumdemo` / `gcdemo`는 역사 호환 증거일 뿐 필드 통일을 위해 재실행하지 않음. `t1000` 압축 이벤트 305→379도 이상이 아님: 궤적 분기 후 `econ_gate`가 더 빈번해지고 1회 접기가 줄어 총 접기 1998→1994는 거의 불변, 최대 sent 711→694, 방향은 정상.
 
 > 주: real50 실행표(HANDOFF)는 본 저장소에 두지 않고 key가 있는 실행 agent에게 별도 배포.
 

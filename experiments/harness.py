@@ -550,9 +550,9 @@ def render_image_set(set_id, members, budget, max_items):
 
 
 def album_cat_name(raw):
-    """分类名合法化（文件名安全、≤12 字；空 → 其他）。"""
+    """分类名合法化（文件名安全、≤12 字；空或保留名 _index → 其他，避免覆盖分类索引）。"""
     s = re.sub(r"[^\w-]+", "", str(raw or "").strip())[:12]
-    return s or ALBUM_CAT_DEFAULT
+    return s if s and s != ALBUM_INDEX[:-4] else ALBUM_CAT_DEFAULT
 
 
 def album_category(summary="", name="", keys="", cat=None):
@@ -1202,11 +1202,13 @@ class Album:
         self.st.setdefault("album", {})["lines"] = self.lines
 
     def commit(self):
-        """state.json 提交之后调：单个分类的数据行超过 max(50, 2*该类有效行) 就只压实这一类。"""
+        """state.json 提交之后调：单个分类的数据行超过 max(50, 2*该类有效行) 就只压实这一类。
+        返回是否真的压实过：压实改变了分区行数/次数时，调用方需再同步一次 state.json。"""
         a = self.st.setdefault("album", {})
         by_cat = {}
         for r in self.rows.values():
             by_cat.setdefault(r.get("cat") or ALBUM_CAT_DEFAULT, []).append(r)
+        changed = False
         for cat, rows in sorted(by_cat.items()):
             n = int(self.cat_lines.get(cat, 0))
             if n > max(ALBUM_CAT_COMPACT_MIN, 2 * len(rows)):
@@ -1221,9 +1223,11 @@ class Album:
                 os.replace(tmp, p)
                 self.cat_lines[cat] = len(rows)
                 self.compactions += 1
+                changed = True
         self.lines = sum(self.cat_lines.values())
         a["compactions"] = self.compactions
         a["lines"] = self.lines
+        return changed
 
 
 def provider_env(provider):
@@ -1808,10 +1812,10 @@ def main():
     cold = Cold(os.path.join(a.out, "cold.jsonl"))
     images = ImageStore(a.out)
     events_path = os.path.join(a.out, "events.jsonl")
-    st = load_state(a.out, phash, a.cap)
     writer = Writer(a.out).acquire()
     import atexit
     atexit.register(writer.release)
+    st = load_state(a.out, phash, a.cap)              # 拿锁后才读 state：否则会用前一位写者提交前的旧状态 recover 回滚
     recovered = writer.recover(st)
     if a.cap_hard_max:
         st["cap_hard_max"] = a.cap_hard_max
@@ -1856,9 +1860,9 @@ def main():
                 data = open(p, "rb").read() if p else (att.get("data") or b"")
             except OSError as e:
                 raise SystemExit("第 %d 轮附件读不到：%s（%s）" % (turn, p, e))
-            sha, blob = images.put(data, att.get("name") or p, added=added_blobs)
+            sha = hashlib.sha256(data).hexdigest()
             old = album.by_sha(sha)
-            if old is not None:                      # 同图去重：认回原编号；原图被 GC 过就补回；不重调视觉模型
+            if old is not None:                      # 同图去重：认回原编号与原 blob 名；原图被 GC 过就补回；不重调视觉模型
                 iid = old["id"]
                 rec = st["images"].get(iid) or album.rec_for(old, bytes_=len(data))
                 images.restore(rec.get("blob") or old["blob"], data, added=added_blobs)
@@ -1868,6 +1872,7 @@ def main():
                 att["id"] = iid
                 dedup = True
             else:
+                sha, blob = images.put(data, att.get("name") or p, added=added_blobs)
                 att["id"] = att.get("id") or ("img-" + sha[:8])
                 summ, ssrc = summarize_image(a, att, data, att.get("mime") or "image/png", acc=vision_ev)
                 summ = clip_text(summ, a.image_summary_max_tokens)
@@ -2368,7 +2373,8 @@ def main():
         for blob, archive in purge_plan:
             images.purge_file(blob, archive)             # 提交点前才真正删/移本轮 GC 的原图
         save_state(a.out, st)
-        album.commit()                                   # 提交后按需压实（单类数据行 > max(50, 2*该类有效行)）
+        if album.commit():                               # 提交后按需压实；压实改了分区行数/次数就同步 state.json
+            save_state(a.out, st)
 
     write_report(a, st, events_path, stop_reason, script_hash, model, a.card_cap or "auto", degrade)
     print(f"done turns={st['turn_done']} cap={st['cap']} stop={stop_reason or 'ok'} -> {a.out}")

@@ -66,6 +66,8 @@ def test_category_rules_and_explicit_cat():
     assert H.album_category("x", cat="../etc/passwd") == "etcpasswd"
     assert H.album_category("x", cat="   ") == H.ALBUM_CAT_DEFAULT
     assert H.album_cat_name("发布") == "发布"
+    assert H.album_cat_name("_index") == H.ALBUM_CAT_DEFAULT   # 保留名不可覆盖分类索引
+    assert H.album_category("发布图", cat="_index") == H.ALBUM_CAT_DEFAULT
 
 
 def test_partition_files_index_and_stats():

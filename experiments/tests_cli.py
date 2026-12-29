@@ -220,6 +220,15 @@ def test_verify_catches_violation():
         p = cli("verify", "--run", run, check=False)
         assert p.returncode == 1 and "FAIL events/cold 与 state 计数一致" in p.stdout, p.stdout
 
+        # 未记账的孤儿原图应被第 11 条抓到（磁盘原图缓存必须有上界、盘账一致）
+        bdir = os.path.join(run, "images", "blobs")
+        os.makedirs(bdir, exist_ok=True)
+        orphan = os.path.join(bdir, "orphan.bin")
+        open(orphan, "wb").write(b"x")
+        p = cli("verify", "--run", run, check=False)
+        assert p.returncode == 1 and "未记账原图" in p.stdout, p.stdout
+        os.remove(orphan)
+
 
 def test_canary_in_card_not_reinjected():
     with tempfile.TemporaryDirectory() as td:
