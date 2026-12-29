@@ -38,7 +38,7 @@
 | レビューコメントと逐条回答（2026-12-29） | [docs/REVIEW-2026-12-29.ja.md](docs/REVIEW-2026-12-29.ja.md) |
 | real50 事前登録検証プラン（外部参考事例・三群比較・合格基準） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ja.md) |
 
-> 注：`docs/` 配下の各文書には中国語原文の隣に全文翻訳がある：`<名前>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；本ファイルは `.ja.md` を指す。本ファイルは `README.md` の全文翻訳であり、相違があれば中国語原文が優先する。
+> 注：`docs/` 配下の各文書には中国語原文の隣に全文翻訳がある。ファイル名の `.md` の前に言語接尾辞を付ける（例：`V1_CONTRACT.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`）；本ファイルは `.ja.md` を指す。本ファイルは `README.md` の全文翻訳であり、相違があれば中国語原文が優先する。
 
 ---
 
@@ -184,15 +184,15 @@
 harness では HTTP サービスではなく、モデルを呼ぶ前に走る同期的な関数チェーン；将来アダプタに包むなら、等価なインターフェースは「入力 → 判定 + 出力」だけ：
 
 ```text
-入力： A(system, tools) · B(history) · D0(当ターンの入力 + 画像要約) · state_card · cap · ポリシー(soft/low/margin/デグレードラダー)
-出力： {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
+入力：A(system, tools) · B(history) · D0(当ターンの入力 + 画像要約) · state_card · cap · ポリシー(soft/low/margin/デグレードラダー)
+出力：{send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
      | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: イベント行}
 ```
 
 1 回の呼び出しは順に 6 ステップを踏む（`harness.py` のメインループに対応）：
 
 1. **候補を組む**：`sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)`；`D_eff` は D0 に当ターンの一時ブロック（回査 / 画像検索 / 原画像精読、いずれも各自の上限以下かつ当ターンの余量以下）を足したもの。`raw_tokens` はトリミング前の量を記録。**現在ツールはなく `R_t` はスタブ（`R_TAIL_EST = 0`）；`R_t` を実装したら `est(R_t)` を `sent_now`・`plan_fold`・Guard のすべてに計上しなければならず、さもなくばツールの尾が予算から漏れる。**
-2. **実行可能性**：`prefix + D0 + 最小カード（カナリア）` が `soft` に収まり、B に `B_RESERVE=40` を残す必要がある；収まらなければ設定が実行不能（`cap_too_tight_for_compaction`）で空回りしない；エスカレーション方針があれば `escalate_cap`（`--max-escalations` と `2×cap` のハード天井に制限）、なければ停止。
+2. **実行可能性**：`prefix + D0 + 最小カード（カナリア）` が `soft` に収まり、B に 40 トークン（`B_RESERVE = 40`）を残す必要がある；収まらなければ設定が実行不能（`cap_too_tight_for_compaction`）で空回りしない；エスカレーション方針があれば `escalate_cap`（`--max-escalations` と `2×cap` のハード天井に制限）、なければ停止。
 3. **圧縮するか**（`cap_hard` / `econ_gate` / `below_gate`）：
    - `sent_now > limit` → **`cap_hard`：強制発火**、経済性は見ず、最も古い B ターンから折り込む：原文はコールドログへ、要点は状態カードへ、一度に `low`（または B 空）まで；
    - `sent_now ≥ soft` → 経済ゲートを通す：`(H−L)·d·R_remaining > H·coeff` のときのみ `econ_gate`、そうでなければ `below_gate` で耐える。
@@ -363,7 +363,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 1. **出題**：固定シードで 1000 ターンの単一長期プロジェクト（サーバ移行台帳）を生成、1 行 1 ターンの JSON：`{turn, kind, text, ...}`。5 つのカナリア埋め込み（T1 バックアップディレクトリ、T20 ポート、T100 連絡先、T300 ロールバック窓、T500 凍結日）、5 つのカナリア問い合わせターン（**T10/110/310/600/1000**、それぞれ対応埋め込みの後：T110 は T100 より後、T310 は T300 より後で、同ターンに書き込みと回答をしない）、4 つのコールドログ probe（T450/700/850/950、ずっと前に折り込まれ `cold.jsonl` にしかない旧台帳番号を問う）、残りは 10 類の台帳フィールド循環（web ノード、バックアップジョブ、nginx ポート……毎ターン番号は一意）。生成器は `canary.json`（`tasks_sha256` 含む）も書き、題目を変えれば検出できる。
 2. **実行**：`harness.py` は同じメインループで mock provider を回す：`call_mock` は API を一切呼ばず、そのターン実際に得られた断片（状態カード / 回査ブロック）から答えを返す；`usage` はローカル推定（`usage_source=simulated`）、`cached_tokens` は常に `None`（MISSING）。したがってテストするのは**パイプラインと台帳**であり、モデル能力ではない。
 3. **検証**：各ターンが `events.jsonl`（ターンごとの `raw/sent/limit/folds/ab_continuity/recall/probe`）と `state.json` に落ちる；`cli verify` の 11 条が上限超過、圧縮ターンのみ rebuild、カナリア錨、画像/アルバム台帳の一致を調べる。
-4. **対照**：`t1000` 1000 ターン = 折り込み 1994 条 / **379 回の圧縮イベント**、`extend` **620** / `rebuild` **375**（別に first 1、same 4）、最大 `sent` **694/727**；コールドログ probe は注入あり 4/4、`--recall-max-tokens 0` で 0/4（スナップショット `experiments/runs_ablation/t1000_norecall`）。**これらはすべて模擬数字であり、実 API の証拠ではない。**
+4. **対照**：`t1000` の 1000 ターン：**折り込み 1994 条、圧縮イベント 379 回**；`extend` **620** 回、`rebuild` **375** 回（別に first 1、same 4）；最大 `sent` **694/727**；コールドログ probe は注入あり 4/4、`--recall-max-tokens 0` で 0/4（スナップショット `experiments/runs_ablation/t1000_norecall`）。**これらはすべて模擬数字であり、実 API の証拠ではない。**
 
 **次のステップは real50**：それまで本リポジトリに実 API の数字は一切なく、`cached` と `api_prompt_tokens` は一律 MISSING と記す。比較群・指標・合格基準は [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ja.md) に事前登録済み（実キーを走らせる前に作成。外部スクリーンショットは参考事例のみで GSA の成績ではない）。
 
@@ -411,7 +411,9 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **メイン会話の 1 リクエストが実際に運ぶもの**（`[A 固定プレフィックス] [B 確定済み履歴] [D0 当ターン入力 + 要約] [C 状態カード]`）：原画像バイト **0**（各イベントの `images.bytes_sent` は常に 0、メイン会話のテキストリクエストを指す）；状態カードに `att://` は **0 条**；意味表は **0 行**——`image_find` のターンだけ、ヒットした数行が有界ブロックとして D に現れる。
 
-**ビジョン呼び出しは別のリクエストで、別に計上**：実モードでは受け取り要約（`summarize_image`）と `image_probe` 精読がビジョンモデルを呼ぶ。この二回の呼び出しは**必ず画像バイトを運ぶ**が、独立した HTTP リクエストでありメイン会話の出口トリミングを通らない：画像バイトと今回の usage はイベント `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` と累計 `state.totals.vision_*` に記録され、**メイン会話の `sent_tokens` / `cap` / `usage` / `--budget-tokens` には混ぜない**。**`--budget-tokens` はメイン会話の予算であり、総予算ではない**：メイン会話の成功レスポンス usage のみを加算する。ビジョン呼び出しには独立の回数キャップ（新規画像ごとに要約 1 回、同一画像は重複呼び出しなし；原画像精読は run 全体で ≤ `--image-max-views`、既定 8；開始時点で枠を消費）と独立の台帳 `vision{}` / `totals.vision_*` があり、プラットフォームのビジョン単価で別に計算する；実 run のレポートはメイン会話と `totals.vision_total_tokens` を分けて記載し合計を出すこと、現在トークン単位のビジョンハードキャップはない（`--vision-budget-tokens` 未実装、画像量が増えたら追加）。mock 下ではこの二段が fixture caption / `image_detail` を読み、`vision.calls=0`；実ビジョン分岐はまだ走らせていない。計数口径：`totals.image_views` は**開始した**見返し回数（失敗試行を含む）、`vision.calls` はビジョンモデルへの**成功**呼び出し回数；実モードでは失敗試行により `image_views > vision.calls` になるが、これは想定内で台帳の矛盾ではない。
+**ビジョン呼び出しは別のリクエストで、別に計上**：実モードでは受け取り要約（`summarize_image`）と `image_probe` 精読がビジョンモデルを呼ぶ。この二回の呼び出しは**必ず画像バイトを運ぶ**が、独立した HTTP リクエストでありメイン会話の出口トリミングを通らない：画像バイトと今回の usage はイベント `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` と累計 `state.totals.vision_*` に記録され、**メイン会話の `sent_tokens` / `cap` / `usage` / `--budget-tokens` には混ぜない**。**`--budget-tokens` はメイン会話の予算であり、総予算ではない**：メイン会話の成功レスポンス usage のみを加算する。ビジョン呼び出しには独立の回数キャップ（新規画像ごとに要約 1 回、同一画像は重複呼び出しなし；原画像精読は run 全体で ≤ `--image-max-views`、既定 8；開始時点で枠を消費）と独立の台帳 `vision{}` / `totals.vision_*` があり、プラットフォームのビジョン単価で別に計算する；実 run のレポートはメイン会話と `totals.vision_total_tokens` を分けて記載し合計を出すこと、現在トークン単位のビジョンハードキャップはない（`--vision-budget-tokens` 未実装、画像量が増えたら追加）。mock 下ではこの二段が fixture caption / `image_detail` を読み、`vision.calls=0`；実ビジョン分岐はまだ走らせていない。
+
+**計数口径**：`totals.image_views` は**開始した**見返し回数（失敗試行を含む）、`vision.calls` はビジョンモデルへの**成功**呼び出し回数；実モードでは失敗試行により `image_views > vision.calls` になるが、これは想定内で台帳の矛盾ではない。
 
 ### アルバムが増え続けても爆発しない理由
 

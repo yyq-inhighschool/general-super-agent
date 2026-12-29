@@ -34,11 +34,11 @@
 | 出口佈局、不變數、記憶分層、Fail-Closed 的正式口徑 | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.zh-TW.md) |
 | 千輪實驗怎麼驗、每個版本改了什麼（附錄 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.zh-TW.md) |
 | 可執行的 harness、單測、演示 run、引數 | [experiments/](experiments/) |
-| 圖片這條線（摘要 / 圖片集 / 相簿 / 分類分割槽） | 本檔案「你的圖片去了哪裡？」一節 + 協議 A.10–A.14 |
+| 圖片這條線（摘要 / 圖片集 / 相簿 / 分類分區） | 本檔案「你的圖片去了哪裡？」一節 + 協議 A.10–A.14 |
 | 逐條審閱意見與回應（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.zh-TW.md) |
 | real50 預註冊驗證方案（外部參考案例、三組對照、通過門檻） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md) |
 
-> 註：`docs/` 下 6 份文件與 `experiments/README.md` 均另有全文翻譯：`<name>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；各語言 README 的連結指向對應語言版本。
+> 註：`docs/` 下 6 份文件與 `experiments/README.md` 均另有全文翻譯，檔名在 `.md` 前加語言後綴（如 `V1_CONTRACT.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`）；各語言 README 的連結指向對應語言版本。
 
 ---
 
@@ -48,12 +48,12 @@
 
 - **出口（egress）**：指 GSA 發往 LLM API 的那一個請求（HTTP body / messages）。不是模型的輸出，也不是網路代理。
 - **出口裁剪**：傳送前把這次請求改到硬上限以內：固定 A、追加 B、把易變內容放到最後一輪 D 的尾巴 C，必要時把舊輪次折進狀態卡與冷日誌。它是一段同步函式鏈（見 §3.2），不是獨立服務。
-- **A / B / D / C / R**：A=凍結的 System+工具表；B=已提交歷史（只追加）；D=本輪使用者輸入；C=狀態卡/回查片段/圖片塊（僅本輪，放 D 之後）；R=當前 run 的工具呼叫與結果。
+- **A / B / D / C / R**：A = 凍結的 System + 工具表；B = 已提交歷史（只追加）；D = 本輪使用者輸入；C = 狀態卡、回查片段、圖片塊（僅本輪，放 D 之後）；R = 當前 run 的工具呼叫與結果。
 - **狀態卡（state card）**：一小段結構化事實（金絲雀約定、路徑、編號、未決阻塞），每條帶 `fact_id` 與證據雜湊；它是被摺疊舊輪次的“摘要”，不是模型隨手寫的散文。
 - **冷日誌（cold.jsonl）**：被摺疊的舊原文，只存在本地磁碟；模型只能按指標、有上限地回查，不會隨每輪請求重發。
 - **Fail-Closed（出錯即停）**：當系統不能確認“這次傳送滿足上限且字首一致”時，預設**不發**並記錄原因，而不是退回完整歷史硬發。反義詞是 Fail-Open（出錯也照發）。
 - **經濟學門禁**：主動壓縮前先算賬——只有“壓縮省下的快取費 × 剩餘輪數 > 重建字首的一次性成本”才動手；不划算就等 `sent > limit` 的硬觸發（§3.3）。
-- **tiktoken**：OpenAI 開源的 BPE 分詞器（如 `cl100k_base`），能把文字編碼成 token 序列來計數。GSA 預設用 `char` fallback 粗估（**1 字元≈0.6 token 只是兜底常數，不是通用換算，中文/英文/程式碼都不同**），`--tokenizer tiktoken` 時才啟用它；真實模式必須以 API `usage` 標定 `calib`，`sent_tokens` 只是傳送前護欄。
+- **tiktoken**：OpenAI 開源的 BPE 分詞器（如 `cl100k_base`），能把文字編碼成 token 序列來計數。GSA 預設用 `char` fallback 粗估（**1 字元 ≈ 0.6 token 只是兜底常數，不是通用換算；中文、英文、程式碼都不同**），`--tokenizer tiktoken` 時才啟用它；真實模式必須以 API `usage` 標定 `calib`，`sent_tokens` 只是傳送前護欄。
 - **GSA 節點 / 臨時 GSA**：計劃中的用法（尚未實現）：臨時 GSA 從主 GSA 的某個記憶節點分叉出來工作，結束後不把臨時記憶並回主 GSA（§9）。
 
 ---
@@ -87,7 +87,7 @@
 不是“什麼都能幹”的 General，而是**通用外殼**：把會話外殼、預算、審計和恢復與具體宿主、模型、應用解耦。下面按 6 個維度說明，每個維度都寫清“做法”和“不承諾的邊界”：
 
 **① 跨宿主**
-- 做法：契約只定義“出口長什麼樣”——段序 A/B/D/C/R、不變數、事件與賬本；具體客戶端由介面卡對接（契約 §11 規劃）；harness 不依賴任何宿主 UI。
+- 做法：契約只定義“出口長什麼樣”——段序 A/B/D/C/R、不變數、事件與賬本；具體客戶端由適配器對接（契約 §11 規劃）；harness 不依賴任何宿主 UI。
 - 不承諾：未在目標宿主實測共存前不宣稱相容；衝突時按“模式二選一”。
 
 **② 模型無關**
@@ -99,11 +99,11 @@
 - 不承諾：部分實現為獨佔式，或檢測到別家就讓位；出口改 payload 可能被識別為壓縮代理 → 按模式二選一（契約 §2.4），不宣稱相容。
 
 **④ 狀態可搬移**
-- 做法：一次 run 匯出為 zip：`manifest.json`（`magic: gsa-state/1`、`harness_sha`、`conversation_id`、`turn_done`、`cap`、`prefix_hash`、逐檔案 sha256+bytes）+ 狀態 / 冷日誌 / 事件 / 報告 / 相簿分割槽 / 原圖 blob（及歸檔）；`import` 逐檔案驗 sha256，目標已有狀態預設拒絕（`--force` 才覆蓋），匯入後可從下一輪續跑。
+- 做法：一次 run 匯出為 zip：`manifest.json`（`magic: gsa-state/1`、`harness_sha`、`conversation_id`、`turn_done`、`cap`、`prefix_hash`、逐檔案 sha256+bytes）+ 狀態 / 冷日誌 / 事件 / 報告 / 相簿分區 / 原圖 blob（及歸檔）；`import` 逐檔案驗 sha256，目標已有狀態預設拒絕（`--force` 才覆蓋），匯入後可從下一輪續跑。
 - 不承諾：預設不靜默同步；跨裝置只走離線匯出 / 匯入；不搬模型憑據與 API key。
 
 **⑤ 規則與實現分離**
-- 做什麼：**規則**是契約裡不可協商的不變數——字首凍結、B 只追加、C 放 D 之後、傳送前必須 `sent ≤ limit`、證據不在賬不入卡、失敗預設停發。**實現**是 harness 裡可調的部分——`cap`、`limit = cap / max(1+margin, calib_ratio)`、`soft/low` 水位、`--tokenizer`、相簿熱區與快取上限、歸檔模式、分類規則。換實現（比如換分詞器、換壓縮器）不能違反規則；調引數不改規則，但必須在報告裡記下當次引數，否則兩次結果口徑不同、不可比。
+- 做法：**規則**是契約裡不可協商的不變數——字首凍結、B 只追加、C 放 D 之後、傳送前必須 `sent ≤ limit`、證據不在賬不入卡、失敗預設停發。**實現**是 harness 裡可調的部分——`cap`、`limit = cap / max(1+margin, calib_ratio)`、`soft/low` 水位、`--tokenizer`、相簿熱區與快取上限、歸檔模式、分類規則。換實現（比如換分詞器、換壓縮器）不能違反規則；調引數不改規則，但必須在報告裡記下當次引數，否則兩次結果口徑不同、不可比。
 - 不承諾：引數不同即口徑不同；舊 run 不追改；報告必須寫當次引數與 harness hash。
 
 **⑥ 本地使用者態優先**
@@ -143,7 +143,7 @@
 ### 3.1 每一段誰能改、活多久
 
 **A 穩定字首**
-- 內容：System Prompt + 規範化工具表（按 name 排序、canonical JSON、UTF-8 NFC，無時間戳/輪數/心情）。
+- 內容：System Prompt + 規範化工具表（按 name 排序、canonical JSON、UTF-8 NFC，無時間戳、輪數、心情）。
 - 生命週期：整個會話。
 - 規則：只允許顯式換字首，生成新的 `prefix_manifest_hash`。
 - 與快取：快取根基；位元組凍結才可能命中。
@@ -170,7 +170,7 @@
 - 生命週期：當前 run（run-ephemeral）。
 - 規則：run 內只追加、成對出現、保持時序。
 - 與快取：在 D 之後；run 結束再歸檔。
-- 關於時間戳 / 思考鏈：當前 R_t 是樁、尚未實現；harness 的訊息只存 `role/text`，**不存時間戳、不存 chain-of-thought**，所以沒有“工具呼叫的時間上下文”會被重讀。設計上，未來接工具時也只把工具名 + 結果文字放進 R_t（思考鏈預設只落冷日誌/事件，不進 B）；如果宿主提供鏈式思考，走“完整度優先”原則——冷日誌留完整版，進 B 的只留可驗證結果。
+- 關於時間戳 / 思考鏈：當前 `R_t` 是樁，尚未實現；harness 的訊息只存 `role/text`，**不存時間戳、不存 chain-of-thought**，所以沒有“工具呼叫的時間上下文”會被重讀。設計上，未來接工具時也只把工具名 + 結果文字放進 R_t（思考鏈預設只落冷日誌/事件，不進 B）；如果宿主提供鏈式思考，走“完整度優先”原則——冷日誌留完整版，進 B 的只留可驗證結果。
 
 不變數（完整版見契約 §2.2）：
 
@@ -181,18 +181,18 @@
 
 ### 3.2 出口裁剪流程：一次請求究竟做了什麼
 
-harness 裡它不是 HTTP 服務，而是每次呼叫模型前的一段同步函式鏈；如果將來包成介面卡，等價介面只有“輸入 → 判定 + 輸出”：
+harness 裡它不是 HTTP 服務，而是每次呼叫模型前的一段同步函式鏈；如果將來包成適配器，等價介面只有“輸入 → 判定 + 輸出”：
 
 ```text
-輸入： A(system, tools) · B(history) · D0(本輪輸入+圖片摘要) · state_card · cap · 策略(soft/low/margin/degrade 階梯)
-輸出： {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
+輸入：A(system, tools) · B(history) · D0(本輪輸入 + 圖片摘要) · state_card · cap · 策略(soft/low/margin/degrade 階梯)
+輸出：{send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
      | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: 事件行}
 ```
 
 一次呼叫按順序走 6 步（對應 `harness.py` 主迴圈）：
 
 1. **拼候選**：`sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)`；`D_eff` 是 D0 加上本輪臨時塊（回查 / 圖片檢索 / 原圖細讀，均 ≤ 各自上限且 ≤ 本輪餘量）。`raw_tokens` 記錄裁剪前的量。**當前無工具，`R_t` 是樁（`R_TAIL_EST = 0`）；實現 `R_t` 後必須把 `est(R_t)` 同時計入 `sent_now`、`plan_fold` 與 Guard，否則工具尾會漏預算。**
-2. **可行性**：`prefix + D0 + 最小卡（金丝雀）` 必須裝進 `soft` 並給 B 留 `B_RESERVE=40`；裝不下就是配置不可行（`cap_too_tight_for_compaction`），不會每輪空轉；有升級策略時可 `escalate_cap`（受 `--max-escalations` 與 `2×cap` 硬頂），否則停。
+2. **可行性**：`prefix + D0 + 最小卡（金丝雀）` 必須裝進 `soft`，並給 B 留 40 tokens（`B_RESERVE = 40`）；裝不下就是配置不可行（`cap_too_tight_for_compaction`），不會每輪空轉；有升級策略時可 `escalate_cap`（受 `--max-escalations` 與 `2×cap` 硬頂），否則停。
 3. **要不要壓**（`cap_hard` / `econ_gate` / `below_gate`）：
    - `sent_now > limit` → **`cap_hard`：強制觸發**，不看經濟學，從最舊的 B 輪次開始折：原文寫入冷日誌、要點寫入狀態卡，一次壓到 `low`（或 B 空）；
    - `sent_now ≥ soft` → 過經濟學門禁：`(H−L)·d·R_剩余 > H·coeff` 才 `econ_gate`，否則 `below_gate` 頂著。
@@ -202,7 +202,7 @@ harness 裡它不是 HTTP 服務，而是每次呼叫模型前的一段同步函
 
 硬約束（任何一步失敗都不傳送）：`sent ≤ limit` 是傳送前本地估算的硬上限；真實 usage 超出 `cap` 記 `cap_exceeded_by_real_usage`，不銷燬記錄。
 
-**預算口徑**：`--budget-tokens` 只是**主對話預算**（只累計主對話成功響應 usage，不含視覺呼叫）；視覺呼叫單列 `vision{}` / `totals.vision_*`，次數硬帽為每張新圖摘要 1 次（同圖去重不重調）+ 整 run 原圖細讀 ≤ `--image-max-views`（預設 8；發起即佔名額）。真實總賬 = 主對話 + 視覺，報告必須分列並求和，不能只看 `--budget-tokens`（見 §8）。`--budget-tokens` 實現為**輪前閘**（每輪傳送前看累計 `prompt+completion`，達到即停），最後一輪可能把累計推過線（超出 ≤ 單輪 usage），不是精確到 token 的硬帽。
+**預算口徑**：`--budget-tokens` 只是**主對話預算**（只累計主對話成功響應 usage，不含視覺呼叫）。視覺呼叫單列 `vision{}` / `totals.vision_*`，次數硬帽為每張新圖摘要 1 次（同圖去重不重調）+ 整 run 原圖細讀 ≤ `--image-max-views`（預設 8；發起即佔名額）；真實總賬 = 主對話 + 視覺，報告必須分列並求和，不能只看 `--budget-tokens`。`--budget-tokens` 實現為**輪前閘**（每輪傳送前看累計 `prompt+completion`，達到即停），最後一輪可能把累計推過線（超出 ≤ 單輪 usage），不是精確到 token 的硬帽。
 
 ### 3.3 什麼時候壓縮：算賬，不是到點就壓
 
@@ -220,7 +220,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - 狀態卡硬上限 `min(cap·0.35, 可壓縮空間 / 2)`，下限 80 tokens；金絲雀永不裁；其餘按 `未決阻塞 > 路徑/ID/數字 > 最近變更 > 敘述` 填滿。
 - 拆分“傳送前估算”與“傳送後真實”：`sent_tokens` 是本地估算，另記 API 返回的 `api_prompt_tokens` 與偏差；`calib.max_ratio` 用最近視窗內的最大偏差比自適應收緊 `limit`。
 
-> 現狀：以上佈局、壓縮、Guard 在 `experiments/harness.py` 裡已實現，並由 118 條單測（7 個套件）與 9 個有狀態 run 的 `verify 11/11` 固定（`strict350` 第 1 輪停發、無 `state.json`，不計入 verify）。`R_t` 工具尾在最小 harness 中留樁（不調真實工具）；`src/` 目錄（介面卡、後臺摘要、子代理等）尚未開始，契約 §11 是規劃。
+> 現狀：以上佈局、壓縮、Guard 在 `experiments/harness.py` 裡已實現，並由 118 條單測（7 個套件）與 9 個有狀態 run 的 `verify 11/11` 鎖住（`strict350` 第 1 輪停發、無 `state.json`，不計入 verify）。`R_t` 工具尾在最小 harness 中留樁（不調真實工具）；`src/` 目錄（適配器、後台摘要、子代理等）尚未開始，契約 §11 是規劃。
 
 ---
 
@@ -243,7 +243,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 
 ### 原則 3：外接記憶，不把模型當硬碟
 - **具體做法**：熱上下文 / 狀態卡 + 摘要 / 冷日誌三層；舊原文落 `cold.jsonl`，按指標回查，片段 ≤ 500 tokens 且僅本輪。
-- **現在拿什麼證明**：`t1000` 冷日誌 probe 開注入 4/4 命中，`--recall-max-tokens 0` 重跑 0/4（消融；快照 `experiments/runs_ablation/t1000_norecall`，4/4 `recalled=false, in_answer=false`）；仍是 mock。
+- **現在拿什麼證明**：`t1000` 冷日誌 probe 開啟注入 4/4 命中，`--recall-max-tokens 0` 重跑 0/4（消融；快照 `experiments/runs_ablation/t1000_norecall`，4/4 `recalled=false, in_answer=false`）；仍是 mock。
 - **最常見的偷懶做法**：歷史全塞；或檢索結果一輪輪迴流，越查越胖。
 - **系統裡擋它的東西**（對應到具體欄位）：
   1. **回查只發生在 probe 輪**（`kind == "probe"`），普通輪不檢索；觸發時 `allowed = min(--recall-max-tokens, limit − base0 − B_RESERVE)`，每條片段按 `est(snippet)+2` 預扣，扣不動就跳過並列進 `skipped_budget`；拼好的塊總長 `injected_tokens` 記入事件。
@@ -258,12 +258,12 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - **最常見的偷懶做法**：把本地估算寫成 `usage`；缺欄位填 0；自己算“等效命中率 = 假設命中 / 估算 tokens”。
 - **系統裡擋它的東西**：`usage_source` 只可能是 `simulated`（mock）或 `api_usage`（真實）；`reconcile()` 僅在 `api_usage` 時填 `api_prompt_tokens`/`deviation_*`；`extract_cached()` 找不到欄位就返回 `(None, None)`，事件寫 `cached_tokens: null`；`calib` 只使用 `api_prompt_tokens` 算出的 ratio（mock 的 ratio 恆 1.0）。
 - **出現什麼就算違約**：報告裡 `api_prompt_tokens` 非空但 `usage_source ≠ api_usage`；把 `MISSING` 寫成 0；用 `simulated` 數字算“命中率”。
-- **為什麼叫“自證閉環”**：自己裁剪、自己估算、自己驗收，三者都是自己 → 結論沒有外部錨點。GSA 的做法是至少留一個外部錨點：API 返回的真實 `usage`；沒有這個錨點時寧可寫 MISSING 也不自我認定。
+- **為什麼叫“自證閉環”**：自己裁剪、自己估算、自己驗收，三件事都是自己做的 → 結論沒有外部錨點。GSA 的做法是至少留一個外部錨點：API 返回的真實 `usage`；沒有這個錨點時寧可寫 MISSING 也不自我認定。
 
 ### 原則 5：Fail-Closed 但有邊界
 - **具體做法**：超預算、字首不匹配、配置不可行 → 停發或顯式降級，絕不靜默回退完整歷史；每步降級單列記賬。
 - **現在拿什麼證明**：`--degrade stop` 下 `strict350` 第 1 輪判 `cap_too_tight_for_compaction` 並停止；`prefix_changed` 直接 `stop`。
-- **最常見的偷懶做法**：出錯時靜默回退到“全歷史直髮”，看起來還能聊。
+- **最常見的偷懶做法**：出錯時靜默回退到“全歷史直發”，看起來還能聊。
 - **系統裡擋它的東西**：Guard 階梯 `trim_card → escalate_cap（受 --max-escalations 與 2×cap 硬頂）→ stop`；字首 hash 變直接 `stop`；`blocked` 計數與事件 `guard_ok:false`。
 - **出現什麼就算違約**：`degraded` 無記錄卻繼續傳送；或該停時沒停。
 
@@ -307,7 +307,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - 實際是：只有 Phase 0 的最小實驗 harness（`experiments/`，mock 模式跑通管道，7 個套件 118 條單測）+ 一個 5 個命令的 CLI（`run / status / verify / export / import`）；`src/` 未開始，`R_t` 是樁。
 - 如果你要的是那個：生產可用的外殼還沒有，這是 Phase 1–3 的事。
 
-**四個自查，判斷它是不是寫給你的：**
+**四個自查：這套東西是不是寫給你的？**
 
 - 你正在做**本地長會話 / 跨宿主會話續接**，並且想要一個能逐輪審計的出口 → 是目標讀者；先讀 §3 與契約 §2，再 `cd experiments && python3 tests_p0.py`，以及 10 輪 mock smoke（命令見 [`experiments/README.md`](experiments/README.zh-TW.md)）。
 - 你只想要**更省 token 的壓縮演算法** → 不該看這裡；GSA 不做壓縮，壓縮器是可插拔的一環。
@@ -330,12 +330,12 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 
 **Phase 2：記憶與恢復**
 - 目標：冷日誌抽硬事實、摘要證據錨定、索引 / 備份 / 恢復、子代理限長回傳。
-- 現狀：冷日誌回查 + 證據錨定已做（mock 4/4 vs 0/4 消融，快照 `experiments/runs_ablation/t1000_norecall`）；後臺蒸餾、子代理未開始。
+- 現狀：冷日誌回查 + 證據錨定已做（mock 4/4 vs 0/4 消融，快照 `experiments/runs_ablation/t1000_norecall`）；後台蒸餾、子代理未開始。
 - 出口判據：金絲雀與冷日誌 probe 能回取；中斷可續、不重複扣費。
 
 **Phase 3：工程外骨骼**
 - 現狀：未開始。
-- 目標：多介面卡、黃金集迴歸（30–50 條長會話）、多 SA 編排（**目前不作研究方向**，先留介面）。
+- 目標：多適配器、黃金集迴歸（30–50 條長會話）、多 SA 編排（**目前不作研究方向**，先留介面）。
 - 出口判據：僅在前置驗證透過後。
 
 **發版門禁**：修完阻斷最小閉環的 P0 + 跑出真實 `usage`，即發 `v0.1-alpha`；不要求修完所有已知 bug。
@@ -348,14 +348,14 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - **verify 口徑**：11 條裡，第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過；無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）。**11/11 不等於每條都在該 run 上被實質觸發。**
 - **消融快照**：`experiments/runs_ablation/t1000_norecall` 單獨存放（verify 11/11，不混入 `runs/` 主清單）。
 - **入口**：`experiments/cli.py`，命令為 `run / status / verify / export / import`。
-- **快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫比。
+- **快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫向對比。
 
 **版本做過的改動（全部 mock 證據）**
 
-- **v1.1–v1.2**：4 個 P0：經濟學門禁與狀態卡硬預算、真實 usage 對賬、冷日誌回查、Guard 降級出口；補 AB 字首連續性、滾動視窗標定、cached 多供應商對映、回查硬上限與 untrusted 標記、cap 升級硬頂、狀態卡 `fact_id / evidence_hash` 錨定 + 拒入、單寫鎖與崩潰恢復、`--tokenizer tiktoken`、冷日誌專屬 probe 與 `--recall-max-tokens 0` 消融。證據：`tests_p0.py`；`tight500` / `t50` / `t1000` / `strict350`。
+- **v1.1–v1.2**：做了 4 個 P0——經濟學門禁與狀態卡硬預算、真實 usage 對賬、冷日誌回查、Guard 降級出口；另補了 AB 字首連續性、滾動視窗標定、cached 多供應商對映、回查硬上限與 untrusted 標記、cap 升級硬頂、狀態卡 `fact_id / evidence_hash` 錨定 + 拒入、單寫鎖與崩潰恢復、`--tokenizer tiktoken`、冷日誌專屬 probe 與 `--recall-max-tokens 0` 消融。證據：`tests_p0.py`；`tight500` / `t50` / `t1000` / `strict350`。
 - **v1.2.1**：曾加 `--provider mimo` 預設；**v1.8 起已退役**，在 `mock` 之外統一為 `openai / anthropic` 兩個通用協議預設（MiMo 等相容端點用 `--provider openai` + 環境變數照常接）。證據：未發過真實請求。
 - **v1.3–v1.5**：圖片：原圖不進請求、摘要常駐（v1.3）→ 同輪多圖合成有界圖片集（v1.4）→ 相簿常駐磁碟 + `image_find` 找回（v1.5）。證據：`tests_image` 11 / `tests_image_set` 8 / `tests_image_album` 9；`imgdemo` / `setdemo` / `albumdemo`。
-- **v1.6–v1.7**：相簿有界：語義表落盤不進上下文、熱區 64、原圖 96 + 按錶轉述（v1.6）→ 表按 `cat` 分類分割槽、先目錄再讀單類（v1.7）。完整說明見下面「你的圖片去了哪裡？」一節。證據：`tests_image_table` 11 / `tests_image_cats` 10；`gcdemo` / `catsdemo`。
+- **v1.6–v1.7**：相簿有界：語義表落盤不進上下文、熱區 64、原圖 96 + 按表轉述（v1.6）→ 表按 `cat` 分類分區、先目錄再讀單類（v1.7）。完整說明見下面「你的圖片去了哪裡？」一節。證據：`tests_image_table` 11 / `tests_image_cats` 10；`gcdemo` / `catsdemo`。
 - **v1.8**：provider 預設改為 OpenAI Chat Completions + Anthropic Messages（`openai / anthropic`，usage 歸一、cached 欄位對映保留）；相簿新增 `--album-purge-mode archive`（超快取原圖移入 `images/archive/` 不刪，可回看/可匯出）；補重啟首輪連續性測試、歸檔測試與文件。證據：`tests_p0` 61 條、`tests_image_table` 12 條；9 個有狀態 run 複驗 11/11（`strict350` 無 `state.json` 不計）。
 
 **千輪模擬是怎麼做的**（`experiments/gen_tasks.py` + `harness.py`）
@@ -363,7 +363,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 1. **造題**：固定種子生成 1000 輪單一長期專案（伺服器遷移臺賬），每行一輪 JSON：`{turn, kind, text, ...}`。其中有 5 條金絲雀埋點（T1 備份目錄、T20 埠、T100 聯絡人、T300 回滾視窗、T500 凍結日），5 個金絲雀查詢輪（**T10/110/310/600/1000**，查詢輪都在對應埋點之後：T110 晚於 T100、T310 晚於 T300，不會同輪既寫卡又作答），4 個冷日誌 probe（T450/700/850/950，問的是早被摺疊、只在 `cold.jsonl` 的舊臺賬編號），其餘是 10 類臺賬欄位迴圈（web 節點、備份任務、nginx 埠……每輪編號唯一）。生成器同時寫 `canary.json`（含 `tasks_sha256`），題目改動即驗出來。
 2. **跑**：`harness.py` 用同一個主迴圈跑 mock provider：`call_mock` 不呼叫任何 API，按本輪實際拿到的片段（狀態卡 / 回查塊）回顯答案；`usage` 由本地估算得出（`usage_source=simulated`），`cached_tokens` 恆 `None`（MISSING）。所以它測的是**管道與賬本**，不是模型能力。
 3. **驗**：每題都落 `events.jsonl`（逐輪 `raw/sent/limit/folds/ab_continuity/recall/probe`）與 `state.json`；`cli verify` 11 條檢查是否超限、是否只在壓縮輪 rebuild、金絲雀是否錨定、圖片/相簿賬本是否一致。
-4. **對照**：`t1000` 1000 輪 = 摺疊 1994 條 / **379 次壓縮事件**、`extend` **620** / `rebuild` **375**（另 1 次 first、4 次 same）、最大 `sent` **694/727**；冷日誌 probe 開注入 4/4 命中、`--recall-max-tokens 0` 時 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**這些全是模擬數字，不是真實 API 證據。**
+4. **對照**：`t1000` 1000 輪裡：**摺疊 1994 條、379 次壓縮事件**；`extend` **620** 次、`rebuild` **375** 次（另有 1 次 first、4 次 same）；最大 `sent` **694/727**；冷日誌 probe 開啟注入 4/4 命中、`--recall-max-tokens 0` 時 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**這些全是模擬數字，不是真實 API 證據。**
 
 **下一步是 real50**：在此之前本倉庫沒有任何真實 API 數字，`cached` 與 `api_prompt_tokens` 一律記 MISSING。對照、指標與通過門檻已預註冊在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md)（寫於跑真實 key 之前，外部截圖只作參考案例、不得當 GSA 成績）。
 
@@ -393,7 +393,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
                                        兩種都是 ≤ 200 tokens、整 run ≤ 8 次、用完即棄
 ```
 
-**這裡的“摘要”是誰寫的？** 不是 harness 另寫一套總結：mock 模式用任務裡的 `caption`（`summary_source="fixture"`，明說不是模型）；真實模式在收圖那一刻呼叫視覺模型（`call_vision`）生成 ≤80 tokens 的文字摘要（`summary_source="vision"`）。模型本來能看圖，但原圖不可能每輪重發——把“模型這次看圖得到的結論”快取成文字，才是每輪只帶 0 位元組原圖的前提；需要看細節時再用 `image_probe` 讓模型重新看原圖。兩步不重複：摘要負責“記得有這張圖 + 關鍵事實”，細讀負責“現在回答這個具體問題”。
+**這裡的“摘要”是誰寫的？**——不是 harness 另寫一套總結：mock 模式用任務裡的 `caption`（`summary_source="fixture"`，明說不是模型）；真實模式在收圖那一刻呼叫視覺模型（`call_vision`）生成 ≤80 tokens 的文字摘要（`summary_source="vision"`）。模型本來能看圖，但原圖不可能每輪重發——把“模型這次看圖得到的結論”快取成文字，才是每輪只帶 0 位元組原圖的前提；需要看細節時再用 `image_probe` 讓模型重新看原圖。兩步不重複：摘要負責“記得有這張圖 + 關鍵事實”，細讀負責“現在回答這個具體問題”。
 
 ### 每一步的硬上限
 
@@ -407,11 +407,13 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 
 **image_find**：命中的少數幾行，僅本輪。上限：目錄 ≤ 120；命中塊 ≤ 160（top-5），單行 ≤ 30。落盤：不寫 history / cold / 狀態卡，下一輪即消失。
 
-**image_probe**：原圖細讀，或錶行轉述，僅本輪。上限：≤ 200 tokens（且 ≤ 本輪餘量）；整 run ≤ 8 次。落盤：不寫回任何歷史。
+**image_probe**：原圖細讀，或表行轉述，僅本輪。上限：≤ 200 tokens（且 ≤ 本輪餘量）；整 run ≤ 8 次。落盤：不寫回任何歷史。
 
 **一次主對話請求裡到底帶什麼**（`[A 穩定前綴] [B 已提交歷史] [D0 本輪輸入 + 摘要] [C 狀態卡]`）：原圖位元組 **0**（每個事件 `images.bytes_sent` 恆為 0，專指主對話文字請求）；狀態卡裡 **0 條** `att://`；語義表 **0 行**——只有 `image_find` 那一輪，命中的那幾行才以有界塊出現在 D 裡。
 
-**視覺呼叫是另外的請求，單獨記賬**：真實模式下收圖摘要（`summarize_image`）和 `image_probe` 細讀會呼叫視覺模型，這兩次呼叫**必然帶圖片位元組**，但它們是獨立 HTTP 請求，不經過主對話出口裁剪：圖片位元組與本次 usage 記在事件 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` 與累計 `state.totals.vision_*`，**不混入主對話的 `sent_tokens` / `cap` / `usage` / `--budget-tokens`**。**`--budget-tokens` 是主對話預算，不是總預算**：它只累計主對話成功響應 usage。視覺呼叫有獨立次數帽（每張新圖摘要 1 次，同圖去重不重調；原圖細讀整 run ≤ `--image-max-views`，預設 8；發起即佔名額）和獨立賬 `vision{}` / `totals.vision_*`，按平臺視覺價目另算；真實跑的報告必須把主對話與 `totals.vision_total_tokens` 分列並給出合計，當前沒有 token 級視覺硬帽（`--vision-budget-tokens` 未實現，圖量大時再補）。mock 下這兩步讀 fixture caption / `image_detail`，`vision.calls=0`；真實視覺分支尚未跑過。 計數口徑：`totals.image_views` 是**發起**回看次數（含失敗嘗試），`vision.calls` 是**成功**呼叫視覺模型次數；真實模式下失敗嘗試會讓 `image_views > vision.calls`，屬預期，不是賬本矛盾。
+**視覺呼叫是另外的請求，單獨記賬**：真實模式下收圖摘要（`summarize_image`）和 `image_probe` 細讀會呼叫視覺模型，這兩次呼叫**必然帶圖片位元組**，但它們是獨立 HTTP 請求，不經過主對話出口裁剪：圖片位元組與本次 usage 記在事件 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` 與累計 `state.totals.vision_*`，**不混入主對話的 `sent_tokens` / `cap` / `usage` / `--budget-tokens`**。**`--budget-tokens` 是主對話預算，不是總預算**：它只累計主對話成功響應 usage。視覺呼叫有獨立次數帽（每張新圖摘要 1 次，同圖去重不重調；原圖細讀整 run ≤ `--image-max-views`，預設 8；發起即佔名額）和獨立賬 `vision{}` / `totals.vision_*`，按平臺視覺價目另算；真實跑的報告必須把主對話與 `totals.vision_total_tokens` 分列並給出合計，當前沒有 token 級視覺硬帽（`--vision-budget-tokens` 未實現，圖量大時再補）。mock 下這兩步讀 fixture caption / `image_detail`，`vision.calls=0`；真實視覺分支尚未跑過。
+
+**計數口徑**：`totals.image_views` 是**發起**回看次數（含失敗嘗試），`vision.calls` 是**成功**呼叫視覺模型次數；真實模式下失敗嘗試會讓 `image_views > vision.calls`，屬預期，不是賬本矛盾。
 
 ### 相簿越攢越大，為什麼不爆
 
@@ -421,17 +423,17 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 
 **機制二：熱區**
 - 數值：最近 **64** 條。
-- 效果：`state.images` 恆定 ≤ 64 條（≈ 29 KB），`state.json` 不再隨相簿張數線性漲。
+- 效果：`state.images` 恆定 ≤ 64 條（≈ 29 KB），`state.json` 不再隨相簿張數線性增長。
 
 **機制三：原圖快取**
 - 數值：最近 **96** 張。
-- 效果：更老的原圖預設刪掉、**保留錶行**（狀態 `purged`）；也可用 `--album-purge-mode archive` 改為移入 `images/archive/`（不刪原圖，回看可讀歸檔）。釋放磁碟 vs 保原圖，是一個顯式選擇（見 §10.5）。
+- 效果：更老的原圖預設刪掉、**保留表行**（狀態 `purged`）；也可用 `--album-purge-mode archive` 改為移入 `images/archive/`（不刪原圖，回看可讀歸檔）。釋放磁碟 vs 保原圖，是一個顯式選擇（見 §10.5）。
 
-**機制四：分類分割槽**
+**機制四：分類分區**
 - 數值：值班 / 告警 / 釋出 / 監控 / 其他。
-- 效果：先 `mode=cats` 看目錄（每類一行），再 `cat=<類>` **只開啟那一個分割槽檔案**；`rows_scanned` 只計該類。
+- 效果：先 `mode=cats` 看目錄（每類一行），再 `cat=<類>` **只開啟那一個分區檔案**；`rows_scanned` 只計該類。
 
-舊版本 run 相容：v1.6 的單表 `album.tsv` 續跑時自動遷成分割槽（舊檔案留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的舊 run 也自動遷表；無表的舊快照 `verify` 仍 11/11。
+舊版本 run 相容：v1.6 的單表 `album.tsv` 續跑時自動遷成分區（舊檔案留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的舊 run 也自動遷表；無表的舊快照 `verify` 仍 11/11。
 
 ### 示例：三張圖（mock fixture）
 
@@ -459,15 +461,15 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 
 **albumdemo**（126 輪，v1.5 相簿快照）：120 張 + 4 次檢索查詢（3 次命中、1 次查不到）+ 1 次回看；狀態卡 0 條 `att://`；最大 sent 698/727；`AB-097`→`img-97`（106/160）、`#42`→`img-42`（107/160）、`回滚窗口 48h` 命中 5 展開 2（155/160）、`火星探测计划` 查不到。
 
-**gcdemo**（127 輪，v1.6 單錶快照，verify 走舊佈局相容）：120 行；熱區 64 / 冷 32 / 清原圖 24；表 200 資料行 46.7 KB；原圖 96 張 18.1 KB；`state.json` 75.8 KB（`images` 28.8 KB，v1.5 為 45.4 KB）；最大 sent 714/727；T127 已清理的 `img-1` 走錶轉述 120/200 tokens。
+**gcdemo**（127 輪，v1.6 單表快照，verify 走舊佈局相容）：120 行；熱區 64 / 冷 32 / 清原圖 24；表 200 資料行 46.7 KB；原圖 96 張 18.1 KB；`state.json` 75.8 KB（`images` 28.8 KB，v1.5 為 45.4 KB）；最大 sent 714/727；T127 已清理的 `img-1` 走表轉述 120/200 tokens。
 
-**catsdemo**（127 輪，v1.7 分類分割槽：3 類）：釋出 50 / 值班 45 / 告警 25；T121 目錄 99/120（`rows_scanned=0`）、T122 值班 159/160（掃 45）、T123 釋出 156/160（掃 50）、T124 告警最近 124/160（掃 25）、T125 全庫 141/160（分佈 3 類）；最大 sent 671/727；`state.json` 77.9 KB（`images` 29.0 KB）；`album/` 3 個分割槽 + 索引共 48.4 KB（索引 178 B；資料行 200）。
+**catsdemo**（127 輪，v1.7 分類分區：3 類）：釋出 50 / 值班 45 / 告警 25；T121 目錄 99/120（`rows_scanned=0`）、T122 值班 159/160（掃 45）、T123 釋出 156/160（掃 50）、T124 告警最近 124/160（掃 25）、T125 全庫 141/160（分佈 3 類）；最大 sent 671/727；`state.json` 77.9 KB（`images` 29.0 KB）；`album/` 3 個分區 + 索引共 48.4 KB（索引 178 B；資料行 200）。
 
 ### 邊界（不能吹的部分）
 
 - **全是 mock**：摘要與細讀來自任務裡的 `caption` / `image_detail`（`summary_source="fixture"`），不是視覺模型認出來的；真實視覺分支（`--provider openai|anthropic`）只寫了請求構造與獨立記賬欄位（`images.vision` / `totals.vision_*`），沒跑過。上面的“0 位元組”指主對話文字請求的賬本保證（`images.bytes_sent`），視覺呼叫本身另記；真實 API 尚未實測。
 - **檢索是關鍵詞不是語義**：`keys` 與 `image_find` 用確定性關鍵詞打分（ASCII 詞 + 中文二元組，編號串精確命中加分），同義改寫查不到；`cat` 按規則先命中先得，不是聚類，分錯不會自動糾正（仍可全庫檢索）。
-- **表只增不刪**：沒有刪圖 / 歸檔介面；原圖預設有上限（96，超出預設刪；`--album-purge-mode archive` 則是移入歸檔目錄）；錶行一直保留。
+- **表只增不刪**：沒有刪圖 / 歸檔介面；原圖預設有上限（96，超出預設刪；`--album-purge-mode archive` 則是移入歸檔目錄）；表行一直保留。
 - **刪了原圖只剩一行**：預設 `delete` 模式下 `purged` 行只能按摘要轉述，回答不了摘要之外的細節；要保細節就用 `archive` 模式。
 - **表格不存原圖**：見 §10.6——表是文字賬本，存的是 `sha256` 與 `blob` 指標，不是畫素。
 - 細節、引數、事件欄位與每一條測試的斷言見 [`experiments/README.md`](experiments/README.zh-TW.md) 與協議 [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.zh-TW.md)。
@@ -493,7 +495,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - 現在怎麼處理：不宣稱“安全隔離”，純使用者態；路徑白名單、TOCTOU 等寫入契約已寫，部分尚未實現。
 
 **實現進度**
-- 邊界：程式碼目前只有 `experiments/` 的 harness 與 CLI；`src/` 介面卡、後臺摘要、子代理協議、黃金集都還沒開始；工具尾 `R_t` 是樁（`R_TAIL_EST=0`）；`prefix_hash` 只雜湊 SYSTEM + 工具表，尚未併入 `model_profile` / `adapter_version`，換模型不會觸發 `prefix_changed`。
+- 邊界：程式碼目前只有 `experiments/` 的 harness 與 CLI；`src/` 適配器、後台摘要、子代理協議、黃金集都還沒開始；工具尾 `R_t` 是樁（`R_TAIL_EST=0`）；`prefix_hash` 只雜湊 SYSTEM + 工具表，尚未併入 `model_profile` / `adapter_version`，換模型不會觸發 `prefix_changed`。
 - 現在怎麼處理：契約 §11 / §12 的規劃與現狀分開寫；`verify` 只查已有 run 的賬本一致性，不代表功能完備。
 
 **外部共存**
@@ -501,7 +503,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - 現在怎麼處理：契約 §2.4 寫死“模式二選一”；[RELATED_WORK.md](docs/RELATED_WORK.zh-TW.md) 只記 2026-12-28 快照的公開事實。
 
 **自檢範圍**
-- 邊界：`cli verify` 的 11 條查的是賬本一致性（超限、字首、錨定、圖片、相簿等），不證明回答正確，也不替代真實任務評測；mock 下第 7 條、無圖或無 `rebuild` 輪的部分條目還是空過（11/11 ≠ 每條都被實質觸發）。
+- 邊界：`cli verify` 的 11 條查的是賬本一致性（超限、字首、錨定、圖片、相簿等），不證明回答正確，也不替代真實任務評測；mock 下第 7 條、無圖或無 `rebuild` 輪的部分條目仍為空過（11/11 ≠ 每條都被實質觸發）。
 - 現在怎麼處理：真實 `usage` 的 real50 與後續黃金集才算驗收；probe 的 `in_answer` 只查事實串是否出現，仍需人工看 `answer_excerpt`。
 
 **依賴與執行**
@@ -514,7 +516,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 
 - **不會靜默超發**：每輪傳送前 `sent_est ≤ limit` 是硬閘；剪不動就 `guard_blocked` 停，不退回完整歷史。
 - **不會用錯字首**：`prefix_hash` 不匹配直接停（`prefix_changed`），不會拿新字首冒舊快取。
-- **崩潰只丟當前一輪**：寫序是 `cold → events → 原圖刪/移 → state.json`（`album` 表先落盤，`state.json` 原子替換才是提交點）；啟動 `recover()` 丟掉未提交行與 `.tmp` 殘留、保留 `guard_ok=false` 停發審計事件，依 `totals.folds` 對齊 `cold.jsonl`、對齊 `album/` 未提交分割槽並重建索引，記 `recovery.jsonl`，狀態仍是上一輪完整提交。
+- **崩潰只丟當前一輪**：寫序是 `cold → events → 原圖刪/移 → state.json`（`album` 表先落盤，`state.json` 原子替換才是提交點）；啟動 `recover()` 丟掉未提交行與 `.tmp` 殘留，保留 `guard_ok=false` 停發審計事件；它依 `totals.folds` 對齊 `cold.jsonl`，對齊 `album/` 未提交分區並重建索引，記 `recovery.jsonl`，狀態仍是上一輪完整提交。
 - **重啟後第一輪不炸快取**：`state.json` 裡存著 `last_ab` 與 `prefix_hash`；重啟後重建同一個凍結 A，第一輪請求是 `A+B+D+C`，與上輪 `A+B` 是延長關係（`ab_continuity=extend`），不會把整段歷史重新全價發一遍。若重啟時改了 System Prompt / 工具表 → `prefix_changed` 停，而不是默默換字首。當前 `prefix_hash` 尚未包含模型，換模型不會自動停發，必須顯式交接。`tests_cli.py` 的匯出/匯入/續跑用例已斷言這一條。
 - **自檢可複核**：`cli verify` 11 條 + 118 條單測；真實長跑前先 `export` 一份快照，壞了可回滾。
 - **仍缺的**：啟動前 `doctor` 自檢、執行時 watchdogs、磁碟損壞冗餘；這些是後續要補的，當前靠“停 + 快照 + verify”兜底。
@@ -531,7 +533,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 8. 細讀不快取（每次 `image_probe` 重新讀，受 8 次上限約束）；摘要錯字隨文字進 B。
 9. 圖片集只按同輪合併；未展開成員只有 id + 指標，跨輪不自動歸集。
 10. 相簿檢索是關鍵詞不是語義（無向量、無同義改寫），top-k 外命中不出現。
-11. 表只增不刪（無刪圖 / 忘掉介面）、錶轉述只有一句摘要；原圖可歸檔但錶行不刪。
+11. 表只增不刪（無刪圖 / 忘掉介面）、表轉述只有一句摘要；原圖可歸檔但表行不刪。
 12. 分類是規則不是聚類（關鍵詞先命中先得），目錄 120 tokens / 8 類，類多會截斷。
 13. 歸檔模式預設關閉（預設仍 `delete`），archive 不壓縮、不解壓縮，磁碟隨原圖總數增長。
 
@@ -596,7 +598,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - 安裝/首次接入時，由**使用 GSA 的 Agent 主動問一次**：“是否在這個客戶端啟用 GSA？”。使用者點“不啟用”→ 客戶端按原樣工作，GSA 不注入 system、不記錄、不裁剪。
 - 開關與壓縮等系統工具放在**同一頁**（“系統工具 / 上下文設定”那類頁面），隨時可關；關掉即回到未啟用行為，已產生的本地狀態保留但不繼續寫。
 - **取消/關閉前的警告彈窗**：對話進行中（已產生 GSA 狀態或快取）點關閉時，必須先彈窗警告“可能導致快取爆炸”，再讓使用者確認。原因寫清楚：關閉後不再裁剪，後續輪次回到全量上下文，輸入會一路回漲；重新開啟時前綴（system/工具表注入）變化，原有前綴快取整體失效、需按全價重建一次。彈窗只給兩個選擇：**「保持啟用（預設）」** / **「確認關閉（僅本次工作階段，不再寫狀態）」**。點關閉、按 Esc、點遮罩或逾時一律按“保持啟用”處理，絕不預設關閉；同一工作階段確認一次後不再重複彈；選擇寫入事件（`gsa_disabled`，含 `user_confirm`、`reason`）供稽核。無頭/自動化模式**禁彈窗**：拒絕關閉並記日誌（非零退出），不允許靜默關閉。
-- **手滑與生效時點**：點「關閉」只打開警告彈窗，開關狀態不變；只有點「確認關閉」且彈窗關閉的那一刻才真正切換。**本輪是否走 GSA，由該輪傳送前讀取到的最終開關狀態單點決定**：最終仍是啟用（未確認、取消、Esc、遮罩、逾時）→ 本輪照常走 GSA，手滑不算數；最終確為關閉 → 本輪按未啟用行為直髮（不注入、不裁剪、不記錄，事件標 `gsa: off`），既有本地狀態保留；同一輪內不因中途切換改道。若本輪 GSA 請求已按啟用狀態發出，關閉不追回本輪（已發出請求無法撤回），本輪按原路徑完成，從下一輪起生效；重新開啟同理，下一輪按最新最終狀態恢復 GSA。取消彈窗不寫 `gsa_disabled`，如需稽核可另記 `gsa_disable_cancelled`。
+- **手滑與生效時點**：點「關閉」只打開警告彈窗，開關狀態不變；只有點「確認關閉」且彈窗關閉的那一刻才真正切換。**本輪是否走 GSA，由該輪傳送前讀取到的最終開關狀態單點決定**：最終仍是啟用（未確認、取消、Esc、遮罩、逾時）→ 本輪照常走 GSA，手滑不算數；最終確為關閉 → 本輪按未啟用行為直發（不注入、不裁剪、不記錄，事件標 `gsa: off`），既有本地狀態保留；同一輪內不因中途切換改道。若本輪 GSA 請求已按啟用狀態發出，關閉不追回本輪（已發出請求無法撤回），本輪按原路徑完成，從下一輪起生效；重新開啟同理，下一輪按最新最終狀態恢復 GSA。取消彈窗不寫 `gsa_disabled`，如需稽核可另記 `gsa_disable_cancelled`。
 - 從未啟用過、或本工作階段尚無任何 GSA 狀態時可免彈窗——本來就沒有可失效的快取與狀態。
 - 與“取消本輪請求”區分：終止已發出的請求走 `docs/V1_CONTRACT.md` §7 的取消傳播（停後續步驟與重試）；關閉 GSA 開關是本節這條彈窗。
 - 不進“首次必彈”的強制引導；不在使用者拒絕後反覆勸說。預設狀態是關閉（或由宿主顯式選擇），不是靜默開啟。
@@ -610,13 +612,13 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 **9.3 GSA 節點（記憶節點）**
 - 主 GSA 在關鍵輪次可打一個**節點**：`{node_id, turn, prefix_hash, card_snapshot, album_index_ref, created_at}`，只讀、不可變（類似 git commit）。
 - 臨時 GSA 建立時可選“從哪個節點分出”：從該節點的狀態卡 + 相簿索引啟動，形成樹狀分支；主 GSA 不受分支影響。
-- 回到主 GSA 就是回主節點；臨時分支要麼丟棄，要麼另存為獨立節點。底層形態就是 §5 說的 DAG 記憶，但現在只做“顯式分支 + 預設不回寫”，不先上覆雜圖資料庫。
+- 回到主 GSA 就是回主節點；臨時分支要麼丟棄，要麼另存為獨立節點。底層形態就是 §5 說的 DAG 記憶，但現在只做“顯式分支 + 預設不回寫”，先不上複雜圖資料庫。
 
 **9.4 出錯時顯式彈窗：可以做，但彈窗本身必須 fail-safe**
 - 觸發：Guard `blocked` / `prefix_changed` / `cap_too_tight_for_compaction` / 狀態損壞等導致 GSA 沒法正常裁剪時，先**停止傳送**，再彈一個非阻斷提示。
-- 內容：一句話原因 + 兩個選擇——**「停止並儲存診斷（預設）」** / **「本次跳過 GSA 直髮（僅本輪，明確標為未治理）」**；不需要第三個按鈕。
+- 內容：一句話原因 + 兩個選擇——**「停止並儲存診斷（預設）」** / **「本次跳過 GSA 直發（僅本輪，明確標為未治理）」**；不需要第三個按鈕。
 - 彈窗自身的坑（已知的“自古彈窗問題多”）：
-  - 超時預設=停止，絕不能預設“繼續直髮”；
+  - 超時預設 = 停止，絕不能預設“繼續直發”；
   - 同一錯誤指紋只彈一次（避免死迴圈彈窗），失敗詳情寫本地日誌；
   - 彈窗失敗/崩潰時不能放行：退回“停 + 寫日誌”，而不是裸發；
   - 無頭/自動化/批處理模式**禁彈窗**，改為非零退出碼 + 日誌；
@@ -629,7 +631,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 ## 10. 常見追問（FAQ）
 
 ### 10.1 Fail-Closed 到底什麼意思？
-“出錯時選擇關閉/拒絕”，而不是“出錯時放行”。例如：本地估算發現這輪無論如何都會超過上限、或者字首 hash 變了——GSA 就**不傳送**這次請求，記錄 `guard_ok:false` 與原因並退出；不會“先發出去再說”。反義 Fail-Open 是“出錯也照發”。程式碼裡的 `--degrade stop` 就是嚴格 Fail-Closed；`prefix_changed` 直接 `stop` 是它最硬的體現。
+就是“出錯時選擇關閉/拒絕”，而不是“出錯時放行”。例如：本地估算發現這輪無論如何都會超過上限、或者字首 hash 變了——GSA 就**不傳送**這次請求，記錄 `guard_ok:false` 與原因並退出；不會“先發出去再說”。反義 Fail-Open 是“出錯也照發”。程式碼裡的 `--degrade stop` 就是嚴格 Fail-Closed；`prefix_changed` 直接 `stop` 是它最硬的體現。
 
 ### 10.2 重啟後第一輪會不會把快取炸掉？
 不會（前提是沒換字首）。重啟只從 `state.json` 讀回狀態：`turn_done`、`history`（B）、`state_card`、`last_ab`、`prefix_hash`、`calib` 都在；重建的凍結 A 與上輪逐位元組相同，第一輪請求是 `A + B + D + C`，對上輪 `A + B` 是 `extend`。如果重啟時改了 System Prompt / 工具表，`prefix_hash` 不匹配 → 直接 `prefix_changed` 停發，而不是用新字首悄悄重算。注意：當前 `prefix_hash` 不含模型，換模型不會自動觸發停發，需顯式交接。測試：`tests_cli.py` 的 `test_export_import_roundtrip_and_resume` 斷言恢復後 T7 的 `ab_continuity == "extend"` 且 `prefix_hash` 與 T6 相同。
@@ -640,11 +642,11 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 ### 10.4 為什麼會有“防自證閉環”這種說法？
 因為“自己估算、自己裁剪、自己判定合格”沒有外部證據，出錯時永遠自洽。GSA 強制留一個外部錨點：API 返回的 `usage`。`sent` 只是傳送前估算；`api_prompt_tokens` 只在 `usage_source=api_usage` 時填；`cached_tokens` 只認 API 欄位，缺就 `MISSING`；標定只吃真實比率。這樣報告裡的數字能被第三方複查，不是“自己給自己發合格證”。
 
-### 10.5 更老的圖刪原圖有悖初衷，怎麼改？
+### 10.5 更老的原圖被刪，與“原圖不丟”的初衷衝突，怎麼改？
 可選項與取捨：
 - **A. 永久不刪**：最符合“原圖不丟”，但 2000 張真實截圖就是幾 GB，和“本地輕量、狀態可搬移”衝突；磁碟無上界。
-- **B. 現預設 `delete`**：超 96 張刪最舊原圖、保留錶行（摘要/編號/標籤還在），回看只能按錶轉述；有界但丟細節。
-- **C. 歸檔 `archive`（v1.8 已實現，`--album-purge-mode archive`）**：超 96 張不刪，只是從熱快取 `images/blobs/` 移到 `images/archive/`；錶行仍標 `purged`（表示不在活躍快取），`image_probe` 可從歸檔讀回原圖；`export` 一併打包；`verify` 查歸檔檔案在盤。磁碟仍會隨原圖總數增長，之後可按配額/壓縮歸檔（如打包 zip/zstd）再治理。
+- **B. 現預設 `delete`**：超 96 張刪最舊原圖、保留表行（摘要/編號/標籤還在），回看只能按表轉述；有界但丟細節。
+- **C. 歸檔 `archive`（v1.8 已實現，`--album-purge-mode archive`）**：超 96 張不刪，只是從熱快取 `images/blobs/` 移到 `images/archive/`；表行仍標 `purged`（表示不在活躍快取），`image_probe` 可從歸檔讀回原圖；`export` 一併打包；`verify` 查歸檔檔案在盤。磁碟仍會隨原圖總數增長，之後可按配額/壓縮歸檔（如打包 zip/zstd）再治理。
 - **D. 分層存**：縮圖 + 原圖歸檔；或把摘要寫得更細，延後必須看原圖的場景。成本是摘要更長，要佔上下文預算。
 - **E. 配額 + 提示**：設每 run 原圖配額，滿了不靜默刪，而是提示匯出或選擇清理；使用者體驗最好，但要多一套 UI/互動。
 
@@ -654,13 +656,13 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 不能直接存畫素。`album/<cat>.tsv` 是文字賬本，一行約 230 位元組；如果塞 base64 原圖，等於把相簿又搬回 TSV：檔案幾百 MB、檢索/壓實時要讀整張圖、匯出包巨大，而且模型在文字裡也“看不見” base64 影像。正確做法是表格只存 `sha256` 和 `blob` 指標（現已如此），畫素放 `images/blobs/` 或 `images/archive/`；需要看細節時 `image_probe` 去讀檔案。想“表格裡能找回原圖”的真實需求，用 §10.5 的 `archive` 模式（指標還在 + 歸檔檔案在盤）解決。
 
 ### 10.7 可以只讀工具呼叫裡的結果、不讀時間上下文和思考鏈嗎？
-當前 harness 的訊息只有 `role/text`，沒有時間戳也沒有思考鏈欄位，所以現在沒有東西可跳。設計上：A 段絕不放時間；B 只放對使用者/任務可見的訊息；`R_t` 計劃只放工具名 + 工具結果；思考鏈預設只歸檔進冷日誌（完整度優先），不隨每輪重發。若宿主只給“帶時間戳的歷史”，介面卡在寫入 B 之前剝掉時間戳，原始版留在本地日誌。**完整度優先**：剝掉的只應是“重發也無用的後設資料”，不是事實內容。
+當前 harness 的訊息只有 `role/text`，沒有時間戳也沒有思考鏈欄位，所以現在沒有東西可跳。設計上：A 段絕不放時間；B 只放對使用者/任務可見的訊息；`R_t` 計劃只放工具名 + 工具結果；思考鏈預設只歸檔進冷日誌（完整度優先），不隨每輪重發。若宿主只給“帶時間戳的歷史”，適配器在寫入 B 之前剝掉時間戳，原始版留在本地日誌。**完整度優先**：剝掉的只應是“重發也無用的後設資料”，不是事實內容。
 
 ### 10.8 多 SA / 向量庫 / WAL / CAS / DAG 到底是什麼，為什麼現在不做？
 見 §5「遠景：那些被畫出來的餅」——逐項有白話解釋。結論：這些不是被否定，而是**目前不作研究方向**；先把 real50 的真實 usage、單會話外殼與黃金集跑出來，再決定哪塊值得投入。
 
 ### 10.9 tiktoken 是什麼？為什麼預設不用它？
-是 OpenAI 開源的分詞器庫，用 BPE 把文字切成 token 並按詞表編號，`cl100k_base` 是常見編碼。GSA 的 `est()` 預設用 `char` fallback（1 字元≈0.6 token 只是兜底常數，不是通用換算；不同模型分詞器不同，Claude 與 GPT 也不一樣），它只是傳送前護欄；真實模式必須靠 API 返回的 `usage` 標定 `calib`。**real50 前 10 輪 `calib` 仍為 1.0，存在低估風險**，要逐輪盯 `deviation_pct` 與 `cap_exceeded_by_real_usage`。`--tokenizer tiktoken` 可用 `cl100k_base` 精確數，但也只作本地估算參考，真實計費仍看 API `usage`。沒裝 `tiktoken` 時 `auto` 自動退回 `char`，不阻塞執行。
+是 OpenAI 開源的分詞器庫，用 BPE 把文字切成 token 並按詞表編號，`cl100k_base` 是常見編碼。GSA 的 `est()` 預設用 `char` fallback（1 字元 ≈ 0.6 token 只是兜底常數，不是通用換算；不同模型分詞器不同，Claude 與 GPT 也不一樣），它只是傳送前護欄；真實模式必須靠 API 返回的 `usage` 標定 `calib`。**real50 前 10 輪 `calib` 仍為 1.0，存在低估風險**，要逐輪盯 `deviation_pct` 與 `cap_exceeded_by_real_usage`。`--tokenizer tiktoken` 可用 `cl100k_base` 精確數，但也只作本地估算參考，真實計費仍看 API `usage`。沒裝 `tiktoken` 時 `auto` 自動退回 `char`，不阻塞執行。
 
 ### 10.10 為什麼叫 General？
 見 §2：按 6 個維度說明通用外殼，不靠「什麼都能幹」的字面意思。
@@ -687,4 +689,4 @@ MIT — 見 [LICENSE](LICENSE)。
 
 ## 寫在最後
 
-至此 readme 完結，如果你在未成型之前就看到了這個，很歡迎您留下寶貴的意見，我是一個高中生，這是我花了一個月構建的框架，接下來一個月我將重點在保證資料真實的情況下驗證是否正確，感謝您看到這裡
+至此，README 完結。如果你在它還沒成型時就看到了這裡，歡迎留下寶貴意見。我是高中生，這是我花一個月搭起來的框架；接下來一個月，我會在保證資料真實的前提下驗證它是否正確。感謝你讀到這裡。

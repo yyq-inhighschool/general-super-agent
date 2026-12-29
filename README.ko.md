@@ -38,7 +38,7 @@
 | 리뷰 코멘트와 조목별 응답(2026-12-29) | [docs/REVIEW-2026-12-29.ko.md](docs/REVIEW-2026-12-29.ko.md) |
 | real50 사전등록 검증 계획(외부 참고 사례·세 비교군·통과 기준) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ko.md) |
 
-> 주: `docs/` 아래 각 문서는 중국어 원문 옆에 전문 번역이 있다: `<이름>.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`; 이 파일은 `.ko.md`를 가리킨다. 이 파일은 `README.md`의 전문 번역이며, 차이가 있으면 중국어 원문이 우선한다.
+> 주: `docs/` 아래 각 문서는 중국어 원문 옆에 전문 번역이 있다. 파일명 `.md` 앞에 언어 접미사를 붙인다(예: `V1_CONTRACT.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`); 이 파일은 `.ko.md`를 가리킨다. 이 파일은 `README.md`의 전문 번역이며, 차이가 있으면 중국어 원문이 우선한다.
 
 ---
 
@@ -184,7 +184,7 @@
 harness에서 이것은 HTTP 서비스가 아니라 모델을 호출하기 전에 도는 동기 함수 체인; 나중에 어댑터로 감싼다면 등가 인터페이스는 "입력 → 판정 + 출력"뿐:
 
 ```text
-입력:  A(system, tools) · B(history) · D0(당턴 입력 + 이미지 요약) · state_card · cap · 정책(soft/low/margin/degrade 사다리)
+입력: A(system, tools) · B(history) · D0(당턴 입력 + 이미지 요약) · state_card · cap · 정책(soft/low/margin/degrade 사다리)
 출력: {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
      | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: 이벤트 행}
 ```
@@ -192,7 +192,7 @@ harness에서 이것은 HTTP 서비스가 아니라 모델을 호출하기 전�
 한 번의 호출은 순서대로 6단계를 거친다(`harness.py` 메인 루프 대응):
 
 1. **후보 조립**: `sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)`; `D_eff`는 D0에 당턴 임시 블록(회조회 / 이미지 검색 / 원본 정독, 각자 상한 이하이며 당턴 여유 이하)을 더한 것. `raw_tokens`는 트리밍 전 양을 기록. **현재 도구가 없고 `R_t`는 스텁(`R_TAIL_EST = 0`); `R_t`를 구현하면 `est(R_t)`를 `sent_now`·`plan_fold`·Guard 모두에 넣어야 하며, 그렇지 않으면 도구 꼬리가 예산에서 빠진다.**
-2. **실행 가능성**: `prefix + D0 + 최소 카드(카나리아)`가 `soft`에 들어가고 B에 `B_RESERVE=40`을 남겨야 한다; 안 들어가면 설정 실행 불가(`cap_too_tight_for_compaction`)이며 공회전하지 않는다; 에스컬레이션 정책이 있으면 `escalate_cap`(`--max-escalations`와 `2×cap` 하드 천장에 제한), 없으면 정지.
+2. **실행 가능성**: `prefix + D0 + 최소 카드(카나리아)`가 `soft`에 들어가고 B에 40토큰(`B_RESERVE = 40`)을 남겨야 한다; 안 들어가면 설정 실행 불가(`cap_too_tight_for_compaction`)이며 공회전하지 않는다; 에스컬레이션 정책이 있으면 `escalate_cap`(`--max-escalations`와 `2×cap` 하드 천장에 제한), 없으면 정지.
 3. **압축할까** (`cap_hard` / `econ_gate` / `below_gate`):
    - `sent_now > limit` → **`cap_hard`: 강제 발화**, 경제성은 보지 않고 가장 오래된 B 턴부터 접는다: 원문은 콜드 로그로, 요점은 상태 카드로, 한 번에 `low`(또는 B 비음)까지;
    - `sent_now ≥ soft` → 경제성 게이트 통과: `(H−L)·d·R_remaining > H·coeff`일 때만 `econ_gate`, 아니면 `below_gate`로 버틴다.
@@ -363,7 +363,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 1. **출제**: 고정 시드로 1000턴의 단일 장기 프로젝트(서버 이전 대장)를 생성, 한 줄 한 턴 JSON: `{turn, kind, text, ...}`. 5개 카나리아 매장(T1 백업 디렉터리, T20 포트, T100 연락처, T300 롤백 창, T500 동결일), 5개 카나리아 조회 턴(**T10/110/310/600/1000**, 각각 해당 매장 이후: T110은 T100 이후, T310은 T300 이후, 같은 턴에 카드 쓰기와 답을 하지 않음), 4개 콜드 로그 probe(T450/700/850/950, 오래전에 접혀 `cold.jsonl`에만 있는 옛 대장 번호를 물음), 나머지는 10류 대장 필드 순환(web 노드, 백업 작업, nginx 포트…… 매 턴 번호 고유). 생성기는 `canary.json`(`tasks_sha256` 포함)도 써서 문제를 바꾸면 검출된다.
 2. **실행**: `harness.py`는 같은 메인 루프로 mock provider를 돌린다: `call_mock`은 API를 전혀 호출하지 않고 그 턴 실제로 얻은 조각(상태 카드 / 회조회 블록)에서 답을 되비춘다; `usage`는 로컬 추정(`usage_source=simulated`), `cached_tokens`는 항상 `None`(MISSING). 따라서 테스트하는 것은 **파이프라인과 장부**이지 모델 능력이 아니다.
 3. **검증**: 각 턴이 `events.jsonl`(턴별 `raw/sent/limit/folds/ab_continuity/recall/probe`)과 `state.json`에 떨어진다; `cli verify` 11조가 상한 초과, 압축 턴에서만 rebuild, 카나리아 닻, 이미지/앨범 장부 일치를 검사.
-4. **대조**: `t1000` 1000턴 = 접기 1994건 / **379회 압축 이벤트**, `extend` **620** / `rebuild` **375**(별도 first 1, same 4), 최대 `sent` **694/727**; 콜드 로그 probe 주입 시 4/4, `--recall-max-tokens 0`이면 0/4(스냅샷 `experiments/runs_ablation/t1000_norecall`). **이 숫자는 모두 시뮬레이션 숫자이며 실제 API 증거가 아니다.**
+4. **대조**: `t1000` 1000턴: **접기 1994건, 압축 이벤트 379회**; `extend` **620**회, `rebuild` **375**회(별도 first 1, same 4); 최대 `sent` **694/727**; 콜드 로그 probe 주입 시 4/4, `--recall-max-tokens 0`이면 0/4(스냅샷 `experiments/runs_ablation/t1000_norecall`). **이 숫자는 모두 시뮬레이션 숫자이며 실제 API 증거가 아니다.**
 
 **다음 단계는 real50**: 그 전까지 이 저장소에는 실제 API 숫자가 전혀 없고, `cached`와 `api_prompt_tokens`는 일률 MISSING으로 기록한다. 비교군·지표·통과 기준은 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ko.md)에 사전등록되어 있다(실제 키 실행 전 작성; 외부 스크린샷은 참고 사례일 뿐 GSA 성적이 아님).
 
@@ -411,7 +411,9 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **메인 대화 요청 하나가 실제로 싣는 것**(`[A 고정 접두사] [B 확정된 이력] [D0 당턴 입력 + 요약] [C 상태 카드]`): 원본 바이트 **0**(각 이벤트의 `images.bytes_sent`는 항상 0, 메인 대화 텍스트 요청을 가리킴); 상태 카드에 `att://` **0건**; 의미 표 **0행** — `image_find` 턴에만 적중한 몇 행이 유한 블록으로 D에 나타난다.
 
-**비전 호출은 별도 요청, 따로 기록**: 실모드에서 받기 요약(`summarize_image`)과 `image_probe` 정독은 비전 모델을 호출하며, 이 두 호출은 **반드시 이미지 바이트를 싣지만** 독립 HTTP 요청이라 메인 대화 출구 트리밍을 거치지 않는다: 이미지 바이트와 이번 usage는 이벤트 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}`과 누적 `state.totals.vision_*`에 기록되고, **메인 대화의 `sent_tokens` / `cap` / `usage` / `--budget-tokens`에 섞지 않는다**. **`--budget-tokens`는 메인 대화 예산이지 총예산이 아니다**: 메인 대화 성공 응답 usage만 누적한다. 비전 호출은 독립 횟수 캡(새 이미지마다 요약 1회, 같은 이미지 중복 호출 없음; 원본 정독은 run 전체 ≤ `--image-max-views`, 기본 8; 시작 시점에 슬롯 소모)과 독립 장부 `vision{}` / `totals.vision_*`가 있으며 플랫폼 비전 단가로 따로 계산; 실 run 리포트는 메인 대화와 `totals.vision_total_tokens`를 분리해 적고 합계를 제시해야 하며, 현재 토큰 단위 비전 하드 캡은 없다(`--vision-budget-tokens` 미구현, 이미지 양이 많아지면 추가). mock에서는 이 두 단계가 fixture caption / `image_detail`을 읽고 `vision.calls=0`; 실 비전 분기는 아직 실행한 적 없다. 계수 기준: `totals.image_views`는 **시작한** 되보기 횟수(실패 시도 포함), `vision.calls`는 비전 모델에 **성공** 호출 횟수; 실모드에서 실패 시도가 있으면 `image_views > vision.calls`가 되는데 이는 예상된 것이며 장부 모순이 아니다.
+**비전 호출은 별도 요청, 따로 기록**: 실모드에서 받기 요약(`summarize_image`)과 `image_probe` 정독은 비전 모델을 호출하며, 이 두 호출은 **반드시 이미지 바이트를 싣지만** 독립 HTTP 요청이라 메인 대화 출구 트리밍을 거치지 않는다: 이미지 바이트와 이번 usage는 이벤트 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}`과 누적 `state.totals.vision_*`에 기록되고, **메인 대화의 `sent_tokens` / `cap` / `usage` / `--budget-tokens`에 섞지 않는다**. **`--budget-tokens`는 메인 대화 예산이지 총예산이 아니다**: 메인 대화 성공 응답 usage만 누적한다. 비전 호출은 독립 횟수 캡(새 이미지마다 요약 1회, 같은 이미지 중복 호출 없음; 원본 정독은 run 전체 ≤ `--image-max-views`, 기본 8; 시작 시점에 슬롯 소모)과 독립 장부 `vision{}` / `totals.vision_*`가 있으며 플랫폼 비전 단가로 따로 계산; 실 run 리포트는 메인 대화와 `totals.vision_total_tokens`를 분리해 적고 합계를 제시해야 하며, 현재 토큰 단위 비전 하드 캡은 없다(`--vision-budget-tokens` 미구현, 이미지 양이 많아지면 추가). mock에서는 이 두 단계가 fixture caption / `image_detail`을 읽고 `vision.calls=0`; 실 비전 분기는 아직 실행한 적 없다.
+
+**계수 기준**: `totals.image_views`는 **시작한** 되보기 횟수(실패 시도 포함), `vision.calls`는 비전 모델에 **성공** 호출 횟수; 실모드에서 실패 시도가 있으면 `image_views > vision.calls`가 되는데 이는 예상된 것이며 장부 모순이 아니다.
 
 ### 앨범이 계속 쌓여도 폭발하지 않는 이유
 
