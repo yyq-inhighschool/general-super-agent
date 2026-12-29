@@ -316,4 +316,38 @@ with _tf.TemporaryDirectory() as td:
     open(_tp, "w", encoding="utf-8").write('{"turn": 2, "kind": "ledger", "text": "x"}\n')
     assert _cli_err(["--tasks", _tp, "--out", td], "不连续")
 
+# ---- v1.8 补：真实 provider 重试耗尽 Fail-Closed 停发并留审计事件 ----
+import json as _json, shutil as _shutil
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+with _tf.TemporaryDirectory() as td:
+    _td2 = _os.path.join(td, "t"); _os.makedirs(_td2)
+    _tp = _os.path.join(_td2, "tasks.jsonl")
+    with open(_tp, "w", encoding="utf-8") as f:
+        f.write(_json.dumps({"turn": 1, "kind": "ledger", "text": "台账 srv-1"}, ensure_ascii=False) + "\n")
+    _shutil.copy(_os.path.join(_HERE, "data", "canary.json"), _td2)
+    class _Down:
+        def post(self, *a, **k): raise RuntimeError("503 down")
+    _old_req2 = _sys.modules.get("requests")
+    _old_key2 = _os.environ.get("OPENAI_API_KEY")
+    _old_argv = _sys.argv
+    _sys.modules["requests"] = _Down()
+    _os.environ["OPENAI_API_KEY"] = "test-key"
+    _sys.argv = ["harness.py", "--tasks", _tp, "--turns", "1", "--cap", "800",
+                 "--out", _os.path.join(td, "run"), "--provider", "openai"]
+    try:
+        with _ctx.redirect_stdout(_io.StringIO()):
+            H.main()
+    finally:
+        _sys.argv = _old_argv
+        if _old_req2 is None:
+            _sys.modules.pop("requests", None)
+        else:
+            _sys.modules["requests"] = _old_req2
+        if _old_key2 is None:
+            _os.environ.pop("OPENAI_API_KEY", None)
+        else:
+            _os.environ["OPENAI_API_KEY"] = _old_key2
+    _es = [_json.loads(l) for l in open(_os.path.join(td, "run", "events.jsonl"), encoding="utf-8")]
+    assert len(_es) == 1 and _es[0]["reason"] == "provider_failed" and _es[0]["conversation_id"]
+
 print(f"\nALL {ok} CHECKS PASSED")

@@ -2262,7 +2262,18 @@ def main():
             res = call_mock(D_eff, sent_est, t["kind"], [c for c, _ in probe_targets],
                             mock_inj, known)
         else:
-            res = call_llm(D_eff, prefix, st["history"], st["state_card"], provider=a.provider)
+            try:
+                res = call_llm(D_eff, prefix, st["history"], st["state_card"], provider=a.provider)
+            except Exception as e:  # noqa: BLE001  真实请求重试耗尽：Fail-Closed 停发并留审计证据
+                images.undo_added(added_blobs)
+                append_block(events_path, st, {
+                    "turn": turn, "ts": ts_start, "guard_ok": False,
+                    "reason": "provider_failed", "error": str(e)[:200],
+                    "provider": a.provider, "cap": cap, "limit": limit,
+                    "sent_tokens": sent_est, "raw_tokens": raw_tokens,
+                    "degrade_policy": degrade}, provider=a.provider)
+                stop_reason = "provider_failed"
+                break
         latency = int((time.time() - t0) * 1000)
         ts_end = now_iso()
         reply, usage, src = res["reply"], res["usage"], res["src"]
