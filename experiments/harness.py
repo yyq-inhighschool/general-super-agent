@@ -1819,6 +1819,7 @@ def main():
 
         # ---------- P0-3 冷日志最小回查（probe 轮；临时注入，上限=min(硬上限, 本轮余量)） ----------
         recall = {"called": False, "injected": [], "missed": [], "skipped_budget": [],
+                  "skipped_in_card": [],
                   "injected_tokens": 0, "max_tokens": a.recall_max_tokens, "allowed_tokens": None,
                   "untrusted_marked": True, "dropped_for_budget": False}
         if t["kind"] == "probe":
@@ -1829,6 +1830,9 @@ def main():
             budget_tok = allowed
             parts = []
             for cid, fact in probe_targets:
+                if fact and any(fact in x for x in st["state_card"]):
+                    recall["skipped_in_card"].append(cid)   # 已在状态卡里，不重复注入
+                    continue
                 hits = cold.search(fact) if fact else []
                 if not hits:
                     recall["missed"].append(cid)
@@ -1867,35 +1871,38 @@ def main():
                 allowed = min(a.image_view_max_tokens, max(0, limit - base0 - B_RESERVE))
                 if allowed <= 0:
                     vreason = "no_room"
-                elif images.locate(rec.get("blob") or ""):
-                    try:
-                        data = open(images.locate(rec["blob"]), "rb").read()
-                        if a.provider == "mock":
-                            raw = (t.get("image_detail") or "").strip()
+                else:
+                    # 发起即占次数帽：失败尝试也 +1，避免异常绕过 --image-max-views
+                    st["totals"]["image_views"] = int(st["totals"].get("image_views", 0)) + 1
+                    view_attempt = st["totals"]["image_views"]
+                    if images.locate(rec.get("blob") or ""):
+                        try:
+                            data = open(images.locate(rec["blob"]), "rb").read()
+                            if a.provider == "mock":
+                                raw = (t.get("image_detail") or "").strip()
+                            else:
+                                raw, vmeta = call_vision_raw(VISION_VIEW_PROMPT.format(q=t["text"]), data,
+                                                             rec.get("mime") or "image/png", a.provider, allowed)
+                                vision_acc_add(vision_ev, vmeta)
+                            view_text = clip_text(raw, allowed) if raw else None
+                            view_src = "original"
+                            view_block = render_image_view(vid, view_text) if view_text else None
+                            vreason = None if view_text else "empty"
+                        except Exception as e:  # noqa
+                            vreason = "error: " + str(e)[:60]
+                    else:                          # 原图已被 GC：表里有这一行就转述（表格 → 本轮文字）
+                        r0 = row0 or album.rows.get(vid)
+                        if r0 is not None:
+                            blk, body = render_album_view(r0, allowed)
+                            if body:
+                                view_text, view_src, view_block = body, "table", blk
+                                vreason = None
+                            else:
+                                vreason = "no_room"
                         else:
-                            raw, vmeta = call_vision_raw(VISION_VIEW_PROMPT.format(q=t["text"]), data,
-                                                         rec.get("mime") or "image/png", a.provider, allowed)
-                            vision_acc_add(vision_ev, vmeta)
-                        view_text = clip_text(raw, allowed) if raw else None
-                        view_src = "original"
-                        view_block = render_image_view(vid, view_text) if view_text else None
-                        vreason = None if view_text else "empty"
-                    except Exception as e:  # noqa
-                        vreason = "error: " + str(e)[:60]
-                else:                              # 原图已被 GC：表里有这一行就转述（表格 → 本轮文字）
-                    r0 = row0 or album.rows.get(vid)
-                    if r0 is not None:
-                        blk, body = render_album_view(r0, allowed)
-                        if body:
-                            view_text, view_src, view_block = body, "table", blk
-                            vreason = None
-                        else:
-                            vreason = "no_room"
-                    else:
-                        vreason = "unknown_image"
+                            vreason = "unknown_image"
             if view_text:
                 block_v = view_block
-                st["totals"]["image_views"] = int(st["totals"].get("image_views", 0)) + 1
                 if view_src == "table":
                     st["totals"]["image_table_views"] = int(st["totals"].get("image_table_views", 0)) + 1
                 if rec is not None:
@@ -1903,10 +1910,13 @@ def main():
                     rec["last_view_turn"] = turn
                 img_ev["viewed"].append({"id": vid, "sha": (rec or {}).get("sha256", "")[:16], "ok": True,
                                          "source": view_src, "tokens": est(block_v),
-                                         "view_index": st["totals"]["image_views"]})
+                                         "view_index": view_attempt})
                 D_eff = D_eff + "\n\n" + block_v
             else:
-                img_ev["viewed"].append({"id": vid, "ok": False, "reason": vreason})
+                fail_ev = {"id": vid, "ok": False, "reason": vreason}
+                if vreason not in ("unknown_image", "view_limit", "no_room"):
+                    fail_ev["attempt"] = st["totals"].get("image_views", 0)
+                img_ev["viewed"].append(fail_ev)
 
         # ---------- 图片库检索（只在 image_find 轮；查语义表/分类分区；仅本轮注入、用完丢弃，不写 B/history） ----------
         if t["kind"] == "image_find":

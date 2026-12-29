@@ -119,6 +119,15 @@ def test_verify_catches_violation():
         assert "FAIL rebuild 只出现在压缩轮" in p.stdout
 
 
+def test_canary_in_card_not_reinjected():
+    with tempfile.TemporaryDirectory() as td:
+        run = make_run(os.path.join(td, "run1"), 12)
+        evs = [json.loads(l) for l in open(os.path.join(run, "events.jsonl"), encoding="utf-8")]
+        e10 = next(e for e in evs if e["turn"] == 10)
+        assert e10["recall"]["skipped_in_card"] == ["CANARY-A"], e10["recall"]
+        assert e10["recall"]["injected"] == [], e10["recall"]
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     bad = 0

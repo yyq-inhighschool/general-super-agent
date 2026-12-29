@@ -201,4 +201,46 @@ _um = H.normalize_usage("anthropic", {"input_tokens": 10, "output_tokens": 2})
 check("anthropic_usage_no_cache_is_missing",
       H.extract_cached(_um) == (None, None) and _um["prompt_tokens"] == 10, _um)
 
+# ---- v1.8 补：R_t 进 sent / vision 独立账 ----
+_h = [{"turn": 1, "role": "user", "text": "x" * 120}, {"turn": 2, "role": "user", "text": "y" * 120}]
+_, _, _, _, _s0, _ = H.plan_fold(_h, ["CANARY-A: /srv/backup"], 20, "D", 100000, set(), 100, r_est=0)
+_, _, _, _, _s1, _ = H.plan_fold(_h, ["CANARY-A: /srv/backup"], 20, "D", 100000, set(), 100, r_est=37)
+check("plan_fold_includes_r_est", _s1 - _s0 == 37, (_s0, _s1))
+check("r_tail_est_is_zero_stub", H.R_TAIL_EST == 0, H.R_TAIL_EST)
+
+import sys as _sys, types as _types, os as _os
+class _FakeResp:
+    def __init__(self, payload): self._p = payload
+    def raise_for_status(self): return None
+    def json(self): return self._p
+_fake = _types.ModuleType("requests")
+_fake.post = lambda *a, **k: _FakeResp(
+    {"choices": [{"message": {"content": "图里是一台服务器"}}],
+     "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}})
+_old_req = _sys.modules.get("requests")
+_old_key = _os.environ.get("OPENAI_API_KEY")
+_sys.modules["requests"] = _fake
+_os.environ["OPENAI_API_KEY"] = "test-key"
+try:
+    _vtxt, _vmeta = H.call_vision_raw("描述", b"\x89PNG" + b"0" * 100, "image/png", "openai", 80)
+finally:
+    if _old_req is None:
+        _sys.modules.pop("requests", None)
+    else:
+        _sys.modules["requests"] = _old_req
+    if _old_key is None:
+        _os.environ.pop("OPENAI_API_KEY", None)
+    else:
+        _os.environ["OPENAI_API_KEY"] = _old_key
+check("vision_raw_returns_text_and_meta",
+      _vtxt == "图里是一台服务器" and _vmeta["image_bytes"] == 104 and _vmeta["total_tokens"] == 150, _vmeta)
+_acc = H.vision_acc()
+H.vision_acc_add(_acc, _vmeta)
+H.vision_acc_add(_acc, {"image_bytes": 0, "prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6})
+check("vision_acc_accumulates_separately",
+      _acc["calls"] == 2 and _acc["image_bytes"] == 104 and _acc["prompt_tokens"] == 125
+      and _acc["completion_tokens"] == 31 and _acc["total_tokens"] == 156, _acc)
+check("vision_acc_keys_only_vision",
+      set(_acc) == {"calls", "image_bytes", "prompt_tokens", "completion_tokens", "total_tokens"}, sorted(_acc))
+
 print(f"\nALL {ok} CHECKS PASSED")

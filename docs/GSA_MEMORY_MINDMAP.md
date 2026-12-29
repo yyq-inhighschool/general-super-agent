@@ -68,5 +68,5 @@ mindmap
 
 - 快照头取自 `state.json` 顶层：`turn_done`、`prefix_hash`（取前 8 位展示）、`state_card`、`card_anchors`、`album`、`totals`。
 - 冷日志索引取自 `cold.jsonl` 的 `cold://` 指针；**不**把原文搬进详情页。
-- 示例（`experiments/runs/t1000`）：`turn_done=1000`，`prefix_hash=c3b9c361…`，状态卡 2 条（1 条折叠占位 + 1 条锚定事实）。
+- 示例（`experiments/runs/t1000`）：`turn_done=1000`，`prefix_hash=c3b9c361…`，状态卡 14 行（含 1 条折叠占位与金丝雀常驻行）。
 - 可视化页面：`docs/GSA_MEMORY_MINDMAP.html`（可直接嵌进详情页的静态块）。

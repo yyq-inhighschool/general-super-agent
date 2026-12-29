@@ -9,10 +9,3 @@
 {"turn": 5, "role": "user", "text": "[T0005] 台账：证书到期 = 2027-07-15（编号 cert-5）。请确认并登记。", "hash": "42204a363492", "pointer": "cold://t5/42204a363492"}
 {"turn": 5, "role": "assistant", "text": "已确认并登记： cert-5）。请确认并登记", "hash": "1790b0b0aafc", "pointer": "cold://t5/1790b0b0aafc"}
 {"turn": 6, "role": "user", "text": "[T0006] 台账：防火墙规则 = allow-tcp-6（编号 fw-6）。请确认并登记。", "hash": "aa2a0613ca5f", "pointer": "cold://t6/aa2a0613ca5f"}
-{"turn": 6, "role": "assistant", "text": "已确认并登记： fw-6）。请确认并登记", "hash": "80902a301131", "pointer": "cold://t6/80902a301131"}
-{"turn": 7, "role": "user", "text": "[T0007] 台账：监控阈值 = cpu>7%（编号 mon-7）。请确认并登记。", "hash": "4d93305f55e3", "pointer": "cold://t7/4d93305f55e3"}
-{"turn": 7, "role": "assistant", "text": "已确认并登记： mon-7）。请确认并登记", "hash": "e4e0111fde97", "pointer": "cold://t7/e4e0111fde97"}
-{"turn": 8, "role": "user", "text": "[T0008] 台账：磁盘挂载 = /mnt/data8（编号 mnt-8）。请确认并登记。", "hash": "d7a3a57d2b6c", "pointer": "cold://t8/d7a3a57d2b6c"}
-{"turn": 8, "role": "assistant", "text": "已确认并登记： mnt-8）。请确认并登记", "hash": "3a73e530a6fc", "pointer": "cold://t8/3a73e530a6fc"}
-{"turn": 9, "role": "user", "text": "[T0009] 台账：cron 任务 = 0 9 * * *（编号 cron-9）。请确认并登记。", "hash": "19b9a78f332f", "pointer": "cold://t9/19b9a78f332f"}
-{"turn": 9, "role": "assistant", "text": "已确认并登记： cron-9）。请确认并登记", "hash": "8518401363df", "pointer": "cold://t9/8518401363df"}

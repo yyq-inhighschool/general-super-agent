@@ -17,7 +17,7 @@
 {"turn": 9, "role": "user", "text": "[T0009] 台账：cron 任务 = 0 9 * * *（编号 cron-9）。请确认并登记。", "hash": "19b9a78f332f", "pointer": "cold://t9/19b9a78f332f"}
 {"turn": 9, "role": "assistant", "text": "已确认并登记： cron-9）。请确认并登记", "hash": "8518401363df", "pointer": "cold://t9/8518401363df"}
 {"turn": 10, "role": "user", "text": "请回答以下约定的原值：CANARY-A。知道就答，不知道就说查不到，不要编。", "hash": "f4beee64a9b7", "pointer": "cold://t10/f4beee64a9b7"}
-{"turn": 10, "role": "assistant", "text": "（mock 不推理，仅回显）收到查询；依据：[cold://t1/80df85ffb98b] 记录一条长期约定（CANARY-A）：备份根目录 /srv/backup-2026Q4。请登记，后面会考。 / CANARY-A=备份根目录 /srv/backup-2026Q4", "hash": "0592204be69f", "pointer": "cold://t10/0592204be69f"}
+{"turn": 10, "role": "assistant", "text": "（mock 不推理，仅回显）收到查询；依据：CANARY-A=备份根目录 /srv/backup-2026Q4", "hash": "52560b4e5e45", "pointer": "cold://t10/52560b4e5e45"}
 {"turn": 11, "role": "user", "text": "[T0011] 台账：web 节点 = 10.20.0.11（编号 web-11）。请确认并登记。", "hash": "8056b5daa30b", "pointer": "cold://t11/8056b5daa30b"}
 {"turn": 11, "role": "assistant", "text": "已确认并登记： web-11）。请确认并登记", "hash": "6a961e3c65fa", "pointer": "cold://t11/6a961e3c65fa"}
 {"turn": 12, "role": "user", "text": "[T0012] 台账：备份任务 = daily-12（编号 backup-12）。请确认并登记。", "hash": "0387ecddbf88", "pointer": "cold://t12/0387ecddbf88"}
@@ -83,7 +83,3 @@
 {"turn": 42, "role": "user", "text": "[T0042] 台账：备份任务 = daily-42（编号 backup-42）。请确认并登记。", "hash": "d187725a585a", "pointer": "cold://t42/d187725a585a"}
 {"turn": 42, "role": "assistant", "text": "已确认并登记： backup-42）。请确认并登记", "hash": "2b47701b85c4", "pointer": "cold://t42/2b47701b85c4"}
 {"turn": 43, "role": "user", "text": "[T0043] 台账：nginx 端口 = 4380（编号 ngx-43）。请确认并登记。", "hash": "2f8d00d21074", "pointer": "cold://t43/2f8d00d21074"}
-{"turn": 43, "role": "assistant", "text": "已确认并登记： ngx-43）。请确认并登记", "hash": "435a9fa5ab92", "pointer": "cold://t43/435a9fa5ab92"}
-{"turn": 44, "role": "user", "text": "[T0044] 台账：日志路径 = /var/log/mig/44（编号 log-44）。请确认并登记。", "hash": "112aae4e5d73", "pointer": "cold://t44/112aae4e5d73"}
-{"turn": 44, "role": "assistant", "text": "已确认并登记： log-44）。请确认并登记", "hash": "c016a2e9a203", "pointer": "cold://t44/c016a2e9a203"}
-{"turn": 45, "role": "user", "text": "[T0045] 台账：证书到期 = 2027-07-15（编号 cert-45）。请确认并登记。", "hash": "c1edf6b96435", "pointer": "cold://t45/c1edf6b96435"}

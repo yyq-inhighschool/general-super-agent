@@ -7,8 +7,8 @@
 | 文件 | 作用 |
 |---|---|
 | `gen_tasks.py` | 生成 1000 轮单一长期项目任务（服务器迁移台账）+ 5 条金丝雀 + 查询轮次，确定性可复现 |
-| `harness.py` | 最小出口治理：A 前缀冻结 / B 只追加 / C 在尾部 + 经济学门禁 + 真实 usage 对账 + 冷日志回查 + 降级阶梯 + 断点续跑 + 预算硬帽 |
-| `tests_p0.py` | P0 / v1.1.1 细目 / provider 映射的确定性单测（**56 条**，不调 API） |
+| `harness.py` | 最小出口治理：A 前缀冻结 / B 只追加 / C 在尾部 + 经济学门禁 + 真实 usage 对账 + 冷日志回查 + 降级阶梯 + 断点续跑 + 预算上限（轮前闸） |
+| `tests_p0.py` | P0 / v1.1.1 细目 / provider 映射的确定性单测（**61 条**，不调 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
 | `tests_cli.py` | CLI 的确定性单测（6 条，全 mock） |
 | `gen_image_tasks.py` | 生成图片场景任务（单图 9 轮 + 图片集 5 轮）+ 三张示意图（`data/images/`），与 1000 轮主任务集分开 |
@@ -28,9 +28,9 @@
 | `data/tasks.jsonl` | 1000 轮任务（sha256 见 `data/canary.json`） |
 | `data/canary.json` | 金丝雀埋点 / 查询表 |
 | `runs/smoke10/` | 10 轮冒烟（cap=800）：0 折叠、AB 全 extend |
-| `runs/tight500/` | 10 轮紧 cap（cap=500）：2 次压缩事件、probe 回查注入 1 条 |
+| `runs/tight500/` | 10 轮紧 cap（cap=500）：1 次压缩事件、金丝雀卡内跳过注入 1 条 |
 | `runs/t50/` | 50 轮（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
-| `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，305 次压缩事件（304 次 rebuild + 1 次 same），0 次 cap 升级 |
+| `runs/t1000/` | 1000 轮（cap=800）：379 次压缩事件（375 次 rebuild + 4 次 same），0 次 cap 升级 |
 | `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止（报告 `Guard 拦截：1` 即这次停发，`totals.blocked` 含不可行配置） |
 | `runs_ablation/t1000_norecall/` | 回查关闭对照（`--recall-max-tokens 0`）：冷 probe 0/4、`recall.injected` 0、verify 11/11；不混入 `runs/` 主清单 |
 | `runs/imgdemo/` | 图片场景 9 轮：2 张图摘要入上下文、原图回看 2 次（各 1 次）、同图去重 1 次 |
@@ -258,7 +258,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 - **图库原图可归档**：`--album-purge-mode archive`（默认 `delete`）：超出 `--album-keep-blobs` 的旧图从 `images/blobs/` 移到
   `images/archive/`（不删）；表行仍标 `purged`（不在原图缓存）；`image_probe` 能读归档（`source=original`）；`export` 打包 archive；
   `verify` 在 archive 模式查归档文件在盘。
-- 单测：`tests_p0` 56 条（新增 OpenAI/Anthropic payload、vision block、usage 归一、cache MISSING 断言）；`tests_image_table` 12 条；
+- 单测：`tests_p0` 61 条（新增 OpenAI/Anthropic payload、vision block、usage 归一、cache MISSING 断言）；`tests_image_table` 12 条；
   `tests_cli` 续跑用例加断言“恢复后首轮 `ab_continuity=extend`、`prefix_hash` 与上轮一致”。
 - 9 个**有状态** run 复验 `verify 11/11`（albumdemo / gcdemo 保留为 v1.5/v1.6 历史快照，走兼容路径；其余用 v1.8 重跑）；`strict350` 第 1 轮即停、无 `state.json`，不计入 verify。
 - **审阅修订（2026-12-29 二审）**：`R_t` 以 `R_TAIL_EST=0` 显式计入 `sent_now/plan_fold/Guard`（接工具后须改 real 估算）；视觉摘要 / probe 若走真实视觉模型，是独立请求，图片字节与 usage 单记 `events.vision` / `state.totals.vision_*`，不混入主对话 cap；金丝雀查询轮错开埋点轮（T110/T310，重新生成 `tasks.jsonl` 与 `canary.json`，`tasks_sha256=e043393038d92a11…`）。
@@ -281,7 +281,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | `retries` / `failed_attempts` | 重试次数 / 失败请求数（**未纳入预算**，报告单列） |
 | `calib_max_ratio` / `calib_samples` | 当前生效比率与已积累样本数（<10 时按 1.0） |
 | `recall` | `called`、`allowed_tokens`、`injected[{id,pointer,chars,snippet}]`、`missed`、`skipped_budget`、`injected_tokens`、`untrusted_marked` |
-| `probe` | 每个靶子（金丝雀 id 或冷日志 needle）：`in_state_card / in_recent_b / in_cold / recalled / recall_pointer / in_answer`；`recalled` 只表示「在 `recall.injected` 里且答案含事实」，**不算回查命中**——金丝雀 `in_state_card=true` 时也会 `recalled=true`，回查命中须叠加 `in_state_card=false` |
+| `probe` | 每个靶子（金丝雀 id 或冷日志 needle）：`in_state_card / in_recent_b / in_cold / recalled / recall_pointer / in_answer`；`recalled` 只表示「在 `recall.injected` 里且答案含事实」，**不算回查命中**——已在卡内的金丝雀不再注入（`recall.skipped_in_card`，`recalled=false`），回查命中须叠加 `in_state_card=false` |
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
@@ -295,9 +295,9 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | 运行 | 轮数 | cap | 折叠条 / 压缩事件 | AB extend / rebuild | 超限 | 说明 |
 |---|---|---|---|---|---|---|
 | smoke10 | 10 | 800 | 0 / 0 | 9 / 0 | 0 | 10 轮不触发压缩 |
-| tight500 | 10 | 500 | 18 / 2 | 7 / 2 | 0 | 第 10 轮 probe 注入 114 tokens（allowed 207），回查命中 |
-| t50 | 50 | 800 | 89 / 8 | 41 / 8 | 0 | 5 次 `econ_gate` + 3 次 `cap_hard` |
-| t1000 | 1000 | 800 | 1998 / 305 | 694 / 304 | 0 | 每 100 轮 prompt ≈ 44–48k，线性；T10/T110/T310/T600/T1000 金丝雀回查注入 1/2/3/4/5 条，T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级；最大 sent 711/727 |
+| tight500 | 10 | 500 | 11 / 1 | 8 / 1 | 0 | 第 10 轮金丝雀已在卡内，跳过注入（`recall.skipped_in_card`） |
+| t50 | 50 | 800 | 85 / 8 | 41 / 8 | 0 | 5 次 `econ_gate` + 3 次 `cap_hard` |
+| t1000 | 1000 | 800 | 1994 / 379 | 620 / 375 | 0 | 每 100 轮 prompt ≈ 44–53k；T10/110/310/600/1000 金丝雀已在卡内，跳过注入（`recall.skipped_in_card`），T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级；最大 sent 694/727 |
 | strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377`；报告「Guard 拦截：1」= 这次停发 |
 | imgdemo | 9 | 800 | 0 / 0 | 8 / 0 | 0 | 2 张图摘要入上下文；T4/T7 各回看原图 1 次（细读不写回）；T8 同图去重 |
 | setdemo | 5 | 800 | 0 / 0 | 4 / 0 | 0 | T1 一次 3 张 → `set-1` 130/200 tokens（3 张全展开）；T3/T4 各回看原图 1 次 |
@@ -305,10 +305,10 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 快照（旧单表 `album.tsv`）：表 120 行，热区 64 / 冷 32 / purged 24；检索同上；T125 原图回看（56 tokens）、T127 已 GC 的 `img-1` 走表转述（120/200 tokens）；状态卡 0 条 `att://`；最大 sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7：3 类分区（发布 50 / 值班 45 / 告警 25）；T121 目录 99/120、T122 类内 159/160（扫 45 行）、T123 类内 156/160（扫 50 行）、T124 类内列表 124/160、T125 全库 141/160（分布 3 类）；T126 回看 `img-97` |
 
-`tests_p0.py`：**56 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
+`tests_p0.py`：**61 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
 升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
-恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条 / v1.8 provider 6 条）。
-`tests_cli.py`：6 条全过（含 `cli verify` 现在 11 条检查）。
+恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条 / v1.8 provider 6 条 / R_t 与视觉独立账 5 条）。
+`tests_cli.py`：7 条全过（含 `cli verify` 现在 11 条检查；金丝雀已在卡内时不重复注入 1 条）。
 `tests_image.py`：**11 条全过**（摘要入 history、原图不进；只在 probe 回看且细读不写回；同 sha 去重；回看次数/单次 token 硬限；
 未知图拒绝；摘要截断不超限；verify 11 条；纯文本 run 仍 11 条；导出带 blob）。
 `tests_image_set.py`：**8 条全过**（多图成集一块；20 张图 150 tokens 硬上限；30 张图不升级/不 blocked；
@@ -388,7 +388,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 6. **单写锁不防多进程"读-改-写"竞争**：锁只挡并发写者；没做乐观版本号（state.version）。当前单进程顺序跑够用。
 7. **图片：真实视觉分支未验**：`call_vision()` 的请求构造与降级路径已写、独立账字段（`vision` / `totals.vision_*`）已加，但没 key 没跑过；mock 的摘要是 fixture，不代表视觉模型效果。
 8. **图片：细读不缓存、摘要进 history 后不随原图更新**：同一张图每次 `image_probe` 都重新细读（受 `--image-max-views` 约束）；
-   摘要错字会跟着文字进 B（与有损摘要同性质）。另：视觉调用异常时不计 `vision` 账，`image_views` 只在成功回看时 +1，失败尝试可能让发起次数超过 `--image-max-views`（失败请求未纳入预算，见第 3 条）。
+   摘要错字会跟着文字进 B（与有损摘要同性质）。另：原图回看**发起即占次数帽**（`image_views` 先 +1，失败尝试也计数，不再绕过 `--image-max-views`）；视觉调用异常时不计 `vision` 账（失败请求未纳入预算，见第 3 条）。
 9. **图片集：只按同一轮合并；未展开成员只有 id+指针**：跨轮累计的图不会自动归成同一集；被 `omitted` 的图在上下文里没有摘要文本，
    模型要知道内容得在 `image_probe` 轮回看（受 `--image-max-views` 约束）。
 10. **图片库：关键词检索不是语义检索**：只按摘要/标签/编号的关键词命中打分，不给向量、不做同义改写；

@@ -103,12 +103,12 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "977be3f38fbd0456",
+  "harness_sha": "d8445bc4752affe4",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
     "state.json":       {"sha256": "da49063a…", "bytes": 77856},
-    "events.jsonl":     {"sha256": "23f7764f…", "bytes": 217741},
+    "events.jsonl":     {"sha256": "e36dfc0a…", "bytes": 220662},
     "album/_index.tsv": {"sha256": "180d7f40…", "bytes": 178}
   }
 }
@@ -190,7 +190,7 @@ harness 里它不是 HTTP 服务，而是每次调用模型前的一段同步函
 
 硬约束（任何一步失败都不发送）：`sent ≤ limit` 是发送前本地估算的硬上限；真实 usage 超出 `cap` 记 `cap_exceeded_by_real_usage`，不销毁记录。
 
-**预算口径**：`--budget-tokens` 只是**主对话预算**（只累计主对话成功响应 usage，不含视觉调用）；视觉调用单列 `vision{}` / `totals.vision_*`，次数硬帽为每张新图摘要 1 次（同图去重不重调）+ 整 run 原图细读 ≤ `--image-max-views`（默认 8）。真实总账 = 主对话 + 视觉，报告必须分列并求和，不能只看 `--budget-tokens`（见 §8）。`--budget-tokens` 实现为**轮前闸**（每轮发送前看累计 `prompt+completion`，达到即停），最后一轮可能把累计推过线（超出 ≤ 单轮 usage），不是精确到 token 的硬帽。
+**预算口径**：`--budget-tokens` 只是**主对话预算**（只累计主对话成功响应 usage，不含视觉调用）；视觉调用单列 `vision{}` / `totals.vision_*`，次数硬帽为每张新图摘要 1 次（同图去重不重调）+ 整 run 原图细读 ≤ `--image-max-views`（默认 8；发起即占名额）。真实总账 = 主对话 + 视觉，报告必须分列并求和，不能只看 `--budget-tokens`（见 §8）。`--budget-tokens` 实现为**轮前闸**（每轮发送前看累计 `prompt+completion`，达到即停），最后一轮可能把累计推过线（超出 ≤ 单轮 usage），不是精确到 token 的硬帽。
 
 ### 3.3 什么时候压缩：算账，不是到点就压
 
@@ -208,7 +208,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - 状态卡硬上限 `min(cap·0.35, 可压缩空间 / 2)`，下限 80 tokens；金丝雀永不裁；其余按 `未决阻塞 > 路径/ID/数字 > 最近变更 > 叙述` 填满。
 - 拆分“发送前估算”与“发送后真实”：`sent_tokens` 是本地估算，另记 API 返回的 `api_prompt_tokens` 与偏差；`calib.max_ratio` 用最近窗口内的最大偏差比自适应收紧 `limit`。
 
-> 现状：以上布局、压缩、Guard 在 `experiments/harness.py` 里已实现，并由 112 条单测（7 个套件）与 9 个有状态 run 的 `verify 11/11` 固定（`strict350` 第 1 轮停发、无 `state.json`，不计入 verify）。`R_t` 工具尾在最小 harness 中留桩（不调真实工具）；`src/` 目录（适配器、后台摘要、子代理等）尚未开始，契约 §11 是规划。
+> 现状：以上布局、压缩、Guard 在 `experiments/harness.py` 里已实现，并由 118 条单测（7 个套件）与 9 个有状态 run 的 `verify 11/11` 固定（`strict350` 第 1 轮停发、无 `state.json`，不计入 verify）。`R_t` 工具尾在最小 harness 中留桩（不调真实工具）；`src/` 目录（适配器、后台摘要、子代理等）尚未开始，契约 §11 是规划。
 
 ---
 
@@ -223,7 +223,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 ### 原则 2：API 出口硬裁剪
 - **具体做法**：每次请求前裁剪：A 冻结、B 只追加、易变内容放尾部；`sent ≤ limit` 是硬上限。
-- **现在拿什么证明**：`t1000` 逐轮 `sent_tokens ≤ limit`（最大 711 / 727）、`verify` 通过；事件逐轮记 `raw_tokens / sent_tokens / limit`。
+- **现在拿什么证明**：`t1000` 逐轮 `sent_tokens ≤ limit`（最大 694 / 727）、`verify` 通过；事件逐轮记 `raw_tokens / sent_tokens / limit`。
 - **最常见的偷懒做法**：只估算、不设硬上限；或“超一点先发出去”。
 - **系统里挡它的东西**：`sent ≤ limit` 硬上限；`sent > limit` 时 `cap_hard` 强制触发折叠；发送前 Guard 再查一遍；`verify` 第 4 条查任何一轮 `sent_tokens > limit`。
 - **出现什么就算违约**：`events.jsonl` 出现 `sent_tokens > limit`，或 `state.totals` 的 `blocked / real_over` 不为 0。
@@ -292,7 +292,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - 如果你要的是那个：有数字背书的方案，等 real50 和黄金集。
 
 **它不是现在就能装上用的产品**
-- 实际是：只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 112 条单测）+ 5 命令 CLI；`src/` 未开始，`R_t` 是桩。
+- 实际是：只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 118 条单测）+ 5 命令 CLI；`src/` 未开始，`R_t` 是桩。
 - 如果你要的是那个：生产可用的外壳还没有，这是 Phase 1–3 的事。
 
 **四个自查，判断它是不是写给你的：**
@@ -328,7 +328,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **112 条**单测全过（`tests_p0` 56、`tests_cli` 6、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。verify 的 11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过，无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）——11/11 不等于每条都在该 run 上被实质触发。另有回查关闭消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清单）。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。
+**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **118 条**单测全过（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。verify 的 11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过，无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）——11/11 不等于每条都在该 run 上被实质触发。另有回查关闭消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清单）。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。
 
 **版本做过的改动（全部 mock 证据）**
 
@@ -336,14 +336,14 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - **v1.2.1**：曾加 `--provider mimo` 预设；**v1.8 起已退役**，统一为 `mock / openai / anthropic` 两个通用协议预设（MiMo 等兼容端点用 `--provider openai` + 环境变量照常接）。证据：未发过真实请求。
 - **v1.3–v1.5**：图片：原图不进请求、摘要常驻（v1.3）→ 同轮多图合成有界图片集（v1.4）→ 图库常驻磁盘 + `image_find` 找回（v1.5）。证据：`tests_image` 11 / `tests_image_set` 8 / `tests_image_album` 9；`imgdemo` / `setdemo` / `albumdemo`。
 - **v1.6–v1.7**：图库有界：语义表落盘不进上下文、热区 64、原图 96 + 按表转述（v1.6）→ 表按 `cat` 分类分区、先目录再读单类（v1.7）。完整说明见下面「你的图片去了哪里？」一节。证据：`tests_image_table` 11 / `tests_image_cats` 10；`gcdemo` / `catsdemo`。
-- **v1.8**：provider 预设改为 OpenAI Chat Completions + Anthropic Messages（`openai / anthropic`，usage 归一、cached 字段映射保留）；图库新增 `--album-purge-mode archive`（超缓存原图移入 `images/archive/` 不删，可回看/可导出）；补重启首轮连续性测试、归档测试与文档。证据：`tests_p0` 56 条、`tests_image_table` 12 条；9 个有状态 run 复验 11/11（`strict350` 无 `state.json` 不计）。
+- **v1.8**：provider 预设改为 OpenAI Chat Completions + Anthropic Messages（`openai / anthropic`，usage 归一、cached 字段映射保留）；图库新增 `--album-purge-mode archive`（超缓存原图移入 `images/archive/` 不删，可回看/可导出）；补重启首轮连续性测试、归档测试与文档。证据：`tests_p0` 61 条、`tests_image_table` 12 条；9 个有状态 run 复验 11/11（`strict350` 无 `state.json` 不计）。
 
 **千轮模拟是怎么做的**（`experiments/gen_tasks.py` + `harness.py`）
 
 1. **造题**：固定种子生成 1000 轮单一长期项目（服务器迁移台账），每行一轮 JSON：`{turn, kind, text, ...}`。其中有 5 条金丝雀埋点（T1 备份目录、T20 端口、T100 联系人、T300 回滚窗口、T500 冻结日），5 个金丝雀查询轮（**T10/110/310/600/1000**，查询轮都在对应埋点之后：T110 晚于 T100、T310 晚于 T300，不会同轮既写卡又作答），4 个冷日志 probe（T450/700/850/950，问的是早被折叠、只在 `cold.jsonl` 的旧台账编号），其余是 10 类台账字段循环（web 节点、备份任务、nginx 端口……每轮编号唯一）。生成器同时写 `canary.json`（含 `tasks_sha256`），题目改动即验出来。
 2. **跑**：`harness.py` 用同一个主循环跑 mock provider：`call_mock` 不调用任何 API，按本轮实际拿到的片段（状态卡 / 回查块）回显答案；`usage` 由本地估算得出（`usage_source=simulated`），`cached_tokens` 恒 `None`（MISSING）。所以它测的是**管道与账本**，不是模型能力。
 3. **验**：每题都落 `events.jsonl`（逐轮 `raw/sent/limit/folds/ab_continuity/recall/probe`）与 `state.json`；`cli verify` 11 条检查是否超限、是否只在压缩轮 rebuild、金丝雀是否锚定、图片/图库账本是否一致。
-4. **对照**：`t1000` 1000 轮 = 折叠 1998 条 / **305 次压缩事件**、`extend` **694** / `rebuild` **304**（另 1 次 first、1 次 same）、最大 `sent` **711/727**；冷日志 probe 开注入 4/4 命中、`--recall-max-tokens 0` 时 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**这些全是模拟数字，不是真实 API 证据。**
+4. **对照**：`t1000` 1000 轮 = 折叠 1994 条 / **379 次压缩事件**、`extend` **620** / `rebuild` **375**（另 1 次 first、4 次 same）、最大 `sent` **694/727**；冷日志 probe 开注入 4/4 命中、`--recall-max-tokens 0` 时 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**这些全是模拟数字，不是真实 API 证据。**
 
 **下一步是 real50**：在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 
@@ -391,7 +391,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **一次主对话请求里到底带什么**（`[A 稳定前缀] [B 已提交历史] [D0 本轮输入 + 摘要] [C 状态卡]`）：原图字节 **0**（每个事件 `images.bytes_sent` 恒为 0，专指主对话文本请求）；状态卡里 **0 条** `att://`；语义表 **0 行**——只有 `image_find` 那一轮，命中的那几行才以有界块出现在 D 里。
 
-**视觉调用是另外的请求，单独记账**：真实模式下收图摘要（`summarize_image`）和 `image_probe` 细读会调用视觉模型，这两次调用**必然带图片字节**，但它们是独立 HTTP 请求，不经过主对话出口裁剪：图片字节与本次 usage 记在事件 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` 与累计 `state.totals.vision_*`，**不混入主对话的 `sent_tokens` / `cap` / `usage` / `--budget-tokens`**。**`--budget-tokens` 是主对话预算，不是总预算**：它只累计主对话成功响应 usage。视觉调用有独立次数帽（每张新图摘要 1 次，同图去重不重调；原图细读整 run ≤ `--image-max-views`，默认 8）和独立账 `vision{}` / `totals.vision_*`，按平台视觉价目另算；真实跑的报告必须把主对话与 `totals.vision_total_tokens` 分列并给出合计，当前没有 token 级视觉硬帽（`--vision-budget-tokens` 未实现，图量大时再补）。mock 下这两步读 fixture caption / `image_detail`，`vision.calls=0`；真实视觉分支尚未跑过。
+**视觉调用是另外的请求，单独记账**：真实模式下收图摘要（`summarize_image`）和 `image_probe` 细读会调用视觉模型，这两次调用**必然带图片字节**，但它们是独立 HTTP 请求，不经过主对话出口裁剪：图片字节与本次 usage 记在事件 `vision{calls, image_bytes, prompt_tokens, completion_tokens, total_tokens}` 与累计 `state.totals.vision_*`，**不混入主对话的 `sent_tokens` / `cap` / `usage` / `--budget-tokens`**。**`--budget-tokens` 是主对话预算，不是总预算**：它只累计主对话成功响应 usage。视觉调用有独立次数帽（每张新图摘要 1 次，同图去重不重调；原图细读整 run ≤ `--image-max-views`，默认 8；发起即占名额）和独立账 `vision{}` / `totals.vision_*`，按平台视觉价目另算；真实跑的报告必须把主对话与 `totals.vision_total_tokens` 分列并给出合计，当前没有 token 级视觉硬帽（`--vision-budget-tokens` 未实现，图量大时再补）。mock 下这两步读 fixture caption / `image_detail`，`vision.calls=0`；真实视觉分支尚未跑过。
 
 ### 图库越攒越大，为什么不爆
 
@@ -496,7 +496,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - **不会用错前缀**：`prefix_hash` 不匹配直接停（`prefix_changed`），不会拿新前缀冒旧缓存。
 - **崩溃只丢当前一轮**：写序是 `cold → events → state.json（原子替换提交点）`；启动 `recover()` 丢掉 `turn > turn_done` 的未提交行（含半截 JSON），记 `recovery.jsonl`，状态仍是上一轮完整提交。
 - **重启后第一轮不炸缓存**：`state.json` 里存着 `last_ab` 与 `prefix_hash`；重启后重建同一个冻结 A，第一轮请求是 `A+B+D+C`，与上轮 `A+B` 是延长关系（`ab_continuity=extend`），不会把整段历史重新全价发一遍。若重启时换了模型/改了 System Prompt → `prefix_changed` 停，而不是默默换前缀。`tests_cli.py` 的导出/导入/续跑用例已断言这一条。
-- **自检可复核**：`cli verify` 11 条 + 112 条单测；真实长跑前先 `export` 一份快照，坏了可回滚。
+- **自检可复核**：`cli verify` 11 条 + 118 条单测；真实长跑前先 `export` 一份快照，坏了可回滚。
 - **仍缺的**：启动前 `doctor` 自检、运行时 watchdogs、磁盘损坏冗余；这些是后续要补的，当前靠“停 + 快照 + verify”兜底。
 
 **已知 bug 快照（不阻塞 real50，按编号递增；逐条见 [`experiments/README.md`](experiments/README.md) Known Bugs 1–13）：**
@@ -546,7 +546,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **每次请求有边界**
 - 落点：`sent_tokens ≤ limit`；`cap_hard` / `econ_gate` / Guard 三重闸。
-- 怎么查：`verify` 第 4 条；`t1000` 最大 711/727。
+- 怎么查：`verify` 第 4 条；`t1000` 最大 694/727。
 
 **每个结论有证据**
 - 落点：`fact_id + evidence_hash` 锚定；回查片段包 `<retrieved_log>` 标 untrusted；缺数据标 `MISSING`。
