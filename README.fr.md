@@ -221,6 +221,27 @@ sinon                                        → below_gate  (pas de compaction)
 - « Estimation avant envoi » et « vérité après envoi » sont séparées : `sent_tokens` est une estimation locale, et `api_prompt_tokens` plus l'écart de l'API sont consignés à part ; `calib.max_ratio` resserre `limit` de façon adaptative selon le ratio d'écart maximal de la fenêtre récente.
 
 > État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 118 tests unitaires (7 suites) et `verify 11/11` sur 9 runs avec état (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
+### 3.4 La compaction intégrée n'est pas gratuite : GSA gère le pic de compaction
+
+Traiter la compaction intégrée de l'hôte comme une troncature gratuite est faux. Une vraie compaction **envoie généralement 100k–200k tokens d'historique à un modèle en une fois pour produire un résumé** ; l'appel lui-même est coûteux et a trois coûts durs :
+
+1. **Pic ponctuel** : un tour normal fait quelques milliers de tokens, mais le tour de compaction envoie soudain 100k–200k, souvent au prix plein sur un cache manqué.
+2. **Rupture du cache** : le résumé remplace l'ancien préfixe, la requête suivante a un préfixe différent et le cache doit être reconstruit — cette facture tombe sur le premier tour après la compaction.
+3. **Sortie et latence** : le résumé doit être généré ; si le modèle principal réfléchit aussi, les tokens de sortie et l'attente du tour de compaction sont encore amplifiés.
+
+Donc « compaction intégrée + préfixe long et stable + double journal écrit à la main » économise le **coût moyen de long terme** (taux de cache élevé, sortie faible), pas le pic de compaction ; l'amnésie post-compaction est couverte par le journal humain. Si GSA attend simplement la compaction de l'hôte, il subit le même pic — pas mieux que « compaction intégrée + journal ».
+
+GSA ne prétend pas être un compresseur et ne traite pas la compaction comme une troncature ; il encadre l'événement, le découpe en petits pas, le comptabilise à part et le rend récupérable :
+
+| À faire | Dans GSA | État |
+|---|---|---|
+| Plier tôt en petits pas, pas un gros pliage à 200k | `soft = 0.75·limit` déclenche la porte économique ; `cap_hard` force au plus tard à `limit` | porte et plafond dur implémentés ; **aujourd'hui plie jusqu'à `low` d'un coup ; pliage par lots non implémenté** |
+| La compaction respecte aussi un plafond dur / une réserve de budget | recalcul de `sent_est` après pliage ; si encore au-dessus → `trim_card → escalate_cap → stop` ; si même le pliage extrême ne tient pas → `cap_too_tight_for_compaction` | implémenté ; protège le **dépassement d'envoi**, le budget token de l'appel de compaction n'est pas encore compté à part |
+| Dégrader l'appel de compaction | résumé par un modèle moins cher, réflexion coupée, sortie limitée, découpage | **non implémenté** (`src/` non commencé ; le pliage texte actuel est une extraction locale déterministe `fold_line()`, sans appel modèle) |
+| Comptabilité séparée | appel de compaction sous `compact{}` / `totals.compact_*`, séparé du dialogue principal et de la vision ; `raw/sent` montrent pourquoi un tour coûte cher | vision déjà séparée ; **registre de compaction non implémenté** (le pliage actuel n'appelle pas de modèle) |
+| Double journal / pointeur | `cold.jsonl` + `cold://t<tour>/<hash>` rappel borné | implémenté ; les détails perdus dans le résumé restent rappelables |
+
+En une phrase : la compaction intégrée raccourcit les requêtes **suivantes**, mais l'action de compaction reste un événement coûteux de 100k tokens ; GSA ne doit pas écrire un autre compresseur — il doit garder ce pic dans le budget, le découper en petits pas supportables, le comptabiliser à part et garantir que les détails perdus restent rappelables. Sans ces quatre points, ce n'est que « compaction intégrée + journal ».
 
 ---
 
@@ -310,7 +331,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 **Quatre auto-contrôles pour voir si c'est écrit pour vous :**
 
 - Vous travaillez sur des **sessions longues locales / la reprise de session multi-hôtes** et voulez une sortie auditable tour par tour → vous êtes le lecteur cible ; lisez d'abord §3 et contrat §2, puis `cd experiments && python3 tests_p0.py`, plus le smoke mock de 10 tours (commandes dans [`experiments/README.fr.md`](experiments/README.fr.md)).
-- Vous voulez seulement un **algorithme de compression moins gourmand en tokens** → ce n'est pas pour vous ; GSA ne fait pas de compression, le compresseur est un maillon enfichable.
+- Vous voulez seulement un **algorithme de compression moins gourmand en tokens** → ce n'est pas pour vous ; GSA ne fait pas de compression, le compresseur est un maillon enfichable. Ce n'est pas non plus « attendre la compaction de l'hôte » : quand un compresseur externe est branché, les appels de compaction doivent être comptabilisés à part et rester dans le budget (voir §3.4 ; pas encore implémenté).
 - Vous voulez un **produit prêt à installer** → pas encore ; ce qui est livrable maintenant, c'est le harnais, le protocole, les tests unitaires et les runs de démonstration.
 - Vous voulez un **bac à sable de sécurité / une isolation anti-adversariale** → hors du modèle de menace (voir §7).
 

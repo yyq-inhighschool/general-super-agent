@@ -221,6 +221,27 @@ otherwise                                    → below_gate  (do not compact)
 - "Pre-send estimate" and "post-send truth" are split: `sent_tokens` is a local estimate, and `api_prompt_tokens` plus deviation from the API are recorded separately; `calib.max_ratio` adaptively tightens `limit` from the max deviation ratio in the recent window.
 
 > Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 118 unit tests (7 suites) and `verify 11/11` on 9 stateful runs (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
+### 3.4 Built-in compaction is not free: GSA manages the compaction spike
+
+Treating host built-in compaction as zero-cost truncation is wrong. A real compaction usually **feeds 100k–200k tokens of old history to a model in one shot to produce a summary**; the call itself is expensive and has three hard costs:
+
+1. **Single-shot spike**: a normal turn may be a few thousand tokens, while the compaction turn suddenly sends 100k–200k, often at full price on a cache miss.
+2. **Cache break**: the summary replaces the old prefix, so the next request has a different prefix and the cache must be rebuilt — that bill lands on the first turn after compaction.
+3. **Output and latency**: the summary itself must be generated; if the main model also thinks, output tokens and wait time on the compaction turn are amplified further.
+
+So "built-in compaction + long stable prefix + hand-written double diary" saves **long-run average cost** (high cache hits, low output), not the compaction spike; the post-compaction amnesia is covered by the human diary. If GSA just waits for host compaction, it pays the same spike — no better than "built-in compaction + a diary".
+
+GSA does not pretend to be a compressor, nor treat compaction as truncation; it brings the event under control, splits it small, books it separately, and keeps it recoverable:
+
+| What to do | Where it lives in GSA | Status |
+|---|---|---|
+| Fold early in small steps, not one big fold at 200k | `soft = 0.75·limit` triggers the economic gate; `cap_hard` forces at `limit` at the latest | gate and hard ceiling implemented; **currently folds to `low` in one go; batched small-step folding not implemented** |
+| Compaction also respects a hard cap / budget reserve | recompute `sent_est` after folding; if still over → `trim_card → escalate_cap → stop`; if even the extreme fold does not fit → `cap_too_tight_for_compaction` | implemented; it guards **send overflow**, the compaction call's own token budget is not separately booked yet |
+| Downgrade the compaction call | summary on a cheaper model, thinking off, output capped, chunked | **not implemented** (`src/` not started; current text folding is deterministic local extraction `fold_line()`, no model call) |
+| Separate ledger | compaction call booked under `compact{}` / `totals.compact_*`, separate from main dialogue and vision; `raw/sent` two fields show why a turn is expensive | vision is separate; **compaction ledger not implemented** (current folding makes no model call) |
+| Double diary / pointer fallback | `cold.jsonl` + `cold://t<turn>/<hash>` bounded recall | implemented; details lost to the summary can be recalled |
+
+In one sentence: built-in compaction shortens **later** requests, but the compaction action itself is still an expensive 100k-token event; GSA should not write another compressor — it should keep that spike inside the budget, split it into affordable small steps, book it separately, and make sure details lost to the summary can be recalled. Without these four, it is just "built-in compaction + a diary".
 
 ---
 
@@ -310,7 +331,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 **Four self-checks to see if it is written for you:**
 
 - You are working on **local long sessions / cross-host session continuation** and want a per-turn auditable egress → you are the target reader; read §3 and contract §2 first, then `cd experiments && python3 tests_p0.py`, plus the 10-turn mock smoke (commands in [`experiments/README.md`](experiments/README.en.md)).
-- You only want a **token-cheaper compression algorithm** → this is not for you; GSA does not do compression, the compressor is a pluggable link.
+- You only want a **token-cheaper compression algorithm** → this is not for you; GSA does not do compression, the compressor is a pluggable link. Nor is it "wait for host compaction": when an external compressor is plugged in, compaction calls must be booked separately and kept under budget (see §3.4; not implemented yet).
 - You want a **ready-to-install product** → not yet; what is deliverable now is the harness, protocol, unit tests and demo runs.
 - You want a **security sandbox / anti-adversarial isolation** → out of the threat model (see §7).
 
