@@ -584,6 +584,9 @@ Some people use GSA to save tokens and keep continuity; others **just do not wan
 **9.1 Explicit opt-in**
 - On install / first attach, **the agent using GSA asks once**: "Enable GSA in this client?" If the user says no → the client works as before; GSA injects nothing, records nothing, trims nothing.
 - The switch and system tools such as compaction live on **the same page** (a "system tools / context settings" page), toggleable at any time; turning it off returns to the un-enabled behaviour, keeping existing local state but writing no more.
+- **Warning dialog before cancelling/closing**: if a conversation is in progress (GSA state or cache already exists) and the user clicks off, first show a dialog warning that this **may cause a cache explosion**, then ask for confirmation. State the reason plainly: once closed, nothing trims any more, later turns return to the full context and input grows back; when re-enabled, the prefix (system / tool-table injection) changes, so the existing prefix cache is invalidated wholesale and has to be rebuilt once at full price. The dialog offers only two choices: **"Keep GSA on (default)"** / **"Confirm off (this session only, stop writing state)"**. Clicking the close control, pressing Esc, clicking the backdrop or timing out all count as "keep on" — never default to off; once confirmed in a session, do not ask again; record the choice in an event (`gsa_disabled` with `user_confirm`, `reason`) for audit. Headless/automation mode **forbids dialogs**: reject the close request and log it (non-zero exit); silent closing is not allowed.
+- If GSA was never enabled, or this session has no GSA state yet, the dialog can be skipped — there is no cache or state to invalidate.
+- Distinct from "cancel this turn's request": stopping an in-flight request follows the cancel propagation of §7 in `docs/V1_CONTRACT.md` (stop later steps and retries); closing the GSA switch is the dialog described here.
 - No forced first-run onboarding; no repeated nagging after a refusal. The default state is off (or explicitly chosen by the host), never silently on.
 - Purpose: make "use GSA or not" a user-visible choice, not a decision some default rule makes for them.
 
@@ -606,6 +609,7 @@ Some people use GSA to save tokens and keep continuity; others **just do not wan
   - if the dialog fails or crashes, do not let the request through: fall back to "stop + log", not a bare send;
   - headless / automated / batch modes **never show dialogs**; use a non-zero exit code + log instead;
   - the dialog only "informs + chooses", it carries no business logic; the choice is written to the event (`user_override`) for audit.
+- The warning dialog for closing GSA (§9.1) shares the same fail-safe rules: the default button is the safe option (keep GSA on); clicking close / Esc / timeout / dialog failure all mean "do not close"; headless mode forbids dialogs. It only warns about the **possible cache explosion** and asks for confirmation, deciding nothing else for the user.
 - Status: not implemented; current `--degrade stop` is the equivalent "no-dialog version: stop and exit".
 
 ---
