@@ -724,7 +724,7 @@ class ImageStore:
         self.archive_dir = os.path.join(out, "images", "archive")
         os.makedirs(self.blob_dir, exist_ok=True)
 
-    def put(self, data, name=""):
+    def put(self, data, name="", added=None):
         sha = hashlib.sha256(data).hexdigest()
         ext = os.path.splitext(name or "")[1].lower() or ".bin"
         blob = sha[:16] + ext
@@ -734,12 +734,14 @@ class ImageStore:
             with open(tmp, "wb") as f:
                 f.write(data)
             os.replace(tmp, p)
+            if added is not None:
+                added.append(blob)
         return sha, blob
 
     def path(self, blob):
         return os.path.join(self.blob_dir, blob)
 
-    def restore(self, blob, data):
+    def restore(self, blob, data, added=None):
         """把原图补回（同图再来、但旧原图已被 GC/归档时）；已在盘就不动。"""
         p = self.path(blob)
         if not os.path.exists(p):
@@ -747,7 +749,35 @@ class ImageStore:
             with open(tmp, "wb") as f:
                 f.write(data)
             os.replace(tmp, p)
+            if added is not None:
+                added.append(blob)
         return p
+
+    def purge_file(self, blob, archive):
+        """提交点前才真正删/移原图；archive 模式移入 archive/，否则删除。"""
+        p = self.path(blob)
+        if not os.path.exists(p):
+            return
+        if archive:
+            try:
+                self.archive(blob)
+            except OSError:
+                pass
+        else:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+    def undo_added(self, added):
+        """停发轮撤销本轮新写入/补回的原图；GC 的文件动作本就未执行，盘面回到上轮提交态。"""
+        for blob in added:
+            p = self.path(blob)
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
     def archive(self, blob):
         """把超出原图缓存的旧图从 blobs/ 移到 archive/（不删），返回归档路径。"""
@@ -1055,7 +1085,7 @@ class Album:
         return album_cat_stats(self.rows)
 
     # ---- 有界化：热区 + 原图 GC ----
-    def rebalance(self, turn, w):
+    def rebalance(self, turn, w, apply_files=True):
         st, store, rows = self.st, self.store, self.rows
         out = {"evicted": [], "purged": [], "freed_bytes": 0}
         for r in list(rows.values()):                  # 原图不在盘了 → 按已清理算，表/盘对齐
@@ -1072,20 +1102,14 @@ class Album:
                     out["evicted"].append(r["id"])
         kept = [r for r in rows.values() if r["state"] in ("hot", "cold")]
         kept.sort(key=lambda r: (0 if r["state"] == "cold" else 1, int(r.get("touch") or 0), int(r.get("no") or 0)))
+        plan = []
         for r in kept[:max(0, len(kept) - self.keep)]:
             p = store.path(r["blob"])
             if os.path.exists(p):
                 out["freed_bytes"] += os.path.getsize(p)
-                if self.archive:                      # 不删原图：移出热缓存，进 images/archive/
-                    try:
-                        store.archive(r["blob"])
-                    except OSError:
-                        pass
-                else:
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
+                plan.append((r["blob"], self.archive))
+                if apply_files:                       # 停发轮传 False：只改内存账，文件动作延后到提交点
+                    store.purge_file(r["blob"], self.archive)
             self._mark(r, state="purged", w=w)
             out["purged"].append(r["id"])
         hot_live = {r["id"] for r in rows.values() if r["state"] == "hot"}
@@ -1102,6 +1126,7 @@ class Album:
                 old["keys"] = row.get("keys") or old.get("keys")
                 old["cat"] = row.get("cat") or old.get("cat")
         self._stats(out)
+        out["file_plan"] = plan
         return out
 
     def _stats(self, last=None):
@@ -1721,6 +1746,7 @@ def main():
         # ---------- 图片入口：原图按 sha256 落盘；D0 只放文字摘要，原图字节不进请求 ----------
         # 图库表 album.tsv 常驻磁盘、不进 D0；这里只维护表 + 热区 + 原图 GC。
         img_ev = {"ingested": [], "viewed": [], "sets": [], "bytes_sent": 0, "evicted": [], "gc": None}
+        added_blobs, purge_plan = [], []              # 本轮文件副作用清单：停发时撤销/不执行
         vision_ev = vision_acc()                     # 视觉调用独立账：图片字节 + usage，不混入主对话
         D0 = t["text"]
         members = []
@@ -1730,12 +1756,12 @@ def main():
             if p and not os.path.isabs(p):
                 p = os.path.join(os.path.dirname(os.path.abspath(a.tasks)), p)
             data = open(p, "rb").read() if p else (att.get("data") or b"")
-            sha, blob = images.put(data, att.get("name") or p)
+            sha, blob = images.put(data, att.get("name") or p, added=added_blobs)
             old = album.by_sha(sha)
             if old is not None:                      # 同图去重：认回原编号；原图被 GC 过就补回；不重调视觉模型
                 iid = old["id"]
                 rec = st["images"].get(iid) or album.rec_for(old, bytes_=len(data))
-                images.restore(rec.get("blob") or old["blob"], data)
+                images.restore(rec.get("blob") or old["blob"], data, added=added_blobs)
                 st["images"][iid] = rec
                 album.touch(rec, turn, w=turn)
                 rec["bytes"] = len(data)
@@ -1788,7 +1814,8 @@ def main():
         elif len(members) == 1:                     # 单图：沿用 v1.3 的单图摘要块
             D0 = D0 + "\n" + render_image_summary(members[0]["id"], members[0])
         # 有界化：热区 ≤ hot_max、原图 ≤ keep_blobs（删原图留表行）；每轮都调，纯文本轮也能把上一轮遗留的收干净
-        reb = album.rebalance(turn, w=turn)
+        reb = album.rebalance(turn, w=turn, apply_files=False)   # 文件删/移延后到提交点，停发不落副作用
+        purge_plan = reb.get("file_plan") or []
         img_ev["evicted"] = reb["evicted"]
         if reb["purged"] or reb["freed_bytes"]:
             img_ev["gc"] = {"purged": reb["purged"], "freed_bytes": reb["freed_bytes"]}
@@ -1818,6 +1845,7 @@ def main():
                 soft = int(limit * a.soft_pct); low = int(limit * a.low_pct)
                 guard_degraded = "escalate_cap"; cap_escalated = True
             else:
+                images.undo_added(added_blobs)
                 append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
                                                "reason": "cap_too_tight_for_compaction", "cap": cap,
                                                "limit": limit, "soft": soft, "min_required": base0,
@@ -2093,6 +2121,7 @@ def main():
                 cap = st["cap"]; limit = effective_limit(cap, st["calib"], a.margin, a.calib_min_samples)
                 guard_degraded = "escalate_cap"; cap_escalated = True
             elif why in ("max_escalations", "cap_hard_max_reached"):
+                images.undo_added(added_blobs)
                 append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
                                                "reason": "guard_blocked", "escalate_blocked": why,
                                                "raw_tokens": raw_tokens, "sent_tokens": sent_est,
@@ -2103,12 +2132,14 @@ def main():
 
         guard_ok = sent_est <= limit and st["prefix_hash"] == phash
         if st["prefix_hash"] != phash:
+            images.undo_added(added_blobs)
             append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
                                            "reason": "prefix_changed", "prefix_hash_state": st["prefix_hash"],
                                            "prefix_hash_now": phash, "sent_tokens": sent_est, "cap": cap},
                          provider=a.provider)
             stop_reason = "prefix_changed"; break
         if not guard_ok:
+            images.undo_added(added_blobs)
             append_block(events_path, st, {"turn": turn, "ts": ts_start, "guard_ok": False,
                                            "reason": "guard_blocked", "raw_tokens": raw_tokens,
                                            "sent_tokens": sent_est, "cap": cap, "limit": limit,
@@ -2223,6 +2254,8 @@ def main():
         st["last_ab"] = cur_ab
         st["turn_done"] = turn
         album.flush()                                    # 表先落盘（fsync），state.json 才是提交点
+        for blob, archive in purge_plan:
+            images.purge_file(blob, archive)             # 提交点前才真正删/移本轮 GC 的原图
         save_state(a.out, st)
         album.commit()                                   # 提交后按需压实（单类数据行 > max(50, 2*该类有效行)）
 

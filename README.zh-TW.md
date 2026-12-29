@@ -114,7 +114,7 @@
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "d68294228c266395",
+  "harness_sha": "87c26d1eccd221c1",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +339,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **發版門禁**：修完阻斷最小閉環的 P0 + 跑出真實 `usage`，即發 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 進展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 輪，以及 5 個圖片場景（9 / 5 / 126 / 127 / 127 輪）；7 個測試套件共 **118 條**單測全過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 個目錄**：**9 個有狀態 run 的 `cli verify` 均 11/11**；`strict350` 第 1 輪停發、**沒有 `state.json`，不計入 verify**。verify 的 11 條裡，第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過，無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）——11/11 不等於每條都在該 run 上被實質觸發。另有回查關閉消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清單）。對外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`d68294228c266395`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫比。
+**Phase 0 進展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 輪，以及 5 個圖片場景（9 / 5 / 126 / 127 / 127 輪）；7 個測試套件共 **118 條**單測全過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 個目錄**：**9 個有狀態 run 的 `cli verify` 均 11/11**；`strict350` 第 1 輪停發、**沒有 `state.json`，不計入 verify**。verify 的 11 條裡，第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過，無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）——11/11 不等於每條都在該 run 上被實質觸發。另有回查關閉消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清單）。對外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`87c26d1eccd221c1`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫比。
 
 **版本做過的改動（全部 mock 證據）**
 

@@ -339,6 +339,39 @@ def test_archive_mode_moves_blobs_and_probe_reads_archive():
         cli("export", "--run", out, "-o", pack)
         with zipfile.ZipFile(pack) as z:
             assert any(nm.startswith("images/archive/") for nm in z.namelist())
+        # 停发轮不得留下未提交的 GC/新增原图副作用（delete / archive 均验）
+        import shutil
+        for mode in ("delete", "archive"):
+            tdir = os.path.join(td, "blk_" + mode)
+            os.makedirs(tdir)
+            rows = []
+            for i in range(1, 5):
+                att = {"id": "img-g%d" % i,
+                       "path": os.path.abspath(os.path.join(HERE, "data", "images", "album", "p%03d.png" % i)),
+                       "caption": "截图 %d：告警 ALT-%d。" % (i, i)}
+                rows.append({"turn": i, "kind": "image",
+                             "text": "第 %d 张截图。" % i + (" " + "长" * 3000 if i == 4 else ""),
+                             "attachments": [att]})
+            tp = os.path.join(tdir, "tasks.jsonl")
+            with open(tp, "w", encoding="utf-8") as f:
+                for r in rows:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            shutil.copy(os.path.join(HERE, "data", "canary.json"), tdir)
+            o = os.path.join(td, "blk_run_" + mode)
+            run_harness(o, tp, 4, "--cap", "900", "--album-keep-blobs", "3",
+                        "--album-hot-max", "3", "--album-purge-mode", mode)
+            st2, evs2 = load(o)
+            assert st2["turn_done"] == 3 and H.is_block_event(evs2[-1])
+            assert len(os.listdir(os.path.join(o, "images", "blobs"))) == 3
+            arch2 = os.path.join(o, "images", "archive")
+            assert not os.path.isdir(arch2) or not os.listdir(arch2)
+            cli("verify", "--run", o)
+            run_harness(o, tp, 4, "--cap", "900", "--cap-hard-max", "8000",
+                        "--degrade", "trim_card,escalate_cap", "--album-keep-blobs", "3",
+                        "--album-hot-max", "3", "--album-purge-mode", mode)
+            st3, _ = load(o)
+            assert st3["turn_done"] == 4 and st3["album"]["purged"] == 1
+            cli("verify", "--run", o)
 
 
 def main():
