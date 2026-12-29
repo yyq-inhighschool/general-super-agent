@@ -165,6 +165,32 @@ def cmd_export(ns):
     return 0
 
 
+def _safe_member(name):
+    """状态包里的文件成员只许是包内相对路径，拒绝绝对路径与 .. 穿越。"""
+    if not isinstance(name, str) or not name or os.path.isabs(name) or "\\" in name:
+        return False
+    return all(part not in ("", ".", "..") for part in name.split("/"))
+
+
+def _clean_managed(dst):
+    """导入前清掉目标里受本工具管理的旧文件，避免 --force 覆盖后残留幽灵表行/原图。"""
+    for n in CORE + ("album.tsv", "recovery.jsonl"):
+        p = os.path.join(dst, n)
+        if os.path.isfile(p):
+            os.remove(p)
+    for sub in ("album", "images/blobs", "images/archive"):
+        d = os.path.join(dst, sub)
+        if not os.path.isdir(d):
+            continue
+        for root, dirs, files in os.walk(d, topdown=False):
+            for fn in files:
+                os.remove(os.path.join(root, fn))
+            for dn in dirs:
+                os.rmdir(os.path.join(root, dn))
+        if not os.listdir(d):
+            os.rmdir(d)                               # 空 album/ 会触发 verify「缺分类索引」
+
+
 def cmd_import(ns):
     src = getattr(ns, "from")
     dst = ns.to
@@ -177,7 +203,11 @@ def cmd_import(ns):
         if m.get("magic") != MAGIC:
             print("状态包版本不认识：%r" % m.get("magic"))
             return 2
-        for name, meta in m.get("files", {}).items():
+        files = m.get("files", {})
+        if not isinstance(files, dict) or not all(_safe_member(n) for n in files):
+            print("状态包含非法文件路径（拒绝路径穿越）")
+            return 2
+        for name, meta in files.items():
             if name not in names:
                 print("状态包缺文件：%s" % name)
                 return 2
@@ -189,7 +219,8 @@ def cmd_import(ns):
             print("目标已有 state.json：%s（要覆盖加 --force）" % dst)
             return 2
         os.makedirs(dst, exist_ok=True)
-        for name in m.get("files", {}):
+        _clean_managed(dst)
+        for name in files:
             p = os.path.join(dst, name)
             os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
             with open(p, "wb") as f:

@@ -295,4 +295,25 @@ check("vision_acc_accumulates_separately",
 check("vision_acc_keys_only_vision",
       set(_acc) == {"calls", "image_bytes", "prompt_tokens", "completion_tokens", "total_tokens"}, sorted(_acc))
 
+# ---- v1.8 补：坏参数/坏 tasks 明确报错，不静默降级 ----
+import contextlib as _ctx, io as _io
+def _cli_err(argv, word):
+    _old = _sys.argv
+    _sys.argv = ["harness.py"] + argv
+    try:
+        with _ctx.redirect_stdout(_io.StringIO()), _ctx.redirect_stderr(_io.StringIO()):
+            try:
+                H.main()
+            except SystemExit as e:
+                return word in str(e)
+        return False
+    finally:
+        _sys.argv = _old
+assert _cli_err(["--degrade", "nope"], "无效的 --degrade")
+assert _cli_err(["--soft-pct", "1.5"], "--low-pct/--soft-pct")
+with _tf.TemporaryDirectory() as td:
+    _tp = _os.path.join(td, "tasks.jsonl")
+    open(_tp, "w", encoding="utf-8").write('{"turn": 2, "kind": "ledger", "text": "x"}\n')
+    assert _cli_err(["--tasks", _tp, "--out", td], "不连续")
+
 print(f"\nALL {ok} CHECKS PASSED")

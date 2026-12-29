@@ -3,6 +3,7 @@
 
 全用 mock provider，不花 token。`python3 tests_cli.py` 全绿即通过。
 """
+import hashlib
 import json
 import os
 import shutil
@@ -132,6 +133,27 @@ def test_import_refuses_overwrite_without_force():
         cli("export", "--run", r1, "-o", pack)
         p = cli("import", "--from", pack, "--to", r1, check=False)
         assert p.returncode == 2 and "已有 state.json" in p.stdout, p.stdout
+
+        # --force 覆盖要清掉受管理的旧文件，否则旧分区/原图残留导致 verify 失败
+        os.makedirs(os.path.join(r1, "album"), exist_ok=True)
+        open(os.path.join(r1, "album", "告警.tsv"), "w").write("x\t1\n")
+        os.makedirs(os.path.join(r1, "images", "blobs"), exist_ok=True)
+        open(os.path.join(r1, "images", "blobs", "ghost.png"), "wb").write(b"x")
+        p = cli("import", "--from", pack, "--to", r1, "--force")
+        assert "已恢复" in p.stdout, p.stdout
+        assert not os.path.exists(os.path.join(r1, "album", "告警.tsv"))
+        assert not os.path.exists(os.path.join(r1, "images", "blobs", "ghost.png"))
+        assert "11/11 通过" in cli("verify", "--run", r1).stdout
+
+        # 状态包拒绝 manifest 路径穿越
+        evil = os.path.join(td, "evil.zip")
+        with zipfile.ZipFile(evil, "w") as z:
+            z.writestr("manifest.json", json.dumps({"magic": "gsa-state/1", "files": {
+                "../escaped.txt": {"sha256": hashlib.sha256(b"x").hexdigest()}}}))
+            z.writestr("../escaped.txt", b"x")
+        p = cli("import", "--from", evil, "--to", os.path.join(td, "evil_dst"), check=False)
+        assert p.returncode == 2 and "路径穿越" in p.stdout, p.stdout
+        assert not os.path.exists(os.path.join(td, "escaped.txt"))
         cli("import", "--from", pack, "--to", r1, "--force")
 
 

@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 シーン 127 ターン：120 枚が意味表（120 行）→ ホット 64 / コールド 32 / 原図削除 24；T127 `img-1` 回顧は表転述（旧単一表 layout、verify は互換経路） |
 | `runs/catsdemo/` | v1.7 シーン 127 ターン：表を 3 分類にパーティション（リリース 50 / 当直 45 / アラート 25）、目録ブロック 99/120 tokens、分類内検索は 45 / 50 行のみ走査、全庫検索は分布付き；T126 `img-97` 回顧 |
 
-> **スナップショット口径（2026-12-29、harness `e86ed7998b222026`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現行 harness で再実行した**現行口径**；`albumdemo`（v1.5 アルバム）と `gcdemo`（v1.6 単一表）は**現行 harness で再実行していない歴史スナップショット**（旧レイアウト、verify は互換経路）、そのターン数/バイト/最大 sent を現行口径の run と横比較しないこと。旧スナップショットの解析は一律 `.get("skipped_in_card", [])`、`.get("attempt")` を使う（旧イベントにこの 2 フィールドがなく、直接取ると KeyError）；`albumdemo` / `gcdemo` は歴史互換の証拠のみで、フィールド統一のため再実行しない。`t1000` の圧縮イベント 305→379 も異常ではない：軌跡分岐後に `econ_gate` がより頻繁になり 1 回の折りが少なくなり、総折り 1998→1994 はほぼ不変、最大 sent 711→694、方向は正常。
+> **スナップショット口径（2026-12-29、harness `13b7e3f43e4254d9`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現行 harness で再実行した**現行口径**；`albumdemo`（v1.5 アルバム）と `gcdemo`（v1.6 単一表）は**現行 harness で再実行していない歴史スナップショット**（旧レイアウト、verify は互換経路）、そのターン数/バイト/最大 sent を現行口径の run と横比較しないこと。旧スナップショットの解析は一律 `.get("skipped_in_card", [])`、`.get("attempt")` を使う（旧イベントにこの 2 フィールドがなく、直接取ると KeyError）；`albumdemo` / `gcdemo` は歴史互換の証拠のみで、フィールド統一のため再実行しない。`t1000` の圧縮イベント 305→379 も異常ではない：軌跡分岐後に `econ_gate` がより頻繁になり 1 回の折りが少なくなり、総折り 1998→1994 はほぼ不変、最大 sent 711→694、方向は正常。
 
 > 注：real50 実行票（HANDOFF）は本リポジトリには置かず、key を持つ実行 agent に個別配布する。
 

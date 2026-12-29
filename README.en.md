@@ -114,7 +114,7 @@ Not "can do anything" general, but a **general shell**: decoupling the session s
 ```json
 {
   "magic": "gsa-state/1",
-  "harness_sha": "e86ed7998b222026",
+  "harness_sha": "13b7e3f43e4254d9",
   "conversation_id": "conv-b0be92e8298b",
   "turn_done": 127, "cap": 800, "prefix_hash": "c3b9c361fe6f9428",
   "files": {
@@ -339,7 +339,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **Release gate**: fix the P0s blocking the minimal loop + produce real `usage`, then ship `v0.1-alpha`; not required to fix every known bug.
 
-**Phase 0 progress (2026-12-29, harness v1.8)**: under mock, `experiments/` ran 10 / 50 / 1000 turns plus 5 image scenarios (9 / 5 / 126 / 127 / 127 turns); 7 test suites with **118** unit tests all pass (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` holds **10 directories**: **9 stateful runs pass `cli verify` 11/11**; `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**. Of verify's 11 checks, #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`) — 11/11 does not mean every check was substantively triggered on that run. There is also a recall-off ablation snapshot `experiments/runs_ablation/t1000_norecall` (verify 11/11, not mixed into the `runs/` main list). The public entry is `experiments/cli.py` (`run / status / verify / export / import`). **Snapshot provenance**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were re-run by the current harness (`e86ed7998b222026`); `albumdemo` (v1.5) and `gcdemo` (v1.6) are **legacy snapshots, not re-run** (old layout, verify takes the compatibility path) — do not compare the current t1000 with those two old runs.
+**Phase 0 progress (2026-12-29, harness v1.8)**: under mock, `experiments/` ran 10 / 50 / 1000 turns plus 5 image scenarios (9 / 5 / 126 / 127 / 127 turns); 7 test suites with **118** unit tests all pass (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` holds **10 directories**: **9 stateful runs pass `cli verify` 11/11**; `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**. Of verify's 11 checks, #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`) — 11/11 does not mean every check was substantively triggered on that run. There is also a recall-off ablation snapshot `experiments/runs_ablation/t1000_norecall` (verify 11/11, not mixed into the `runs/` main list). The public entry is `experiments/cli.py` (`run / status / verify / export / import`). **Snapshot provenance**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were re-run by the current harness (`13b7e3f43e4254d9`); `albumdemo` (v1.5) and `gcdemo` (v1.6) are **legacy snapshots, not re-run** (old layout, verify takes the compatibility path) — do not compare the current t1000 with those two old runs.
 
 **What each version changed (all mock evidence)**
 

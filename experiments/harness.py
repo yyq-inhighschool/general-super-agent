@@ -1759,17 +1759,39 @@ def main():
     ap.add_argument("--tokenizer", choices=["char", "tiktoken", "auto"], default="char",
                     help="est 的分词器：char=字符粗估（默认）；tiktoken=cl100k_base 真编码；auto=有则用")
     a = ap.parse_args()
+    degrade = [x.strip() for x in a.degrade.split(",") if x.strip()]
+    if not degrade or any(x not in ("trim_card", "escalate_cap", "stop") for x in degrade):
+        raise SystemExit("无效的 --degrade：%r（可用：trim_card,escalate_cap,stop）" % degrade)
+    if not (0 < a.low_pct <= a.soft_pct <= 1.0):
+        raise SystemExit("--low-pct/--soft-pct 需满足 0 < low ≤ soft ≤ 1")
     os.makedirs(a.out, exist_ok=True)
     set_tokenizer(a.tokenizer)
-    degrade = [x.strip() for x in a.degrade.split(",") if x.strip()]
     script_hash = hashlib.sha256(open(__file__, "rb").read()).hexdigest()[:16]
     model = _provider_model(a.provider)
 
-    tasks = [json.loads(l) for l in open(a.tasks, encoding="utf-8")][:a.turns]
+    try:
+        with open(a.tasks, encoding="utf-8") as f:
+            raw_tasks = [json.loads(l) for l in f if l.strip()]
+    except (OSError, ValueError) as e:
+        raise SystemExit("读取 tasks 失败：%s（%s）" % (a.tasks, e))
+    tasks = raw_tasks[:a.turns]
+    prev_turn = 0
+    for i, t in enumerate(tasks, 1):
+        if not isinstance(t, dict) or not isinstance(t.get("turn"), int) or t["turn"] <= 0:
+            raise SystemExit("tasks 第 %d 行缺少合法 turn" % i)
+        if not isinstance(t.get("text"), str):
+            raise SystemExit("tasks 第 %d 行缺少 text" % i)
+        if t["turn"] != prev_turn + 1:
+            raise SystemExit("tasks 第 %d 行 turn=%s 不连续（应为 %d）" % (i, t["turn"], prev_turn + 1))
+        prev_turn = t["turn"]
     prefix, phash = build_prefix()
-    canary = json.load(open(os.path.join(os.path.dirname(a.tasks), "canary.json"), encoding="utf-8"))
-    seed_fact = {s["id"]: s["fact"] for s in canary["seeds"]}
-    seed_turns = {s["turn"] for s in canary["seeds"]}
+    canary_path = os.path.join(os.path.dirname(os.path.abspath(a.tasks)), "canary.json")
+    try:
+        canary = json.load(open(canary_path, encoding="utf-8"))
+        seed_fact = {s["id"]: s["fact"] for s in canary["seeds"]}
+        seed_turns = {s["turn"] for s in canary["seeds"]}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise SystemExit("读取 canary.json 失败：%s（%s）" % (canary_path, e))
 
     cold = Cold(os.path.join(a.out, "cold.jsonl"))
     images = ImageStore(a.out)
@@ -1818,7 +1840,10 @@ def main():
             p = att.get("path") or ""
             if p and not os.path.isabs(p):
                 p = os.path.join(os.path.dirname(os.path.abspath(a.tasks)), p)
-            data = open(p, "rb").read() if p else (att.get("data") or b"")
+            try:
+                data = open(p, "rb").read() if p else (att.get("data") or b"")
+            except OSError as e:
+                raise SystemExit("第 %d 轮附件读不到：%s（%s）" % (turn, p, e))
             sha, blob = images.put(data, att.get("name") or p, added=added_blobs)
             old = album.by_sha(sha)
             if old is not None:                      # 同图去重：认回原编号；原图被 GC 过就补回；不重调视觉模型

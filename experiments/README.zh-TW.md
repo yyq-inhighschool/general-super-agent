@@ -39,7 +39,7 @@
 | `runs/gcdemo/` | v1.6 場景 127 輪：120 張入語義表（120 行）→ 熱區 64 條 / 冷 32 / 清原圖 24；T127 回看 `img-1` 走錶轉述（舊單表 layout，verify 走相容路徑） |
 | `runs/catsdemo/` | v1.7 場景 127 輪：表按 3 類分割槽（釋出 50 / 值班 45 / 告警 25），目錄塊 99/120 tokens、類內檢索只掃 45 / 50 行、全庫檢索附分佈；T126 回看 `img-97` |
 
-> **快照口徑（2026-12-29，harness `e86ed7998b222026`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 均由當前 harness 重跑，屬**當前口徑**；`albumdemo`（v1.5 相簿）與 `gcdemo`（v1.6 單表）是**歷史快照，未用當前 harness 重跑**（舊佈局，verify 走相容路徑），其輪數/位元組/最大 sent 不要與當前口徑的 run 橫比。解析舊快照統一用 `.get("skipped_in_card", [])`、`.get("attempt")`（舊事件無這兩個欄位，硬取會 KeyError）；`albumdemo` / `gcdemo` 只作歷史相容證據，不為統一欄位重跑。`t1000` 壓縮事件 305→379 也不是異常：軌跡分叉後 `econ_gate` 更頻繁、單次摺疊更少，總摺疊 1998→1994 幾乎不變、最大 sent 711→694，方向正常。
+> **快照口徑（2026-12-29，harness `13b7e3f43e4254d9`）**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 均由當前 harness 重跑，屬**當前口徑**；`albumdemo`（v1.5 相簿）與 `gcdemo`（v1.6 單表）是**歷史快照，未用當前 harness 重跑**（舊佈局，verify 走相容路徑），其輪數/位元組/最大 sent 不要與當前口徑的 run 橫比。解析舊快照統一用 `.get("skipped_in_card", [])`、`.get("attempt")`（舊事件無這兩個欄位，硬取會 KeyError）；`albumdemo` / `gcdemo` 只作歷史相容證據，不為統一欄位重跑。`t1000` 壓縮事件 305→379 也不是異常：軌跡分叉後 `econ_gate` 更頻繁、單次摺疊更少，總摺疊 1998→1994 幾乎不變、最大 sent 711→694，方向正常。
 
 > 注：real50 執行單（HANDOFF）不放在本倉庫，隨任務單獨發放給有 key 的執行 agent。
 
