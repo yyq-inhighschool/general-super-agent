@@ -13,7 +13,7 @@
 
 Une **coquille de session multi-hôtes + couche de gouvernance de sortie** pour agents locaux.
 
-Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requête envoyée à l'API LLM passe par un découpage dur, une réservation de budget et des sondes auditables. La mémoire est externalisée, en deux niveaux chaud/froid, et rappelée à la demande ; l'état et les journaux sont exportables, sauvegardables et migrables.
+Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requête envoyée à l'API LLM passe par un découpage dur, une réservation de budget et un audit tour par tour. La mémoire est externalisée, en deux niveaux chaud/froid, et rappelée à la demande ; l'état et les journaux sont exportables, sauvegardables et migrables.
 
 **Structure principale** : **coquille de session + état portable + sortie réconciliable + Garde minimale** ; le compresseur est enfichable — par défaut de l'hôte, implémentation externe, ou celle de GSA. Pour les implémentations voisines et les frontières de coexistence, voir [docs/RELATED_WORK.fr.md](docs/RELATED_WORK.fr.md).
 
@@ -23,7 +23,7 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 ![Scope](https://img.shields.io/badge/scope-local%20control%20plane-blue)
 
 > **Status: Design Manifesto / WIP Placeholder.**
-> Ce dépôt est au stade de convergence d'architecture, avant le MVP. Il n'existe pas encore de produit exécutable, et aucun chiffre de performance, d'économie, de taux de cache ou de précision mémoire n'est revendiqué.
+> Ce dépôt est au stade de convergence d'architecture, avant le MVP. Il n'existe pas encore de produit prêt pour la production (ce qui tourne est le harnais minimal dans `experiments/`), et aucun chiffre de performance, d'économie, de taux de cache ou de précision mémoire n'est revendiqué.
 > Toute métrique future doit provenir de l'`usage` réel de l'API, de journaux bruts et de scripts reproductibles : pas de chiffres inventés, pas de fenêtres choisies sur mesure, pas de mélange de modèles, pas de journaux retouchés.
 
 **Comment lire ce README**
@@ -91,7 +91,7 @@ Pas « qui peut tout faire », mais une **coquille générique** : découpler la
 - Ce qu'elle ne promet pas : aucune revendication de compatibilité avant mesure de coexistence chez un hôte cible ; en cas de conflit, « choisir l'un des deux modes ».
 
 **② Indépendant du modèle**
-- Ce qu'elle fait : préréglages de fournisseur `mock / openai / anthropic` (depuis v1.8). OpenAI passe par Chat Completions (tout point compatible OpenAI via `OPENAI_BASE_URL`), Anthropic par l'API Messages (`x-api-key` + `anthropic-version`, system dans son propre champ, usage normalisé) ; le champ cached est comparé à cinq noms candidats dans l'ordre ; `prefix_manifest_hash` inclut model_profile et adapter_version, donc changer de modèle = nouvelle clé de préfixe.
+- Ce qu'elle fait : préréglages de fournisseur `mock / openai / anthropic` (depuis v1.8). OpenAI passe par Chat Completions (tout point compatible OpenAI via `OPENAI_BASE_URL`), Anthropic par l'API Messages (`x-api-key` + `anthropic-version`, system dans son propre champ, usage normalisé) ; le champ cached est comparé à cinq noms candidats dans l'ordre ; `prefix_manifest_hash` ne hache pour l'instant que `SYSTEM + canonical_tools` (`model_profile` / `adapter_version` sont des cibles du contrat, pas encore intégrées ; changer de modèle ne déclenche pas automatiquement `prefix_changed`).
 - Ce qu'elle ne promet pas : un contexte lie exactement un modèle principal ; deux modèles ne peuvent pas le lire/écrire en même temps ; changer de modèle exige une passation explicite (geler l'ancien état → nouveau run lié au nouveau modèle).
 
 **③ Compresseur enfichable**
@@ -174,17 +174,17 @@ Pas « qui peut tout faire », mais une **coquille générique** : découpler la
 
 Invariants (version complète : contrat §2.2) :
 
-- `prefix_manifest_hash = hash(system_prompt + canonical_tools + model_profile + adapter_version)` ; changer un élément → nouvelle clé de préfixe, jamais mélangée avec l'ancien cache.
+- `prefix_manifest_hash = hash(system_prompt + canonical_tools)` (implémentation actuelle ; la cible du contrat y ajoute `model_profile` et `adapter_version`, pas encore en place). SYSTEM ou la table d'outils change → nouvelle clé de préfixe, jamais mélangée avec l'ancien cache ; changer de modèle ne change pas la clé de préfixe aujourd'hui.
 - C doit venir après D ; R doit venir après D, et tool_call / tool_result doivent être appariés et en ajout seul.
 - La frontière valide du cache n'est déclarée que jusqu'à D (et la partie ajoutée de A/B) — jamais « toute la séquence touche ».
 - Archivage en fin de tour : sans compaction, D est ajouté tel quel à B et C est jeté ; avec compaction, la carte d'état / le résumé et la déclaration de plage d'archivage sont validés comme un seul événement, le coût de reconstruction étant comptabilisé à part.
 
-### 3.2 L'API de découpage de sortie : ce que fait vraiment une requête
+### 3.2 Le pipeline de découpage de sortie : ce que fait vraiment une requête
 
 Dans le harnais, ce n'est pas un service HTTP mais une chaîne de fonctions synchrones exécutée avant chaque appel au modèle ; si elle est un jour emballée en adaptateur, l'interface équivalente est simplement « entrée → verdict + sortie » :
 
 ```text
-entrée : A(system, tools) · B(history) · D0(entrée du tour + résumés d'images) · state_card · cap · politique(soft/low/margin/degrade/échelle de dégradation)
+entrée : A(system, tools) · B(history) · D0(entrée du tour + résumés d'images) · state_card · cap · politique(soft/low/margin/échelle de dégradation)
 sortie : {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
        | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: ligne d'événement}
 ```
@@ -194,7 +194,7 @@ Un appel traverse 6 étapes dans l'ordre (boucle principale de `harness.py`) :
 1. **Assembler les candidats** : `sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)` ; `D_eff` est D0 plus les blocs temporaires du tour (rappel / recherche d'images / lecture d'original, chacun ≤ son propre plafond et ≤ la marge du tour). `raw_tokens` enregistre la quantité avant découpage. **Il n'y a pas encore d'outils et `R_t` est un talon (`R_TAIL_EST = 0`) ; une fois `R_t` implémenté, `est(R_t)` devra être compté dans `sent_now`, `plan_fold` et la Garde, sinon la queue d'outils échappe au budget.**
 2. **Faisabilité** : `prefix + D0 + carte minimale (canari)` doit tenir dans `soft` en laissant `B_RESERVE=40` à B ; sinon la configuration est infaisable (`cap_too_tight_for_compaction`) et ne tourne pas à vide ; avec une politique d'escalade, `escalate_cap` possible (borné par `--max-escalations` et un plafond dur `2×cap`), sinon arrêt.
 3. **Faut-il compacter** (`cap_hard` / `econ_gate` / `below_gate`) :
-   - `sent_now > limit` → **`cap_hard` : forcé**, sans regarder l'économie ; replier les plus vieux tours de B dans le journal froid + carte d'état, d'un coup jusqu'à `low` (ou B vide) ;
+   - `sent_now > limit` → **`cap_hard` : forcé**, sans regarder l'économie ; replier les plus vieux tours de B : texte original dans le journal froid, faits dans la carte d'état, d'un coup jusqu'à `low` (ou B vide) ;
    - `sent_now ≥ soft` → passer la barrière économique : seulement si `(H−L)·d·R_remaining > H·coeff` déclencher `econ_gate`, sinon `below_gate` tient bon.
 4. **Garde** : recalculer `sent_est` après repliage ; toujours au-dessus de `limit` → `trim_card` (ne garder que le canari) → `escalate_cap` (si permis) → sinon `stop` (Fail-Closed, jamais de sur-envoi).
 5. **Envoi** : appeler le fournisseur seulement si `prefix_hash` correspond et `sent_est ≤ limit` ; `build_messages` / `anthropic_payload` mettent A dans system, B dans l'ordre dans l'historique, D+C dans le dernier message utilisateur.
@@ -215,7 +215,7 @@ sinon                                        → below_gate  (pas de compaction)
 - `limit = cap / max(1 + margin, calib.max_ratio)` (`margin` par défaut 0.10) ; `soft = 0.75·limit`, `low = 0.55·limit`.
 - `H` est l'occupation au moment du déclenchement, `L` la cible après compaction, `d` la remise sur l'entrée en cache (0.1 par défaut), `R_remaining` le nombre de tours estimé jusqu'à la prochaine reconstruction, `coeff` le coefficient de reconstruction. Le seuil de rentabilité est d'environ `10H / (H−L)` tours.
 - **La barrière économique en clair** : la compaction change le préfixe A+B, donc l'ancien cache est invalidé d'emblée et la requête suivante reconstruit au prix plein. On ne compacte donc de façon proactive que si « économie de cache × tours restants » dépasse « le coût d'une reconstruction ». Exemple : `H=600, L=400, d=0.1, coeff=1` ; avec 30 tours restants, économie `(600−400)×0.1×30=600` et coût de reconstruction `600×1=600` — pas rentable → on tient ; avec 50 tours restants, économie `1000 > 600` → on compacte.
-- Une fois déclenchée, on compacte d'un coup jusqu'à `low` (ou B vide) — jamais « on retire un élément à la fois » ; si `cap_hard` se déclenche à chaque tour, la configuration est jugée infaisable (`cap_too_tight_for_compaction`) et s'arrête au lieu de tourner à vide.
+- Une fois déclenchée, on compacte d'un coup jusqu'à `low` (ou B vide) — jamais « on retire un élément à la fois ». Si même le repli extrême (carte canari seule) ne tient pas dans `soft` — autrement dit si `cap_hard` se déclencherait à chaque tour — la configuration est jugée infaisable (`cap_too_tight_for_compaction`) et s'arrête au lieu de tourner à vide.
 - **Pourquoi « lire seulement 50 tours + carte d'état » a-t-il encore besoin de compaction ?** GSA n'a pas de paramètre de « fenêtre de 50 tours » : B est l'ensemble des tours validés depuis le dernier rangement, et il s'allonge à chaque tour. 50 tours n'est que la taille de la validation real50 ; quand B atteint `limit`, il faut replier — replier ne jette pas les vieux tours mais les transforme en « quelques faits de la carte d'état + du texte de journal froid rappelable par pointeur », pour que la requête suivante ne porte vraiment qu'un court extrait récent. La compaction est « transformer un long historique en état court », pas un mécanisme de fenêtre supplémentaire.
 - Plafond dur de la carte d'état : `min(cap·0.35, espace compactable / 2)`, plancher 80 tokens ; le canari n'est jamais tronqué ; le reste est rempli dans l'ordre de priorité `blocages ouverts > chemins/identifiants/nombres > changements récents > récit`.
 - « Estimation avant envoi » et « vérité après envoi » sont séparées : `sent_tokens` est une estimation locale, et `api_prompt_tokens` plus l'écart de l'API sont consignés à part ; `calib.max_ratio` resserre `limit` de façon adaptative selon le ratio d'écart maximal de la fenêtre récente.
@@ -304,7 +304,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 - Si c'est ce que vous cherchez : une solution adossée à des chiffres — attendez real50 et le jeu d'or.
 
 **Ce n'est pas un produit installable et utilisable tout de suite**
-- Ce que c'est vraiment : seulement le harnais d'expérimentation minimal de la phase 0 (`experiments/`, pipeline en mode mock, 7 suites / 118 tests unitaires) + une CLI à 5 commandes ; `src/` n'a pas commencé, `R_t` est un talon.
+- Ce que c'est vraiment : seulement le harnais d'expérimentation minimal de la phase 0 (`experiments/`, pipeline en mode mock, 7 suites / 118 tests unitaires) + une CLI à cinq commandes (`run / status / verify / export / import`) ; `src/` n'a pas commencé, `R_t` est un talon.
 - Si c'est ce que vous cherchez : une coquille prête pour la production n'existe pas encore — c'est la phase 1–3.
 
 **Quatre auto-contrôles pour voir si c'est écrit pour vous :**
@@ -340,12 +340,20 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Porte de sortie** : corriger les P0 bloquant la boucle minimale + produire un `usage` réel, puis publier `v0.1-alpha` ; pas besoin de corriger tous les bugs connus.
 
-**Progrès de la phase 0 (2026-12-29, harnais v1.8)** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours) ; 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` contient **10 répertoires** : **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**. Sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`) — 11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run. Il existe aussi un instantané d'ablation rappel coupé `experiments/runs_ablation/t1000_norecall` (verify 11/11, hors liste principale `runs/`). L'entrée publique est `experiments/cli.py` (`run / status / verify / export / import`). **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`619f3b653a317464`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
+**Progrès de la phase 0 (2026-12-29, harnais v1.8)**
+
+- **Échelle exécutée** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours).
+- **Tests** : 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **Instantanés** : `runs/` contient **10 répertoires**, dont **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**.
+- **Portée de verify** : sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`). **11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run.**
+- **Instantané d'ablation** : `experiments/runs_ablation/t1000_norecall` est conservé à part (verify 11/11, hors liste principale `runs/`).
+- **Entrée** : `experiments/cli.py`, commandes `run / status / verify / export / import`.
+- **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`619f3b653a317464`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
 
 **Ce que chaque version a changé (toutes preuves mock)**
 
 - **v1.1–v1.2** : 4 P0 : barrière économique et budget dur de la carte d'état, réconciliation de l'usage réel, rappel du journal froid, sortie de dégradation par la Garde ; plus continuité de préfixe AB, calibration par fenêtre glissante, mappage cached multi-fournisseurs, plafond dur de rappel et marquage non fiable, plafond d'escalade de cap, ancrage `fact_id / evidence_hash` + refus, verrou d'écriture unique et reprise après crash, `--tokenizer tiktoken`, sonde dédiée au journal froid et ablation `--recall-max-tokens 0`. Preuves : `tests_p0.py` ; `tight500` / `t50` / `t1000` / `strict350`.
-- **v1.2.1** : a ajouté un préréglage `--provider mimo` ; **retiré depuis v1.8**, unifié en deux préréglages de protocole génériques `mock / openai / anthropic` (MiMo et autres points compatibles se connectent via `--provider openai` + variables d'environnement comme d'habitude). Preuve : aucune requête réelle envoyée.
+- **v1.2.1** : a ajouté un préréglage `--provider mimo` ; **retiré depuis v1.8**, unifié, en plus de `mock`, en deux préréglages de protocole génériques `openai / anthropic` (MiMo et autres points compatibles se connectent via `--provider openai` + variables d'environnement comme d'habitude). Preuve : aucune requête réelle envoyée.
 - **v1.3–v1.5** : images : l'original n'entre jamais dans la requête, résumé résident (v1.3) → plusieurs images d'un tour fusionnées en un ensemble borné (v1.4) → album résident sur disque + rappel `image_find` (v1.5). Preuves : `tests_image` 11 / `tests_image_set` 8 / `tests_image_album` 9 ; `imgdemo` / `setdemo` / `albumdemo`.
 - **v1.6–v1.7** : album borné : table sémantique sur disque jamais dans le contexte, zone chaude 64, originaux 96 + paraphrase depuis la table (v1.6) → table partitionnée par `cat`, index d'abord puis lecture d'une partition (v1.7). Détails complets dans « Où sont passées vos images ? » ci-dessous. Preuves : `tests_image_table` 11 / `tests_image_cats` 10 ; `gcdemo` / `catsdemo`.
 - **v1.8** : préréglages de fournisseur passés à OpenAI Chat Completions + Anthropic Messages (`openai / anthropic`, usage normalisé, mappage cached conservé) ; l'album ajoute `--album-purge-mode archive` (les originaux au-delà du cache vont dans `images/archive/` au lieu d'être supprimés — consultables et exportables) ; ajout du test de continuité du premier tour après redémarrage, du test d'archivage et de la doc. Preuves : `tests_p0` 61, `tests_image_table` 12 ; 9 runs avec état revérifiés 11/11 (`strict350` sans `state.json`, non compté).
@@ -389,7 +397,7 @@ Consultations à la demande par le modèle (outils côté hôte ; pas de préfix
 
 ### Plafonds durs à chaque étape
 
-**Arrivée** : —. Écrit dans `images/blobs/<sha16>.<ext>` (une copie par image ; un nouvel envoi renvoie l'identifiant d'origine).
+**Arrivée** : aucun token. Écrit dans `images/blobs/<sha16>.<ext>` (une copie par image ; un nouvel envoi renvoie l'identifiant d'origine).
 
 **Résumé** : entre dans le contexte sous la forme `[résumé d'image · version texte · original non envoyé avec la requête] [img-1] att://<sha12>` + résumé. Plafond ≤ 80 tokens. Persisté : dans `history` avec ce tour ; consigné dans `state.images`.
 
@@ -443,7 +451,7 @@ Les trois images ci-dessous sont affichées une par ligne en pleine largeur (plu
 
 Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bloc entier 130/200 tokens).
 
-### Mesuré (fixture mock, cap 800)
+### Mesuré (fixture mock, cap 800 ; les fractions sont `sent/limit`, avec `limit=727` à cap=800)
 
 **imgdemo** (9 tours, résumé d'image unique + 2 consultations + dédup) : 2 consultations d'original, un id par image ; sent max 494/727.
 
@@ -485,7 +493,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 - Traitement actuel : aucune revendication d'« isolation de sécurité » ; pur espace utilisateur ; listes blanches de chemins, TOCTOU et similaires sont écrits dans le contrat, partiellement non implémentés.
 
 **Avancement de l'implémentation**
-- Frontière : le code n'est actuellement que le harnais et la CLI dans `experiments/` ; les adaptateurs `src/`, le résumé en arrière-plan, le protocole de sous-agents et le jeu d'or n'ont pas commencé ; la queue d'outils `R_t` est un talon (`R_TAIL_EST=0`).
+- Frontière : le code n'est actuellement que le harnais et la CLI dans `experiments/` ; les adaptateurs `src/`, le résumé en arrière-plan, le protocole de sous-agents et le jeu d'or n'ont pas commencé ; la queue d'outils `R_t` est un talon (`R_TAIL_EST=0`) ; `prefix_hash` ne hache que SYSTEM + la table d'outils, pas encore `model_profile` / `adapter_version`, donc changer de modèle ne déclenche pas `prefix_changed`.
 - Traitement actuel : contrat §11 / §12 séparent plan et état ; `verify` ne vérifie que la cohérence de registre des runs existants, pas la complétude fonctionnelle.
 
 **Coexistence externe**
@@ -506,8 +514,8 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 
 - **Pas de sur-envoi silencieux** : avant chaque envoi, `sent_est ≤ limit` est une barrière dure ; si on ne peut pas découper, `guard_blocked` et arrêt, jamais de retour à l'historique complet.
 - **Pas de mauvais préfixe** : un `prefix_hash` qui ne correspond pas arrête net (`prefix_changed`), jamais d'usage d'un nouveau préfixe comme si c'était l'ancien cache.
-- **Un crash ne perd que le tour courant** : l'ordre d'écriture est `cold → events → state.json (remplacement atomique = point de validation ; suppression/déplacement des origines différé jusqu'avant validation)` ; au démarrage `recover()` jette les lignes non validées et les résidus `.tmp`, conserve les événements d'audit de blocage `guard_ok=false`, aligne `cold.jsonl` sur `totals.folds` et les lignes de partition `album/` non validées (en reconstruisant l'index), consigne dans `recovery.jsonl`, et l'état reste le dernier tour pleinement validé.
-- **Le premier tour après redémarrage ne casse pas le cache** : `state.json` garde `last_ab` et `prefix_hash` ; après redémarrage le même A figé est reconstruit, la première requête est `A+B+D+C`, un prolongement du `A+B` précédent (`ab_continuity=extend`), donc tout l'historique n'est pas renvoyé au prix plein. Si le modèle ou le System Prompt a changé au redémarrage → `prefix_changed` arrêt, plutôt que de changer silencieusement de préfixe. Le cas export/import/reprise dans `tests_cli.py` l'affirme.
+- **Un crash ne perd que le tour courant** : l'ordre d'écriture est `cold → events → suppression/déplacement des origines → state.json` (la table `album` est d'abord vidée sur disque ; le remplacement atomique de `state.json` est le point de validation) ; au démarrage `recover()` jette les lignes non validées et les résidus `.tmp`, conserve les événements d'audit de blocage `guard_ok=false`, aligne `cold.jsonl` sur `totals.folds` et les lignes de partition `album/` non validées (en reconstruisant l'index), consigne dans `recovery.jsonl`, et l'état reste le dernier tour pleinement validé.
+- **Le premier tour après redémarrage ne casse pas le cache** : `state.json` garde `last_ab` et `prefix_hash` ; après redémarrage le même A figé est reconstruit, la première requête est `A+B+D+C`, un prolongement du `A+B` précédent (`ab_continuity=extend`), donc tout l'historique n'est pas renvoyé au prix plein. Si le System Prompt / la table d'outils a changé au redémarrage → `prefix_changed` arrêt, plutôt que de changer silencieusement de préfixe. `prefix_hash` n'inclut pas encore le modèle : changer de modèle n'arrête pas automatiquement et exige une passation explicite. Le cas export/import/reprise dans `tests_cli.py` l'affirme.
 - **L'auto-contrôle est rejouable** : `cli verify` 11 vérifications + 118 tests unitaires ; `export` un instantané avant un long run réel pour pouvoir revenir en arrière.
 - **Ce qui manque encore** : un auto-contrôle `doctor` avant démarrage, des watchdogs à l'exécution, une redondance contre la corruption disque ; à ajouter plus tard — pour l'instant « arrêt + instantané + verify » sert de filet.
 
@@ -519,7 +527,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 4. La queue d'outils `R_t` n'est pas implémentée (aucun appel d'outil actuellement) ; brancher des outils devra l'inclure dans `sent_now` / la Garde.
 5. L'ancrage ne couvre que « l'entrée dans la carte » ; il n'y a pas de canal d'entrée pour « le modèle propose une modification de carte », donc `card_rejected` vaut toujours 0 en mock.
 6. Le verrou d'écriture unique ne protège pas des courses « lire-modifier-écrire » multi-processus (pas de numéros de version optimistes) ; suffisant pour des runs séquentiels mono-processus.
-7. La branche vision réelle n'est pas vérifiée ; les appels vision sont consignés à part dans `images.vision` / `totals.vision_*`, jamais lancés.
+7. La branche vision réelle n'a que la construction de requête et les champs de registre séparés (`images.vision` / `totals.vision_*`) ; elle n'a jamais été lancée.
 8. Les lectures ne sont pas mises en cache (chaque `image_probe` relit, borné par le plafond de 8) ; une faute dans un résumé entre dans B comme texte.
 9. Les ensembles d'images ne fusionnent que dans le même tour ; les membres non dépliés n'ont qu'un id + pointeur et ne sont pas regroupés automatiquement entre tours.
 10. La recherche d'album est par mots-clés, pas sémantique (pas de vecteurs, pas de reformulation) ; les correspondances hors top-k n'apparaissent pas.
@@ -584,7 +592,7 @@ Certains utilisent GSA pour économiser des tokens et garder la continuité ; d'
 
 > **Fermé par erreur et peur d'un crash immédiat ? Détendez-vous, it's ok — GSA ne retient que l'état final.**
 
-**9.1 Activation explicite (opt-in)**
+**9.1 Interrupteur explicite (opt-in)**
 - À l'installation / à la première connexion, **l'agent qui utilise GSA demande une fois** : « Activer GSA dans ce client ? » Si l'utilisateur refuse → le client fonctionne comme avant ; GSA n'injecte rien, n'enregistre rien, ne découpe rien.
 - L'interrupteur et les outils système comme la compaction sont sur **la même page** (une page du genre « outils système / réglages de contexte »), désactivables à tout moment ; le désactiver revient au comportement non activé, l'état local existant est conservé mais plus écrit.
 - **Dialogue d'avertissement avant d'annuler / désactiver** : si une conversation est en cours (un état ou un cache GSA existe déjà) et que l'utilisateur clique pour désactiver, afficher d'abord un dialogue avertissant que cela **peut provoquer une explosion du cache**, puis demander confirmation. Expliquer la raison clairement : une fois désactivé, plus rien n'est découpé, les tours suivants reviennent au contexte complet et l'entrée regonfle ; à la réactivation, le préfixe (injection system / table d'outils) change, le cache de préfixe existant est invalidé en bloc et doit être reconstruit une fois au prix fort. Le dialogue n'offre que deux choix : **« Garder GSA activé (par défaut) »** / **« Confirmer la désactivation (cette session uniquement, plus d'écriture d'état) »**. Cliquer sur la croix, appuyer sur Échap, cliquer sur le voile ou laisser expirer vaut « garder activé » — jamais désactivé par défaut ; une fois confirmé dans une session, ne plus redemander ; consigner le choix dans un événement (`gsa_disabled`, avec `user_confirm`, `reason`) pour l'audit. Les modes sans interface / automatisés **interdisent le dialogue** : rejeter la demande de désactivation et la journaliser (code de sortie non nul) ; pas de désactivation silencieuse.
@@ -624,7 +632,7 @@ Certains utilisent GSA pour économiser des tokens et garder la continuité ; d'
 « En cas d'erreur, choisir de fermer / refuser », et non « en cas d'erreur, laisser passer ». Par exemple : si l'estimation locale constate que ce tour dépassera le plafond quoi qu'il arrive, ou que le hash de préfixe a changé — GSA **n'envoie pas** la requête, consigne `guard_ok:false` et la raison, et sort ; il ne « l'envoie d'abord et voit ensuite ». L'opposé, Fail-Open, est « envoyer quand même en cas d'erreur ». Dans le code, `--degrade stop` est le Fail-Closed strict ; `prefix_changed` allant directement à `stop` en est la forme la plus dure.
 
 ### 10.2 Le premier tour après redémarrage casse-t-il le cache ?
-Non (à condition que le préfixe n'ait pas changé). Le redémarrage ne relit que `state.json` : `turn_done`, `history` (B), `state_card`, `last_ab`, `prefix_hash`, `calib` y sont ; le A figé reconstruit est identique à l'octet près à celui du tour précédent, et la première requête est `A + B + D + C`, un `extend` du `A + B` précédent. Si le System Prompt / la table d'outils / le modèle a changé au redémarrage, `prefix_hash` ne correspond pas → `prefix_changed` arrêt, plutôt que de recalculer en silence avec un nouveau préfixe. Test : `test_export_import_roundtrip_and_resume` dans `tests_cli.py` affirme qu'après restauration T7 a `ab_continuity == "extend"` et le même `prefix_hash` que T6.
+Non (à condition que le préfixe n'ait pas changé). Le redémarrage ne relit que `state.json` : `turn_done`, `history` (B), `state_card`, `last_ab`, `prefix_hash`, `calib` y sont ; le A figé reconstruit est identique à l'octet près à celui du tour précédent, et la première requête est `A + B + D + C`, un `extend` du `A + B` précédent. Si le System Prompt / la table d'outils a changé au redémarrage, `prefix_hash` ne correspond pas → `prefix_changed` arrêt, plutôt que de recalculer en silence avec un nouveau préfixe. Attention : `prefix_hash` n'inclut pas le modèle, changer de modèle n'arrête pas automatiquement et demande une passation explicite. Test : `test_export_import_roundtrip_and_resume` dans `tests_cli.py` affirme qu'après restauration T7 a `ab_continuity == "extend"` et le même `prefix_hash` que T6.
 
 ### 10.3 Pourquoi y a-t-il encore de la compaction ? Lire seulement 50 tours + une carte d'état ne suffit-il pas ?
 Voir la fin du §3.3 : GSA n'a pas de fenêtre fixe de 50 tours ; B s'allonge à chaque tour ; « ne lire que quelques tours récents » est le résultat de la compaction, pas un état automatique. 50 tours n'est que la longueur du test real50 (`t50` a aussi déclenché 8 événements de compaction). La compaction fait « transformer les vieux tours en faits de carte d'état + pointeurs de journal froid » pour que la requête suivante soit vraiment courte.
@@ -654,16 +662,19 @@ Voir §5 « Visions : les tartes dessinées sur le papier » — chaque point es
 ### 10.9 Qu'est-ce que tiktoken, et pourquoi ne pas l'utiliser par défaut ?
 C'est la bibliothèque de tokenizer open source d'OpenAI, qui découpe le texte en tokens par BPE et les indexe ; `cl100k_base` est un encodage courant. Le `est()` de GSA utilise par défaut un repli `char` (1 caractère ≈ 0,6 token n'est qu'une constante de repli, pas une conversion universelle ; les tokenizers diffèrent selon les modèles, Claude et GPT compris) — ce n'est qu'une garde avant envoi ; le mode réel doit calibrer `calib` sur l'`usage` de l'API. **Pour les 10 premiers tours de real50, `calib` vaut encore 1.0, donc il y a un risque de sous-estimation** ; surveillez `deviation_pct` et `cap_exceeded_by_real_usage` à chaque tour. `--tokenizer tiktoken` peut compter précisément avec `cl100k_base`, mais ce n'est toujours qu'une estimation locale ; la facturation réelle suit l'`usage` de l'API. Sans `tiktoken` installé, `auto` retombe sur `char` sans bloquer le run.
 
-### 10.10 Pourquoi « General » ? Ce tableau peut-il éviter le défilement horizontal ?
-Voir §2 : le tableau large à trois colonnes a été changé en 6 blocs de cartes verticaux ; les tableaux larges du document ont été changés en blocs/listes verticaux, seuls les courts tableaux à 2 colonnes restent des tableaux, donc les écrans étroits n'ont pas besoin de défiler à droite. Les trois images d'exemple sont affichées une par ligne (voir la section images) ; la page s'adapte automatiquement, sans forcer le défilement horizontal.
+### 10.10 Pourquoi « General » ?
+Voir §2 : c'est une enveloppe générique présentée en 6 dimensions, pas le sens littéral de « sait tout faire ».
 
-### 10.11 Pourquoi les préréglages de fournisseur v1.2.1 ont-ils changé ?
-L'ancien préréglage ne servait que Xiaomi MiMo (cas spéciaux `max_completion_tokens` / `thinking`). v1.8 est passé à deux préréglages de protocole génériques : `openai` (Chat Completions ; tout point compatible via `OPENAI_BASE_URL`) et `anthropic` (API Messages ; `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`), couvrant la plupart des plateformes ; les différences de champs par fournisseur sont gérées par deux variables d'environnement `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING`, plus de préréglages codés en dur par fournisseur. Le mappage cached garde 5 noms candidats.
+### 10.11 La page a-t-elle encore besoin d'un défilement horizontal ?
+Non : le tableau large à trois colonnes a été changé en 6 blocs de cartes verticaux ; les tableaux larges du document ont été changés en blocs/listes verticaux, seuls les courts tableaux à 2 colonnes restent des tableaux. Les trois images d'exemple sont affichées une par ligne (voir la section images) ; la page s'adapte automatiquement.
 
-### 10.12 Pourquoi ne pas laisser le modèle écrire lui-même le résumé ? Pourquoi un « résumé » ?
+### 10.12 Pourquoi les préréglages de fournisseur sont-ils passés du spécifique au générique ?
+Le préréglage d'origine (v1.2.1) ne servait que Xiaomi MiMo (cas spéciaux `max_completion_tokens` / `thinking`). v1.8 est passé, en plus de `mock`, à deux préréglages de protocole génériques : `openai` (Chat Completions ; tout point compatible via `OPENAI_BASE_URL`) et `anthropic` (API Messages ; `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`), couvrant la plupart des plateformes ; les différences de champs par fournisseur sont gérées par deux variables d'environnement `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING`, plus de préréglages codés en dur par fournisseur. Le mappage cached garde 5 noms candidats.
+
+### 10.13 Puisque le modèle voit les images, pourquoi garder un résumé séparé ?
 Le résumé est écrit par le modèle : en mode réel il appelle le modèle de vision à l'arrivée de l'image (`summary_source="vision"`) ; seul le mode mock utilise un `caption` de fixture à la place. L'étape « résumé » reste nécessaire parce que l'original ne peut pas être renvoyé chaque tour — stocker « la conclusion d'un coup d'œil » sous forme de texte est ce qui garantit 0 octet d'original par requête ; quand le modèle veut du détail, `image_probe` relit l'original. Ce n'est ni un faux résumé écrit par le programme, ni un travail redondant imposé au modèle.
 
-### 10.13 La queue d'outils R entre-t-elle en conflit avec le « contexte temporel » ?
+### 10.14 La queue d'outils R entre-t-elle en conflit avec le « contexte temporel » ?
 Non : `R_t` contient les appels/résultats d'outils du run courant et est archivé à la fin du run ; il n'entre pas dans A et n'est pas renvoyé au tour suivant (ou est replié dans la carte d'état à la compaction). Les horodatages ne sont écrits que dans le journal d'événements, pas dans A/B, donc ils ne cassent pas le cache de préfixe à chaque tour ; la conception est écrite au §3.1, le code n'est pas encore implémenté (Known Bug 4).
 
 ---
@@ -672,7 +683,7 @@ Non : `R_t` contient les appels/résultats d'outils du run courant et est archiv
 
 MIT — voir [LICENSE](LICENSE).
 
-**À noter : le coût monétaire de GSA est « énorme »** — la consommation de base du README et de l'architecture vient des 2 000 crédits offerts aux nouveaux utilisateurs de WorkBuddy, du quota mensuel de l'offre gratuite de Qianwen App et du quota quotidien gratuit de DeepSeek App sur un mois entier ; dépense réelle totale : **0 yuan**. Au tarif de l'abonnement MiMo Lite (33 yuan pour 700 millions de tokens), cela fait environ 4,8 yuan par 100 millions de tokens (environ 0,7 USD par 100 millions de tokens) ; un agent qui écrit du code devrait consommer 40 millions de tokens, et mille requêtes API environ 100 millions de tokens — soit au total environ 140 millions de tokens, ou environ 6,7 yuan (environ 0,9 USD).
+**À noter : le coût monétaire de GSA est « énorme »** — la rédaction et le débogage de ce README et du code viennent des 2 000 crédits offerts aux nouveaux utilisateurs de WorkBuddy, du quota mensuel de l'offre gratuite de Qianwen App et du quota quotidien gratuit de DeepSeek App sur un mois entier ; dépense réelle totale : **0 yuan**. Au tarif de l'abonnement MiMo Lite (33 yuan pour 700 millions de tokens), cela fait environ 4,8 yuan par 100 millions de tokens (environ 0,7 USD par 100 millions de tokens) ; un agent qui écrit du code devrait consommer 40 millions de tokens, et mille requêtes API environ 100 millions de tokens — soit au total environ 140 millions de tokens, ou environ 6,7 yuan (environ 0,9 USD).
 
 ## En guise de conclusion
 

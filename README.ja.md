@@ -13,7 +13,7 @@
 
 ローカル Agent 向けの**クロスホスト・セッションシェル + 出口ガバナンス層**。
 
-対外的にはユーザーはひとつの継続セッションだけを見る。内部的には LLM API へ送る各リクエストがハードトリミング・予算予約・監査可能なプローブを通る。記憶は外置き、ホット／コールド二層、必要に応じて回査。状態とログはエクスポート・バックアップ・移行できる。
+対外的にはユーザーはひとつの継続セッションだけを見る。内部的には LLM API へ送る各リクエストがハードトリミング・予算予約・ターンごとの監査を通る。記憶は外置き、ホット／コールド二層、必要に応じて回査。状態とログはエクスポート・バックアップ・移行できる。
 
 **主要構成**：**セッションシェル + 可搬状態 + 照合可能な出口 + 最小 Guard**；圧縮器はプラグイン可能（ホスト既定・外部実装・GSA 自前）。隣接実装と共存境界は [docs/RELATED_WORK.ja.md](docs/RELATED_WORK.ja.md)。
 
@@ -23,7 +23,7 @@
 ![Scope](https://img.shields.io/badge/scope-local%20control%20plane-blue)
 
 > **Status: Design Manifesto / WIP Placeholder.**
-> 本リポジトリはアーキテクチャ収束中・MVP 前の段階で、実行可能な完成品はまだない。性能・コスト削減・キャッシュヒット率・記憶精度の数値は一切主張しない。
+> 本リポジトリはアーキテクチャ収束中・MVP 前の段階で、本番利用できる完成品はまだない（動くのは `experiments/` の最小 harness）。性能・コスト削減・キャッシュヒット率・記憶精度の数値は一切主張しない。
 > 将来の指標はすべて実 API `usage`・生ログ・再現スクリプトから取得する。数値の捏造、都合のいい窓の選択、モデル口径の混在、ログの手編集はしない。
 
 **この README の読み方**
@@ -91,7 +91,7 @@
 - 約束しないこと：目標ホストで共存を実測するまで互換性を主張しない；衝突時は「二つのモードから一つを選ぶ」。
 
 **② モデル非依存**
-- やり方：provider プリセット `mock / openai / anthropic`（v1.8 から）。OpenAI は Chat Completions（OpenAI 互換エンドポイントなら `OPENAI_BASE_URL` で接続）、Anthropic は Messages API（`x-api-key` + `anthropic-version`、system は独立フィールド、usage は正規化）；cached フィールドは 5 種の候補名を順に照合；`prefix_manifest_hash` に model_profile と adapter_version を含むので、モデル変更 = 新しいプレフィックスキー。
+- やり方：provider プリセット `mock / openai / anthropic`（v1.8 から）。OpenAI は Chat Completions（OpenAI 互換エンドポイントなら `OPENAI_BASE_URL` で接続）、Anthropic は Messages API（`x-api-key` + `anthropic-version`、system は独立フィールド、usage は正規化）；cached フィールドは 5 種の候補名を順に照合；`prefix_manifest_hash` は今 `SYSTEM + canonical_tools` だけをハッシュする（`model_profile` / `adapter_version` は契約上の目標で未導入；モデル変更は `prefix_changed` を自動発火しない）。
 - 約束しないこと：1 つのコンテキストは 1 つの主モデルにのみ束縛；2 モデルが同時に読み書きすることは禁止；モデル変更は明示的な引き継ぎが必要（旧状態を凍結 → 新 run を新モデルに束縛）。
 
 **③ 圧縮器はプラグイン可能**
@@ -174,17 +174,17 @@
 
 不変条件（完全版は契約 §2.2）：
 
-- `prefix_manifest_hash = hash(system_prompt + canonical_tools + model_profile + adapter_version)`；いずれかが変われば新しいプレフィックスキー、旧キャッシュと混ぜない。
+- `prefix_manifest_hash = hash(system_prompt + canonical_tools)`（現在の実装；契約目標は `model_profile` と `adapter_version` も含めるが未導入）。SYSTEM またはツール表が変われば新しいプレフィックスキー、旧キャッシュと混ぜない；モデル変更では今のところプレフィックスキーは変わらない。
 - C は D の後ろ；R も D の後ろで、tool_call / tool_result はペア・追記のみ。
 - キャッシュ有効境界は D（および A/B の追記分）までと正直に宣言し、「全系列ヒット」とは言わない。
 - ターン終了時のアーカイブ：非圧縮なら D をそのまま B へ追加し C は破棄；圧縮時は状態カード / 要約とアーカイブ範囲宣言を 1 イベントとしてコミットし、再構築コストは別計上。
 
-### 3.2 出口トリミング API：1 リクエストが実際に何をするか
+### 3.2 出口トリミングの流れ：1 リクエストが実際に何をするか
 
 harness では HTTP サービスではなく、モデルを呼ぶ前に走る同期的な関数チェーン；将来アダプタに包むなら、等価なインターフェースは「入力 → 判定 + 出力」だけ：
 
 ```text
-入力： A(system, tools) · B(history) · D0(当ターンの入力 + 画像要約) · state_card · cap · ポリシー(soft/low/margin/degrade/degrade ラダー)
+入力： A(system, tools) · B(history) · D0(当ターンの入力 + 画像要約) · state_card · cap · ポリシー(soft/low/margin/デグレードラダー)
 出力： {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
      | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: イベント行}
 ```
@@ -194,7 +194,7 @@ harness では HTTP サービスではなく、モデルを呼ぶ前に走る同
 1. **候補を組む**：`sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)`；`D_eff` は D0 に当ターンの一時ブロック（回査 / 画像検索 / 原画像精読、いずれも各自の上限以下かつ当ターンの余量以下）を足したもの。`raw_tokens` はトリミング前の量を記録。**現在ツールはなく `R_t` はスタブ（`R_TAIL_EST = 0`）；`R_t` を実装したら `est(R_t)` を `sent_now`・`plan_fold`・Guard のすべてに計上しなければならず、さもなくばツールの尾が予算から漏れる。**
 2. **実行可能性**：`prefix + D0 + 最小カード（カナリア）` が `soft` に収まり、B に `B_RESERVE=40` を残す必要がある；収まらなければ設定が実行不能（`cap_too_tight_for_compaction`）で空回りしない；エスカレーション方針があれば `escalate_cap`（`--max-escalations` と `2×cap` のハード天井に制限）、なければ停止。
 3. **圧縮するか**（`cap_hard` / `econ_gate` / `below_gate`）：
-   - `sent_now > limit` → **`cap_hard`：強制発火**、経済性は見ず、最も古い B ターンからコールドログ + 状態カードへ折り込み、一度に `low`（または B 空）まで；
+   - `sent_now > limit` → **`cap_hard`：強制発火**、経済性は見ず、最も古い B ターンから折り込む：原文はコールドログへ、要点は状態カードへ、一度に `low`（または B 空）まで；
    - `sent_now ≥ soft` → 経済ゲートを通す：`(H−L)·d·R_remaining > H·coeff` のときのみ `econ_gate`、そうでなければ `below_gate` で耐える。
 4. **Guard**：折り込み後に `sent_est` を再計算；なお `limit` 超過 → `trim_card`（カナリアのみ残す）→ `escalate_cap`（許可あれば）→ それでもだめなら `stop`（Fail-Closed、絶対に超過送信しない）。
 5. **送信**：`prefix_hash` が一致し `sent_est ≤ limit` のときのみ provider を呼ぶ；`build_messages` / `anthropic_payload` は A を system に、B を順に履歴に、D+C を最後の user に置く。
@@ -215,7 +215,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - `limit = cap / max(1 + margin, calib.max_ratio)`（`margin` 既定 0.10）；`soft = 0.75·limit`、`low = 0.55·limit`。
 - `H` は発火時の占有率、`L` は圧縮後の目標、`d` はキャッシュ入力割引（既定 0.1）、`R_remaining` は次の再構築までの推定ターン数、`coeff` は再構築係数。損益分岐はおよそ `10H / (H−L)` ターン。
 - **経済ゲートの平易な説明**：圧縮は A+B プレフィックスを変えるので旧キャッシュは最初から無効になり、次のリクエストは満額で再構築。だから「圧縮で節約できるキャッシュ料 × 残りターン数」が「1 回の再構築コスト」を超えるときだけ主体的に圧縮する。例：`H=600, L=400, d=0.1, coeff=1`、残り 30 ターンなら節約 `(600−400)×0.1×30=600`、再構築 `600×1=600` で割に合わず → 耐える；残り 50 ターンなら節約 `1000 > 600` → 圧縮。
-- 一度発火したら一度に `low`（または B 空）まで圧縮し、「少し超えたら 1 件ずつ」はしない；`cap_hard` が毎ターン発火するなら設定が実行不能（`cap_too_tight_for_compaction`）と判定して停止し、空回りしない。
+- 一度発火したら一度に `low`（または B 空）まで圧縮し、「少し超えたら 1 件ずつ」はしない。極限まで畳んでも（カナリアカードだけでも）`soft` に収まらない——つまり `cap_hard` が毎ターン発火する——なら設定が実行不能（`cap_too_tight_for_compaction`）と判定して停止し、空回りしない。
 - **「50 ターンだけ読む + 状態カード」でなぜ圧縮が要るのか？** GSA に固定の「50 ターン窓」パラメータはない：B は前回整理以来の確定済みターン全部で、毎ターン伸びる。50 ターンは real50 検証の規模にすぎない；B が `limit` に達すれば折り込む必要がある——折り込みは古いターンを捨てるのではなく「状態カードの数行の事実 + コールドログの回査可能な原文」に変えることで、次のリクエストが本当に短い直近の原文だけを運ぶようにする。圧縮は「長い履歴を短い状態に変える」動作であり、追加の窓機構ではない。
 - 状態カードのハード上限は `min(cap·0.35, 圧縮可能空間 / 2)`、下限 80 トークン；カナリアは絶対に削らない；残りは `未解決ブロッカー > パス/ID/数字 > 最近の変更 > 叙述` の順で埋める。
 - 「送信前の推定」と「送信後の真値」を分ける：`sent_tokens` はローカル推定、別に API が返す `api_prompt_tokens` と偏差を記録；`calib.max_ratio` は直近窓の最大偏差比で `limit` を適応的に締める。
@@ -245,7 +245,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - **やり方**：ホット文脈 / 状態カード + 要約 / コールドログの三層；古い原文は `cold.jsonl` へ、ポインタで回査、断片 ≤ 500 トークンかつ当ターンのみ。
 - **今の証拠**：`t1000` のコールドログ probe は注入ありで 4/4 ヒット、`--recall-max-tokens 0` で再実行すると 0/4（アブレーション；スナップショット `experiments/runs_ablation/t1000_norecall`、4/4 `recalled=false, in_answer=false`）；なお mock。
 - **よくある手抜き**：履歴を全部詰め込む；または検索結果がターンごとに回流し、調べるほど太る。
-- **システムが止めるもの**（どのコード / フィールドか具体的に）：
+- **システムが止めるもの**（具体的なフィールドに対応）：
   1. **回査は probe ターンでのみ起きる**（`kind == "probe"`）、通常ターンでは検索しない；発火時 `allowed = min(--recall-max-tokens, limit − base0 − B_RESERVE)`、各断片は `est(snippet)+2` を事前に差し引き、差し引けない分はスキップし `skipped_budget` に列挙；組み上げた塊の長さは `injected_tokens` に記録。
   2. **回査ブロックは当ターンの `D_eff` にのみ組み込まれ**、`st["history"]` へは append しない——B に入るのは元の `D0` だけなので、次のターンに C を削除すれば回査ブロックは自然に消える（「書かないように覚える」のではない）。
   3. **画像 / 検索ブロックも同様に `D_eff` のみ**：`verify` 第 10/11 条が history に `原图细读` / `语义表转述` / 画像庫検索ヘッダ / 分類目録ヘッダが現れないか調べる；現れれば FAIL。
@@ -304,7 +304,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - それが欲しいなら：数字の裏付けがある方案は real50 と黄金セットを待て。
 
 **今すぐインストールして使える製品ではない**
-- 実際は：Phase 0 の最小実験 harness（`experiments/`、mock モードでパイプラインが通る、7 スイート 118 条の単体テスト）+ 5 コマンドの CLI のみ；`src/` は未着手、`R_t` はスタブ。
+- 実際は：Phase 0 の最小実験 harness（`experiments/`、mock モードでパイプラインが通る、7 スイート 118 条の単体テスト）+ 5 コマンドの CLI（`run / status / verify / export / import`）のみ；`src/` は未着手、`R_t` はスタブ。
 - それが欲しいなら：本番可用的なシェルはまだない、これは Phase 1–3 の話。
 
 **四つの自己チェック、これがあなた向けに書かれているか：**
@@ -340,12 +340,20 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **リリースゲート**：最小ループを塞ぐ P0 を直し + 実 `usage` を出せば `v0.1-alpha` を出す；既知バグ全修正は要求しない。
 
-**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`619f3b653a317464`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
+**Phase 0 の進捗（2026-12-29、harness v1.8）**
+
+- **実施規模**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた。
+- **テスト**：7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
+- **スナップショット**：`runs/` は **10 ディレクトリ**、うち**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。
+- **verify の口径**：11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）。**11/11 は各条がその run で実質的に発火したことを意味しない。**
+- **アブレーションスナップショット**：`experiments/runs_ablation/t1000_norecall` は別置き（verify 11/11、`runs/` 主一覧には混ぜない）。
+- **入口**：`experiments/cli.py`、コマンドは `run / status / verify / export / import`。
+- **スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`619f3b653a317464`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
 
 **バージョンごとの変更（すべて mock 証拠）**
 
 - **v1.1–v1.2**：4 つの P0：経済ゲートと状態カードのハード予算、実 usage 照合、コールドログ回査、Guard 降級出口；加えて AB プレフィックス連続性、ローリング窓較正、cached 多ベンダー対応、回査ハード上限と untrusted マーク、cap エスカレーション天井、状態カード `fact_id / evidence_hash` 錨 + 拒否、単一書き込みロックとクラッシュ復旧、`--tokenizer tiktoken`、コールドログ専用 probe と `--recall-max-tokens 0` アブレーション。証拠：`tests_p0.py`；`tight500` / `t50` / `t1000` / `strict350`。
-- **v1.2.1**：`--provider mimo` プリセットを一時追加；**v1.8 から退役**、`mock / openai / anthropic` の汎用プロトコルプリセット 2 種に統一（MiMo など互換エンドポイントは `--provider openai` + 環境変数でそのまま接続）。証拠：実リクエストは未送信。
+- **v1.2.1**：`--provider mimo` プリセットを一時追加；**v1.8 から退役**、`mock` のほかは `openai / anthropic` の汎用プロトコルプリセット 2 種に統一（MiMo など互換エンドポイントは `--provider openai` + 環境変数でそのまま接続）。証拠：実リクエストは未送信。
 - **v1.3–v1.5**：画像：原画像をリクエストに入れず、要約を常駐（v1.3）→ 同ターン複数画像を有界画像セットに統合（v1.4）→ アルバムをディスク常駐 + `image_find` で取り戻し（v1.5）。証拠：`tests_image` 11 / `tests_image_set` 8 / `tests_image_album` 9；`imgdemo` / `setdemo` / `albumdemo`。
 - **v1.6–v1.7**：アルバムを有界化：意味表はディスクに落としコンテキストへ入れない、ホット領域 64、原画像 96 + 表からの転述（v1.6）→ 表を `cat` で分類分区、まず目録で次に単一クラスを読む（v1.7）。詳細は下の「画像はどこへ行った？」節。証拠：`tests_image_table` 11 / `tests_image_cats` 10；`gcdemo` / `catsdemo`。
 - **v1.8**：provider プリセットを OpenAI Chat Completions + Anthropic Messages に変更（`openai / anthropic`、usage 正規化、cached フィールド対応は維持）；アルバムに `--album-purge-mode archive` を追加（キャッシュ超過の原画像を `images/archive/` へ移動し削除しない、閲覧可・エクスポート可）；再起動初ターン連続性テスト、アーカイブテスト、文書を追加。証拠：`tests_p0` 61 条、`tests_image_table` 12 条；状態付き 9 run を再検証 11/11（`strict350` は `state.json` なしで対象外）。
@@ -389,7 +397,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 ### 各ステップのハード上限
 
-**受け取り**：—。`images/blobs/<sha16>.<ext>` に落とす（同じ画像は 1 つだけ保存、再送は元の番号を返す）。
+**受け取り**：token を消費しない。`images/blobs/<sha16>.<ext>` に落とす（同じ画像は 1 つだけ保存、再送は元の番号を返す）。
 
 **要約**：コンテキストへ `[画像要約・テキスト版・原画像はリクエストに同梱せず] [img-1] att://<sha12>` + 要約。上限 ≤ 80 トークン。落とし先：当ターンとともに `history` へ；記録は `state.images` へ。
 
@@ -443,7 +451,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 3 枚を同時にアップロードすると画像セット `set-1` に統合される（`runs/setdemo` 参照、ブロック全体 130/200 トークン）。
 
-### 実測（mock fixture、cap 800）
+### 実測（mock fixture、cap 800；分数は `sent/limit`、cap=800 のとき `limit=727`）
 
 **imgdemo**（9 ターン、単画像要約 + 見返し 2 回 + 同一画像重複排除）：原画像見返し 2 回、同一画像は 1 番号のみ；最大 sent 494/727。
 
@@ -485,7 +493,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - 今の対処：「セキュリティ隔離」とは言わない、純ユーザー空間；パス白リスト、TOCTOU 等は契約に書いたが一部未実装。
 
 **実装進捗**
-- 境界：コードは今 `experiments/` の harness と CLI のみ；`src/` アダプタ、バックグラウンド要約、サブエージェントプロトコル、黄金セットは未着手；ツール尾 `R_t` はスタブ（`R_TAIL_EST=0`）。
+- 境界：コードは今 `experiments/` の harness と CLI のみ；`src/` アダプタ、バックグラウンド要約、サブエージェントプロトコル、黄金セットは未着手；ツール尾 `R_t` はスタブ（`R_TAIL_EST=0`）；`prefix_hash` は SYSTEM + ツール表だけをハッシュし、`model_profile` / `adapter_version` は未導入のためモデル変更で `prefix_changed` は発火しない。
 - 今の対処：契約 §11 / §12 の計画と現状は分けて書く；`verify` は既存 run の台帳一致だけを調べ、機能完備を意味しない。
 
 **外部共存**
@@ -506,8 +514,8 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 - **黙って超過送信しない**：毎回の送信前に `sent_est ≤ limit` がハードゲート；切れないなら `guard_blocked` で停止、完全履歴へは戻らない。
 - **誤ったプレフィックスを使わない**：`prefix_hash` 不一致で即停止（`prefix_changed`）、新しいプレフィックスを旧キャッシュのふりに使わない。
-- **クラッシュで失うのは当ターンのみ**：書き込み順は `cold → events → state.json（アトミック置換がコミット点、原図の削除/移動はコミット直前まで遅延）`；起動時 `recover()` が未コミット行と `.tmp` 残骸を捨て、`guard_ok=false` の停発監査イベントを保持し、`cold.jsonl` を `totals.folds` に、`album/` の未コミット分区行に揃えて（索引を再構築）`recovery.jsonl` に記録、状態は前ターンの完全コミットのまま。
-- **再起動後の初ターンでキャッシュを壊さない**：`state.json` に `last_ab` と `prefix_hash` が残る；再起動後は同じ固定 A を再構築し、初リクエストは `A+B+D+C` で、前ターンの `A+B` の延長関係（`ab_continuity=extend`）、履歴全体を満額で送り直すことはない。再起動時にモデルや System Prompt を変えたなら → `prefix_changed` 停止、黙ってプレフィックスを替えない。`tests_cli.py` のエクスポート/インポート/再開ケースがこれを断言している。
+- **クラッシュで失うのは当ターンのみ**：書き込み順は `cold → events → 原図の削除/移動 → state.json`（`album` 表を先にディスクへ書き、`state.json` のアトミック置換がコミット点）；起動時 `recover()` が未コミット行と `.tmp` 残骸を捨て、`guard_ok=false` の停発監査イベントを保持し、`cold.jsonl` を `totals.folds` に、`album/` の未コミット分区行に揃えて（索引を再構築）`recovery.jsonl` に記録、状態は前ターンの完全コミットのまま。
+- **再起動後の初ターンでキャッシュを壊さない**：`state.json` に `last_ab` と `prefix_hash` が残る；再起動後は同じ固定 A を再構築し、初リクエストは `A+B+D+C` で、前ターンの `A+B` の延長関係（`ab_continuity=extend`）、履歴全体を満額で送り直すことはない。再起動時に System Prompt / ツール表を変えたなら → `prefix_changed` 停止、黙ってプレフィックスを替えない。`prefix_hash` はまだモデルを含まないため、モデル変更では自動停止せず、明示的な引き継ぎが必要。`tests_cli.py` のエクスポート/インポート/再開ケースがこれを断言している。
 - **自己点検は再確認可能**：`cli verify` 11 条 + 118 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
 - **まだ欠けている**：起動前 `doctor` 自己点検、実行時 watchdogs、ディスク破損冗長化；これらは後で足す、今は「停止 + スナップショット + verify」で兜底する。
 
@@ -519,7 +527,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 4. ツール尾 `R_t` は未実装（現在ツール呼び出しなし）；ツール接続時は必ず `sent_now` / Guard に計上。
 5. 錨は「カードへの入り」のみ覆い、「モデル提案によるカード変更」の入力経路がなく、mock 下で `card_rejected` は常に 0。
 6. 単一書き込みロックは多プロセスの「読-改-書」競合を防がない（楽観的バージョン番号なし）、単一プロセス順次実行なら十分。
-7. 実ビジョン分岐は未検証；ビジョン呼び出しは `images.vision` / `totals.vision_*` に別計上済み、未実行。
+7. 実ビジョン分岐はリクエスト構築と独立計上フィールド（`images.vision` / `totals.vision_*`）だけを書いた状態で、まだ実行していない。
 8. 精読はキャッシュしない（`image_probe` ごとに再読、8 回上限に制約）；要約の誤字はテキストとして B へ入る。
 9. 画像セットは同ターンのみ統合；未展開メンバーは id + ポインタのみ、ターン横断で自動集約しない。
 10. アルバム検索はキーワードであり意味検索ではない（ベクトルなし、言い換えなし）、top-k 外のヒットは現れない。
@@ -584,7 +592,7 @@ GSA を使う人の中にはトークン節約と連続性のためという人�
 
 > **誤って閉じて、そのままクラッシュするのではと心配？落ち着いて、it's ok——GSA は最終状態しか見ない。**
 
-**9.1 明示的起動（opt-in）**
+**9.1 明示的スイッチ（opt-in）**
 - インストール / 初回接続時、**GSA を使う Agent が一度だけ尋ねる**：「このクライアントで GSA を有効にしますか？」ユーザーが「無効」を選ぶ → クライアントはそのまま動作、GSA は system へ注入せず、記録せず、トリミングしない。
 - スイッチと圧縮などのシステムツールは**同じページ**（「システムツール / コンテキスト設定」のようなページ）に置き、いつでもオフにできる；オフにすると未起動時の挙動に戻り、既存のローカル状態は残すが書き込みは止める。
 - **キャンセル / オフにする前の警告ポップアップ**：会話が進行中（GSA の状態やキャッシュが既にある）にオフを押したとき、まず「**キャッシュ爆発の可能性**」を警告するポップアップを出し、確認を取る。理由を明記：オフにするとトリミングが止まり、以後のターンは全量コンテキストに戻って入力が再び増え続ける；再度オンにするとプレフィックス（system / ツール表の注入）が変わるため、既存のプレフィックスキャッシュは一括で無効になり、一度フル価格で再構築が必要。選択肢は二つだけ：**「有効のまま（既定）」** / **「オフを確認（今のセッションのみ、状態書き込みを停止）」**。閉じるボタン、Esc、背景クリック、タイムアウトはすべて「有効のまま」として扱い、決して既定でオフにしない；同一セッションで一度確認したら再表示しない；選択はイベント（`gsa_disabled`、`user_confirm`・`reason` を含む）に書いて監査可能にする。ヘッドレス / 自動化モードは**ポップアップ禁止**：オフ要求を拒否してログへ（非ゼロ終了）、無言のオフは許さない。
@@ -624,7 +632,7 @@ GSA を使う人の中にはトークン節約と連続性のためという人�
 「エラー時に閉じる / 拒否する」を選ぶことで、「エラー時にも通す」ではない。例えば：ローカル推定でこのターンがどうしても上限を超える、またはプレフィックス hash が変わった——GSA はそのリクエストを**送信せず**、`guard_ok:false` と理由を記録して終了する；「まず送ってから考える」はしない。反対語 Fail-Open は「エラーでもそのまま送る」。コードの `--degrade stop` が厳格な Fail-Closed；`prefix_changed` で直接 `stop` がその最も硬い現れ。
 
 ### 10.2 再起動後の初ターンでキャッシュを壊すか？
-壊さない（プレフィックスを変えていなければ）。再起動は `state.json` から読み戻すだけ：`turn_done`、`history`（B）、`state_card`、`last_ab`、`prefix_hash`、`calib` はすべてある；再構築した固定 A は前ターンとバイト一致、初リクエストは `A + B + D + C` で、前ターンの `A + B` に対する `extend`。再起動時に System Prompt / ツール表 / モデルを変えたなら `prefix_hash` 不一致 → 直接 `prefix_changed` 停止、新しいプレフィックスで黙って再計算しない。テスト：`tests_cli.py` の `test_export_import_roundtrip_and_resume` が、復旧後の T7 の `ab_continuity == "extend"` と T6 と同じ `prefix_hash` を断言。
+壊さない（プレフィックスを変えていなければ）。再起動は `state.json` から読み戻すだけ：`turn_done`、`history`（B）、`state_card`、`last_ab`、`prefix_hash`、`calib` はすべてある；再構築した固定 A は前ターンとバイト一致、初リクエストは `A + B + D + C` で、前ターンの `A + B` に対する `extend`。再起動時に System Prompt / ツール表を変えたなら `prefix_hash` 不一致 → 直接 `prefix_changed` 停止、新しいプレフィックスで黙って再計算しない。注意：現在 `prefix_hash` はモデルを含まないため、モデル変更では自動停止せず、明示的な引き継ぎが必要。テスト：`tests_cli.py` の `test_export_import_roundtrip_and_resume` が、復旧後の T7 の `ab_continuity == "extend"` と T6 と同じ `prefix_hash` を断言。
 
 ### 10.3 なぜこの仕組みにまだ圧縮がある？50 ターンだけ読む + 状態カードで足りるのでは？
 §3.3 の末尾参照：GSA に固定の 50 ターン窓はなく、B はターン数とともに伸び続ける；「少数のターンだけ読む」は圧縮の結果であって、自動的な状態ではない。50 ターンは real50 のテスト長にすぎない（`t50` でも圧縮イベントが 8 回発火した）。圧縮は「古いターンを状態カードの事実 + コールドログのポインタに変える」ことで、次のリクエストを本当に短くする。
@@ -654,16 +662,19 @@ GSA を使う人の中にはトークン節約と連続性のためという人�
 ### 10.9 tiktoken とは何か？なぜ既定で使わない？
 OpenAI のオープンソースのトークナイザライブラリで、BPE でテキストをトークンに分け語彙番号を付ける、`cl100k_base` は一般的な符号化。GSA の `est()` は既定で `char` フォールバック（1 文字≈0.6 トークンはあくまでフォールバック定数、汎用換算ではない；モデルごとにトークナイザが違い、Claude と GPT も違う）、これは送信前のガードレールにすぎない；実モードは API が返す `usage` で `calib` を較正しなければならない。**real50 の最初の 10 ターンは `calib` が 1.0 のままで、過小評価のリスクがある**、`deviation_pct` と `cap_exceeded_by_real_usage` を毎ターン見ること。`--tokenizer tiktoken` は `cl100k_base` で精密に数えられるが、これもローカル推定の参考にすぎず、実請求は API `usage` を見る。`tiktoken` 未インストール時 `auto` は自動で `char` に退避し、実行を塞がない。
 
-### 10.10 なぜ General？あの表は横スクロールなしにできるか？
-§2 参照：3 列の広い表を 6 つの縦向きカードブロックに変えた；全文の広い表も縦ブロック / リストに変え、2 列の短い表だけ表のまま、狭い画面で右スクロール不要。3 枚の例画像も 1 枚ずつ大きく表示（画像節参照）、ページは自動縮小、横スクロールを強制しない。
+### 10.10 なぜ General？
+§2 参照：6 つの軸で汎用シェルを説明しており、「何でもできる」という字義の意味ではない。
 
-### 10.11 v1.2.1 の provider プリセットはなぜ変わった？
-元のプリセットは小米 MiMo 一家だけを考慮していた（`max_completion_tokens` / `thinking` 特例）。v1.8 で二つの汎用プロトコルプリセットに変更：`openai`（Chat Completions、互換エンドポイントは `OPENAI_BASE_URL` で接続）と `anthropic`（Messages API、`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`）、ほとんどのプラットフォームをカバー；ベンダーごとのフィールド差は `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING` の二つの環境変数で兜底、ベンダーごとにハードコードするのをやめた。cached フィールド対応は 5 種の候補名を維持。
+### 10.11 ページに横スクロールはまだ要るか？
+不要：3 列の広い表を 6 つの縦向きカードブロックに変えた；全文の広い表も縦ブロック / リストに変え、2 列の短い表だけ表のまま。3 枚の例画像も 1 枚ずつ大きく表示（画像節参照）、ページは自動縮小する。
 
-### 10.12 なぜモデル自身に要約を書かせないのか、なぜ「要約」が必要なのか？
+### 10.12 provider プリセットはなぜベンダー専用から汎用プロトコルに変わった？
+v1.2.1 の元のプリセットは小米 MiMo 一家だけを考慮していた（`max_completion_tokens` / `thinking` 特例）。v1.8 で `mock` のほかに二つの汎用プロトコルプリセットを用意：`openai`（Chat Completions、互換エンドポイントは `OPENAI_BASE_URL` で接続）と `anthropic`（Messages API、`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`）、ほとんどのプラットフォームをカバー；ベンダーごとのフィールド差は `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING` の二つの環境変数で兜底、ベンダーごとにハードコードするのをやめた。cached フィールド対応は 5 種の候補名を維持。
+
+### 10.13 モデルは画像を見られるのに、なぜ別に要約を持つのか？
 要約はモデルが書く：実モードは画像受け取り時にビジョンモデルを呼んで生成（`summary_source="vision"`）；mock モードだけが fixture `caption` で代用。それでも「要約」のステップが要るのは、原画像を毎ターン再送できないから——「一度見た結論」をテキストとして保存することが毎リクエスト原画像 0 バイトを保証する；モデルが細部を見たいときは `image_probe` で原画像を再読する。プログラムが別に偽の要約を書くのでも、モデルに重複労働をさせるのでもない。
 
-### 10.13 ツール尾 R と「時間文脈」は衝突するか？
+### 10.14 ツール尾 R と「時間文脈」は衝突するか？
 衝突しない：`R_t` は現在 run のツール呼び出し/結果を置き、run 終了後にアーカイブ；A に入らず、次のターンに再送しない（または折り込み時に状態カードへ圧縮）。タイムスタンプはイベントログにだけ書き、A/B には書かないので毎ターン プレフィックスキャッシュを貫かない；具体的設計は §3.1 に明記、コードは未実装（Known Bug 4）。
 
 ---
@@ -672,7 +683,7 @@ OpenAI のオープンソースのトークナイザライブラリで、BPE で
 
 MIT — [LICENSE](LICENSE) を参照。
 
-**特筆すべきは、GSA の金銭コストが「巨大」だということ**——README とアーキテクチャの基本消費は、WorkBuddy 新規ユーザー特典の 2,000 ポイント、千問 App 無料ユーザーの月間枠、DeepSeek App の 1 か月分の毎日無料枠から賄った。実際の現金支出の合計は **0 元**。MiMo Lite の月額 33 元で 7 億 token を使えるとして換算すると、約 4.8 元/億 token（約 0.7 米ドル/億 token）；エージェントのコード作成で 4,000 万 token、API リクエスト 1,000 回で 1 億 token を消費すると見ると、合計約 1.4 億 token、約 6.7 元（約 0.9 米ドル）になる。
+**特筆すべきは、GSA の金銭コストが「巨大」だということ**——本 README とコードの執筆・デバッグの消費は、WorkBuddy 新規ユーザー特典の 2,000 ポイント、千問 App 無料ユーザーの月間枠、DeepSeek App の 1 か月分の毎日無料枠から賄った。実際の現金支出の合計は **0 元**。MiMo Lite の月額 33 元で 7 億 token を使えるとして換算すると、約 4.8 元/億 token（約 0.7 米ドル/億 token）；エージェントのコード作成で 4,000 万 token、API リクエスト 1,000 回で 1 億 token を消費すると見ると、合計約 1.4 億 token、約 6.7 元（約 0.9 米ドル）になる。
 
 ## 最後に
 

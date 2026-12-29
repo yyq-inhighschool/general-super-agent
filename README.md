@@ -13,7 +13,7 @@
 
 面向本地 Agent 的**跨宿主会话外壳 + 出口治理层**。
 
-对外，用户只面对一个持续会话；对内，每次发往 LLM API 的请求都经过硬裁剪、预算预留与可审计探针；记忆外置、冷热分层、按需回查，状态与日志可导出、可备份、可迁移。
+对外，用户只面对一个持续会话；对内，每次发往 LLM API 的请求都经过硬裁剪、预算预留与逐轮审计；记忆外置、冷热分层、按需回查，状态与日志可导出、可备份、可迁移。
 
 **主体结构**：**会话外壳 + 可迁移状态 + 可对账出口 + 最小 Guard**；压缩器可插拔——宿主默认、外部实现或 GSA 自带压缩均可接入。相邻实现与共存边界见 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)。
 
@@ -23,7 +23,7 @@
 ![Scope](https://img.shields.io/badge/scope-local%20control%20plane-blue)
 
 > **Status: Design Manifesto / WIP Placeholder.**
-> 本仓库当前处于架构收敛与 MVP 前阶段，尚无可运行成品，也不声明任何性能、省钱、缓存命中或记忆准确率数字。
+> 本仓库当前处于架构收敛与 MVP 前阶段，尚无生产可用的成品（可运行的是 `experiments/` 里的最小 harness）；不声明任何性能、省钱、缓存命中或记忆准确率数字。
 > 未来所有指标必须来自真实 API `usage`、原始日志与可复现脚本；不编数据、不滑窗挑样本、不混模型口径、不手改日志。
 
 **这份 README 怎么看**
@@ -91,7 +91,7 @@
 - 不承诺：未在目标宿主实测共存前不宣称兼容；冲突时按“模式二选一”。
 
 **② 模型无关**
-- 做法：provider 预设 `mock / openai / anthropic`（v1.8 起）。OpenAI 走 Chat Completions（任何 OpenAI 兼容端点改 `OPENAI_BASE_URL` 即可），Anthropic 走 Messages API（`x-api-key` + `anthropic-version`，system 单列，usage 归一）；cached 字段按 5 种候选名依次匹配；`prefix_manifest_hash` 含 model_profile 与 adapter_version，换模型 = 新前缀键。
+- 做法：provider 预设 `mock / openai / anthropic`（v1.8 起）。OpenAI 走 Chat Completions（任何 OpenAI 兼容端点改 `OPENAI_BASE_URL` 即可），Anthropic 走 Messages API（`x-api-key` + `anthropic-version`，system 单列，usage 归一）；cached 字段按 5 种候选名依次匹配；`prefix_manifest_hash` 目前只哈希 `SYSTEM + canonical_tools`（`model_profile` / `adapter_version` 属契约目标，尚未并入；换模型不会自动触发 `prefix_changed`）。
 - 不承诺：一份上下文只绑一个主模型，禁止两个模型同时读写；换模型必须显式交接（冻结旧状态 → 新 run 绑新模型）。
 
 **③ 压缩器可插拔**
@@ -174,17 +174,17 @@
 
 不变量（完整版见契约 §2.2）：
 
-- `prefix_manifest_hash = hash(system_prompt + canonical_tools + model_profile + adapter_version)`；任一项变 → 新前缀键，不混用旧缓存。
+- `prefix_manifest_hash = hash(system_prompt + canonical_tools)`（当前实现；契约目标还要并入 `model_profile` 与 `adapter_version`，尚未落地）。SYSTEM 或工具表变 → 新前缀键，不混用旧缓存；换模型目前不会改变前缀键。
 - C 必须在 D 之后；R 必须在 D 之后，且 tool_call / tool_result 成对、只追加。
 - 缓存有效边界只诚实声明到 D（及 A/B 已追加部分），不吹“全序列命中”。
 - 轮结束后的归档：不压缩时 D 原样追加进 B、C 丢弃；压缩时状态卡 / 摘要与归档范围声明作为一个事件提交，重建成本单独记账。
 
-### 3.2 出口裁剪 API：一次请求究竟做了什么
+### 3.2 出口裁剪流程：一次请求究竟做了什么
 
 harness 里它不是 HTTP 服务，而是每次调用模型前的一段同步函数链；如果将来包成适配器，等价接口只有“输入 → 判定 + 输出”：
 
 ```text
-输入： A(system, tools) · B(history) · D0(本轮输入+图片摘要) · state_card · cap · 策略(soft/low/margin/degrade/degrade 阶梯)
+输入： A(system, tools) · B(history) · D0(本轮输入+图片摘要) · state_card · cap · 策略(soft/low/margin/degrade 阶梯)
 输出： {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
      | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: 事件行}
 ```
@@ -194,7 +194,7 @@ harness 里它不是 HTTP 服务，而是每次调用模型前的一段同步函
 1. **拼候选**：`sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)`；`D_eff` 是 D0 加上本轮临时块（回查 / 图片检索 / 原图细读，均 ≤ 各自上限且 ≤ 本轮余量）。`raw_tokens` 记录裁剪前的量。**当前无工具，`R_t` 是桩（`R_TAIL_EST = 0`）；实现 `R_t` 后必须把 `est(R_t)` 同时计入 `sent_now`、`plan_fold` 与 Guard，否则工具尾会漏预算。**
 2. **可行性**：`prefix + D0 + 最小卡（金丝雀）` 必须装进 `soft` 并给 B 留 `B_RESERVE=40`；装不下就是配置不可行（`cap_too_tight_for_compaction`），不会每轮空转；有升级策略时可 `escalate_cap`（受 `--max-escalations` 与 `2×cap` 硬顶），否则停。
 3. **要不要压**（`cap_hard` / `econ_gate` / `below_gate`）：
-   - `sent_now > limit` → **`cap_hard`：强制触发**，不看经济学，从最旧的 B 轮次开始折进冷日志 + 状态卡，一次压到 `low`（或 B 空）；
+   - `sent_now > limit` → **`cap_hard`：强制触发**，不看经济学，从最旧的 B 轮次开始折：原文写入冷日志、要点写入状态卡，一次压到 `low`（或 B 空）；
    - `sent_now ≥ soft` → 过经济学门禁：`(H−L)·d·R_剩余 > H·coeff` 才 `econ_gate`，否则 `below_gate` 顶着。
 4. **Guard**：折叠后重算 `sent_est`；仍超 `limit` → `trim_card`（只留金丝雀）→ `escalate_cap`（如允许）→ 否则 `stop`（Fail-Closed，绝不超发）。
 5. **发送**：检查 `prefix_hash` 一致且 `sent_est ≤ limit` 才调用 provider；`build_messages` / `anthropic_payload` 把 A 放 system、B 顺序放历史、D+C 放最后一条 user。
@@ -215,7 +215,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - `limit = cap / max(1 + margin, calib.max_ratio)`（`margin` 默认 0.10）；`soft = 0.75·limit`，`low = 0.55·limit`。
 - `H` 是触发时的占用，`L` 是压完的目标，`d` 是缓存输入折扣（默认 0.1），`R_剩余` 是到下次重建的预计轮数，`coeff` 是重建系数。回本条件约为 `10H / (H−L)` 轮。
 - **经济学门禁的白话版**：压缩会把 A+B 前缀改掉，旧缓存从头失效、下次请求按全价重建。所以只有当“压下去省下的缓存费 × 剩余轮数”大于“重建一次的成本”才主动压。例：`H=600、L=400、d=0.1、coeff=1`，若还剩 30 轮，省 `(600−400)×0.1×30=600`，重建成本 `600×1=600`，不划算 → 顶着；若还剩 50 轮，省 `1000 > 600` → 压。
-- 一旦触发就一次压到 `low`（或 B 空），不做“超一点压一条”；`cap_hard` 若每轮都触发，会被判为配置不可行（`cap_too_tight_for_compaction`）并停下，不空转。
+- 一旦触发就一次压到 `low`（或 B 空），不做“超一点压一条”。如果压到极限（只剩金丝雀卡）仍装不进 `soft`——也就是 `cap_hard` 会每轮都触发——直接判配置不可行（`cap_too_tight_for_compaction`）并停下，不空转。
 - **为什么“只读 50 轮 + 状态卡”还需要压缩？** GSA 没有固定的“50 轮窗口”参数：B 是自上次整理以来的全部已提交轮次，每轮都会变长。50 轮只是 real50 验证的规模；当 B 长到 `limit` 就必须折——折不是把旧轮丢掉，而是折成“状态卡里的几行事实 + 冷日志里可回查的原文”，这样下一次请求才真的只带很短的近期原文。压缩是“把长历史变成短状态”的动作，不是额外的窗口机制。
 - 状态卡硬上限 `min(cap·0.35, 可压缩空间 / 2)`，下限 80 tokens；金丝雀永不裁；其余按 `未决阻塞 > 路径/ID/数字 > 最近变更 > 叙述` 填满。
 - 拆分“发送前估算”与“发送后真实”：`sent_tokens` 是本地估算，另记 API 返回的 `api_prompt_tokens` 与偏差；`calib.max_ratio` 用最近窗口内的最大偏差比自适应收紧 `limit`。
@@ -245,7 +245,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - **具体做法**：热上下文 / 状态卡 + 摘要 / 冷日志三层；旧原文落 `cold.jsonl`，按指针回查，片段 ≤ 500 tokens 且仅本轮。
 - **现在拿什么证明**：`t1000` 冷日志 probe 开注入 4/4 命中，`--recall-max-tokens 0` 重跑 0/4（消融；快照 `experiments/runs_ablation/t1000_norecall`，4/4 `recalled=false, in_answer=false`）；仍是 mock。
 - **最常见的偷懒做法**：历史全塞；或检索结果一轮轮回流，越查越胖。
-- **系统里挡它的东西**（说清楚是哪几行代码/字段）：
+- **系统里挡它的东西**（对应到具体字段）：
   1. **回查只发生在 probe 轮**（`kind == "probe"`），普通轮不检索；触发时 `allowed = min(--recall-max-tokens, limit − base0 − B_RESERVE)`，每条片段按 `est(snippet)+2` 预扣，扣不动就跳过并列进 `skipped_budget`；拼好的块总长 `injected_tokens` 记入事件。
   2. **回查块只拼到本轮 `D_eff`**，不 append 进 `st["history"]`——落进 B 的只有原始 `D0`，所以下一轮删 C 时回查块自然消失（不是靠“记得别写”）。
   3. **图片/检索块同样只进 `D_eff`**：`verify` 第 10/11 条会查 history 里是否出现 `原图细读` / `语义表转述` / 图片库检索头 / 分类目录头；出现就 FAIL。
@@ -304,7 +304,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - 如果你要的是那个：有数字背书的方案，等 real50 和黄金集。
 
 **它不是现在就能装上用的产品**
-- 实际是：只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 118 条单测）+ 5 命令 CLI；`src/` 未开始，`R_t` 是桩。
+- 实际是：只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 118 条单测）+ 一个 5 个命令的 CLI（`run / status / verify / export / import`）；`src/` 未开始，`R_t` 是桩。
 - 如果你要的是那个：生产可用的外壳还没有，这是 Phase 1–3 的事。
 
 **四个自查，判断它是不是写给你的：**
@@ -340,12 +340,20 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **118 条**单测全过（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。verify 的 11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过，无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）——11/11 不等于每条都在该 run 上被实质触发。另有回查关闭消融快照 `experiments/runs_ablation/t1000_norecall`（verify 11/11，不混入 `runs/` 主清单）。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。**快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 由当前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）是**历史快照、未重跑**（旧布局，verify 走兼容路径），不要拿当前口径的 t1000 与这两个旧 run 横比。
+**Phase 0 进展（2026-12-29，harness v1.8）**
+
+- **跑的规模**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）。
+- **测试**：7 个测试套件共 **118 条**单测全过（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
+- **快照**：`runs/` 共 **10 个目录**，其中 **9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。
+- **verify 口径**：11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过；无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）。**11/11 不等于每条都在该 run 上被实质触发。**
+- **消融快照**：`experiments/runs_ablation/t1000_norecall` 单独存放（verify 11/11，不混入 `runs/` 主清单）。
+- **入口**：`experiments/cli.py`，命令为 `run / status / verify / export / import`。
+- **快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 由当前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）是**历史快照、未重跑**（旧布局，verify 走兼容路径），不要拿当前口径的 t1000 与这两个旧 run 横比。
 
 **版本做过的改动（全部 mock 证据）**
 
 - **v1.1–v1.2**：4 个 P0：经济学门禁与状态卡硬预算、真实 usage 对账、冷日志回查、Guard 降级出口；补 AB 前缀连续性、滚动窗口标定、cached 多供应商映射、回查硬上限与 untrusted 标记、cap 升级硬顶、状态卡 `fact_id / evidence_hash` 锚定 + 拒入、单写锁与崩溃恢复、`--tokenizer tiktoken`、冷日志专属 probe 与 `--recall-max-tokens 0` 消融。证据：`tests_p0.py`；`tight500` / `t50` / `t1000` / `strict350`。
-- **v1.2.1**：曾加 `--provider mimo` 预设；**v1.8 起已退役**，统一为 `mock / openai / anthropic` 两个通用协议预设（MiMo 等兼容端点用 `--provider openai` + 环境变量照常接）。证据：未发过真实请求。
+- **v1.2.1**：曾加 `--provider mimo` 预设；**v1.8 起已退役**，在 `mock` 之外统一为 `openai / anthropic` 两个通用协议预设（MiMo 等兼容端点用 `--provider openai` + 环境变量照常接）。证据：未发过真实请求。
 - **v1.3–v1.5**：图片：原图不进请求、摘要常驻（v1.3）→ 同轮多图合成有界图片集（v1.4）→ 图库常驻磁盘 + `image_find` 找回（v1.5）。证据：`tests_image` 11 / `tests_image_set` 8 / `tests_image_album` 9；`imgdemo` / `setdemo` / `albumdemo`。
 - **v1.6–v1.7**：图库有界：语义表落盘不进上下文、热区 64、原图 96 + 按表转述（v1.6）→ 表按 `cat` 分类分区、先目录再读单类（v1.7）。完整说明见下面「你的图片去了哪里？」一节。证据：`tests_image_table` 11 / `tests_image_cats` 10；`gcdemo` / `catsdemo`。
 - **v1.8**：provider 预设改为 OpenAI Chat Completions + Anthropic Messages（`openai / anthropic`，usage 归一、cached 字段映射保留）；图库新增 `--album-purge-mode archive`（超缓存原图移入 `images/archive/` 不删，可回看/可导出）；补重启首轮连续性测试、归档测试与文档。证据：`tests_p0` 61 条、`tests_image_table` 12 条；9 个有状态 run 复验 11/11（`strict350` 无 `state.json` 不计）。
@@ -389,7 +397,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 ### 每一步的硬上限
 
-**收图**：—。落盘 `images/blobs/<sha16>.<ext>`（同图只存一份，重传认回原编号）。
+**收图**：不占 token。落盘 `images/blobs/<sha16>.<ext>`（同图只存一份，重传认回原编号）。
 
 **摘要**：进上下文 `[图片摘要·文字版·原图未随请求发送] [img-1] att://<sha12>` + 摘要。上限 ≤ 80 tokens。落盘：随本轮进 `history`；记录进 `state.images`。
 
@@ -443,7 +451,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 三张一起上传时合成图片集 `set-1`（见 `runs/setdemo`，整块 130/200 tokens）。
 
-### 实测（mock fixture，cap 800）
+### 实测（mock fixture，cap 800；分数为 `sent/limit`，cap=800 时 `limit=727`）
 
 **imgdemo**（9 轮，单图摘要 + 2 次回看 + 同图去重）：原图回看 2 次、同图只占一个编号；最大 sent 494/727。
 
@@ -485,7 +493,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - 现在怎么处理：不宣称“安全隔离”，纯用户态；路径白名单、TOCTOU 等写入契约已写，部分尚未实现。
 
 **实现进度**
-- 边界：代码目前只有 `experiments/` 的 harness 与 CLI；`src/` 适配器、后台摘要、子代理协议、黄金集都还没开始；工具尾 `R_t` 是桩（`R_TAIL_EST=0`）。
+- 边界：代码目前只有 `experiments/` 的 harness 与 CLI；`src/` 适配器、后台摘要、子代理协议、黄金集都还没开始；工具尾 `R_t` 是桩（`R_TAIL_EST=0`）；`prefix_hash` 只哈希 SYSTEM + 工具表，尚未并入 `model_profile` / `adapter_version`，换模型不会触发 `prefix_changed`。
 - 现在怎么处理：契约 §11 / §12 的规划与现状分开写；`verify` 只查已有 run 的账本一致性，不代表功能完备。
 
 **外部共存**
@@ -506,8 +514,8 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 - **不会静默超发**：每轮发送前 `sent_est ≤ limit` 是硬闸；剪不动就 `guard_blocked` 停，不退回完整历史。
 - **不会用错前缀**：`prefix_hash` 不匹配直接停（`prefix_changed`），不会拿新前缀冒旧缓存。
-- **崩溃只丢当前一轮**：写序是 `cold → events → state.json（原子替换提交点，原图删/移延后到提交点前）`；启动 `recover()` 丢掉未提交行与 `.tmp` 残留、保留 `guard_ok=false` 停发审计事件，按 `totals.folds` 对齐 `cold.jsonl`、对齐 `album/` 未提交分区并重建索引，记 `recovery.jsonl`，状态仍是上一轮完整提交。
-- **重启后第一轮不炸缓存**：`state.json` 里存着 `last_ab` 与 `prefix_hash`；重启后重建同一个冻结 A，第一轮请求是 `A+B+D+C`，与上轮 `A+B` 是延长关系（`ab_continuity=extend`），不会把整段历史重新全价发一遍。若重启时换了模型/改了 System Prompt → `prefix_changed` 停，而不是默默换前缀。`tests_cli.py` 的导出/导入/续跑用例已断言这一条。
+- **崩溃只丢当前一轮**：写序是 `cold → events → 原图删/移 → state.json`（`album` 表先落盘，`state.json` 原子替换才是提交点）；启动 `recover()` 丢掉未提交行与 `.tmp` 残留、保留 `guard_ok=false` 停发审计事件，按 `totals.folds` 对齐 `cold.jsonl`、对齐 `album/` 未提交分区并重建索引，记 `recovery.jsonl`，状态仍是上一轮完整提交。
+- **重启后第一轮不炸缓存**：`state.json` 里存着 `last_ab` 与 `prefix_hash`；重启后重建同一个冻结 A，第一轮请求是 `A+B+D+C`，与上轮 `A+B` 是延长关系（`ab_continuity=extend`），不会把整段历史重新全价发一遍。若重启时改了 System Prompt / 工具表 → `prefix_changed` 停，而不是默默换前缀。当前 `prefix_hash` 尚未包含模型，换模型不会自动停发，必须显式交接。`tests_cli.py` 的导出/导入/续跑用例已断言这一条。
 - **自检可复核**：`cli verify` 11 条 + 118 条单测；真实长跑前先 `export` 一份快照，坏了可回滚。
 - **仍缺的**：启动前 `doctor` 自检、运行时 watchdogs、磁盘损坏冗余；这些是后续要补的，当前靠“停 + 快照 + verify”兜底。
 
@@ -519,7 +527,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 4. 工具尾 `R_t` 未实现（当前无工具调用）；接工具时必须纳入 `sent_now` / Guard。
 5. 锚定只覆盖“入卡”，缺“模型提案改卡”输入通道，mock 下 `card_rejected` 恒 0。
 6. 单写锁不防多进程“读-改-写”竞争（无乐观版本号），单进程顺序跑够用。
-7. 真实视觉分支未验；视觉调用已单独记 `images.vision` / `totals.vision_*`，未跑过。
+7. 真实视觉分支只写了请求构造与独立记账（`images.vision` / `totals.vision_*`），尚未跑过。
 8. 细读不缓存（每次 `image_probe` 重新读，受 8 次上限约束）；摘要错字随文字进 B。
 9. 图片集只按同轮合并；未展开成员只有 id + 指针，跨轮不自动归集。
 10. 图库检索是关键词不是语义（无向量、无同义改写），top-k 外命中不出现。
@@ -584,7 +592,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 > **手滑关闭，害怕直接崩溃？放轻松，it's ok，GSA 只认最终状态的。**
 
-**9.1 显式唤醒（opt-in）**
+**9.1 显式开关（opt-in）**
 - 安装/首次接入时，由**使用 GSA 的 Agent 主动问一次**：“是否在这个客户端启用 GSA？”。用户点“不启用”→ 客户端按原样工作，GSA 不注入 system、不记录、不裁剪。
 - 开关与压缩等系统工具放在**同一页**（“系统工具 / 上下文设置”那类页面），随时可关；关掉即回到未启用行为，已产生的本地状态保留但不继续写。
 - **取消/关闭前的警告弹窗**：对话进行中（已产生 GSA 状态或缓存）点关闭时，必须先弹窗警告“可能导致缓存爆炸”，再让用户确认。原因写清楚：关闭后不再裁剪，后续轮次回到全量上下文，输入会一路回涨；重新开启时前缀（system/工具表注入）变化，原有前缀缓存整体失效、需按全价重建一次。弹窗只给两个选择：**「保持启用（默认）」** / **「确认关闭（仅本次会话，不再写状态）」**。点关闭、按 Esc、遮罩点击或超时一律按“保持启用”处理，绝不默认关闭；同一会话确认一次后不再重复弹；选择写入事件（`gsa_disabled`，含 `user_confirm`、`reason`）供审计。无头/自动化模式**禁弹窗**：拒绝关闭并记日志（非零退出），不允许静默关闭。
@@ -624,7 +632,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 “出错时选择关闭/拒绝”，而不是“出错时放行”。例如：本地估算发现这轮无论如何都会超过上限、或者前缀 hash 变了——GSA 就**不发送**这次请求，记录 `guard_ok:false` 与原因并退出；不会“先发出去再说”。反义 Fail-Open 是“出错也照发”。代码里的 `--degrade stop` 就是严格 Fail-Closed；`prefix_changed` 直接 `stop` 是它最硬的体现。
 
 ### 10.2 重启后第一轮会不会把缓存炸掉？
-不会（前提是没换前缀）。重启只从 `state.json` 读回状态：`turn_done`、`history`（B）、`state_card`、`last_ab`、`prefix_hash`、`calib` 都在；重建的冻结 A 与上轮逐字节相同，第一轮请求是 `A + B + D + C`，对上轮 `A + B` 是 `extend`。如果重启时改了 System Prompt / 工具表 / 模型，`prefix_hash` 不匹配 → 直接 `prefix_changed` 停发，而不是用新前缀悄悄重算。测试：`tests_cli.py` 的 `test_export_import_roundtrip_and_resume` 断言恢复后 T7 的 `ab_continuity == "extend"` 且 `prefix_hash` 与 T6 相同。
+不会（前提是没换前缀）。重启只从 `state.json` 读回状态：`turn_done`、`history`（B）、`state_card`、`last_ab`、`prefix_hash`、`calib` 都在；重建的冻结 A 与上轮逐字节相同，第一轮请求是 `A + B + D + C`，对上轮 `A + B` 是 `extend`。如果重启时改了 System Prompt / 工具表，`prefix_hash` 不匹配 → 直接 `prefix_changed` 停发，而不是用新前缀悄悄重算。注意：当前 `prefix_hash` 不含模型，换模型不会自动触发停发，需显式交接。测试：`tests_cli.py` 的 `test_export_import_roundtrip_and_resume` 断言恢复后 T7 的 `ab_continuity == "extend"` 且 `prefix_hash` 与 T6 相同。
 
 ### 10.3 为什么这一套里还是有压缩？只读 50 轮 + 状态卡不就够了吗？
 见 §3.3 末尾：GSA 没有固定 50 轮窗口，B 会随轮数一直长；“只读少量轮次”是压缩后的结果，不是自动状态。50 轮只是 real50 的测试长度（`t50` 里也触发了 8 次压缩事件）。压缩做的是“把旧轮次变成状态卡事实 + 冷日志指针”，让下一次请求真的短下来。
@@ -654,16 +662,19 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 ### 10.9 tiktoken 是什么？为什么默认不用它？
 是 OpenAI 开源的分词器库，用 BPE 把文本切成 token 并按词表编号，`cl100k_base` 是常见编码。GSA 的 `est()` 默认用 `char` fallback（1 字符≈0.6 token 只是兜底常数，不是通用换算；不同模型分词器不同，Claude 与 GPT 也不一样），它只是发送前护栏；真实模式必须靠 API 返回的 `usage` 标定 `calib`。**real50 前 10 轮 `calib` 仍为 1.0，存在低估风险**，要逐轮盯 `deviation_pct` 与 `cap_exceeded_by_real_usage`。`--tokenizer tiktoken` 可用 `cl100k_base` 精确数，但也只作本地估算参考，真实计费仍看 API `usage`。没装 `tiktoken` 时 `auto` 自动退回 `char`，不阻塞运行。
 
-### 10.10 为什么叫 General？那张表能不能不横滑？
-见 §2：已从三列宽表改成 6 个竖向卡片块；全文的宽表也一并改成竖向块/列表，只有 2 列短表保留表格，窄屏不需要向右滑。三张示例图也改成逐张放大展示（见图片节），页面自动缩放，不逼人横向滚动。
+### 10.10 为什么叫 General？
+见 §2：按 6 个维度说明通用外壳，不靠“什么都能干”的字面意思。
 
-### 10.11 v1.2.1 的 provider 预设为什么改了？
-原预设只照顾小米 MiMo 一家（`max_completion_tokens` / `thinking` 特例）。v1.8 改为两个通用协议预设：`openai`（Chat Completions，任何兼容端点用 `OPENAI_BASE_URL` 接入）与 `anthropic`（Messages API，`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`），覆盖大多数平台；厂商字段差异用 `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING` 两个环境变量兜底，不再为每家写死预设。cached 字段映射保留 5 种候选名。
+### 10.11 页面还需要横向滚动吗？
+不需要：已从三列宽表改成 6 个竖向卡片块；全文的宽表也一并改成竖向块/列表，只有 2 列短表保留表格。三张示例图也改成逐张放大展示（见图片节），页面自动缩放。
 
-### 10.12 为什么不能让模型自己写摘要，为什么要“摘要”？
+### 10.12 provider 预设为什么从厂商专用改成通用协议？
+v1.2.1 的原预设只照顾小米 MiMo 一家（`max_completion_tokens` / `thinking` 特例）。v1.8 改为在 `mock` 之外提供两个通用协议预设：`openai`（Chat Completions，任何兼容端点用 `OPENAI_BASE_URL` 接入）与 `anthropic`（Messages API，`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`），覆盖大多数平台；厂商字段差异用 `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING` 两个环境变量兜底，不再为每家写死预设。cached 字段映射保留 5 种候选名。
+
+### 10.13 既然模型能看图，为什么还要单独做摘要？
 摘要就是模型写的：真实模式在收图时调用视觉模型生成（`summary_source="vision"`）；mock 模式才用 fixture `caption` 代替。之所以仍要“摘要”这一步，是因为原图不能每轮重发——把“看过一眼的结论”存成文字，才能保证每次请求 0 字节原图；模型要看细节时 `image_probe` 再读原图。不是程序另写一份假摘要，也不是让模型重复劳动。
 
-### 10.13 工具尾 R 和“时间上下文”冲突吗？
+### 10.14 工具尾 R 和“时间上下文”冲突吗？
 不冲突：`R_t` 放当前 run 的工具调用/结果，在当前 run 结束后归档；它不进 A、不在下一轮重发（或在折叠时压进状态卡）。时间戳只写事件日志，不写 A/B，所以不会每轮击穿前缀缓存；具体设计已在 §3.1 写明，代码尚未实现（Known Bug 4）。
 
 ---
@@ -672,7 +683,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 MIT — 见 [LICENSE](LICENSE)。
 
-**值得一提的是：GSA 的金钱成本“巨大”**——README 及架构的基础消耗来自 WorkBuddy 新用户赠送的两千积分、千问 App 免费用户的月度额度、DeepSeek App 连续一个月的每日免费额度，合计实际支出 **0 元**。若按 MiMo Lite 订阅套餐 33 元用出 7 亿 token 折算，约 4.8 元/亿 token（约 0.7 美元/亿 token）；agent 写代码预计消耗 4000 万 token，千次 API 请求预计消耗 1 亿 token，合计约 1.4 亿 token，折合约 6.7 元（约 0.9 美元）。
+**值得一提的是：GSA 的金钱成本“巨大”**——本文档与代码的编写、调试消耗来自 WorkBuddy 新用户赠送的两千积分、千问 App 免费用户的月度额度、DeepSeek App 连续一个月的每日免费额度，合计实际支出 **0 元**。若按 MiMo Lite 订阅套餐 33 元用出 7 亿 token 折算，约 4.8 元/亿 token（约 0.7 美元/亿 token）；agent 写代码预计消耗 4000 万 token，千次 API 请求预计消耗 1 亿 token，合计约 1.4 亿 token，折合约 6.7 元（约 0.9 美元）。
 
 ## 写在最后
 

@@ -13,7 +13,7 @@
 
 로컬 Agent를 위한 **크로스 호스트 세션 셸 + 출구 거버넌스 계층**.
 
-외부적으로 사용자는 하나의 지속 세션만 본다. 내부적으로 LLM API로 보내는 모든 요청은 하드 트리밍·예산 예약·감사 가능한 프로브를 거친다. 기억은 외부에 두고, 핫/콜드 2계층으로 나누며, 필요할 때 회조회한다. 상태와 로그는 내보내기·백업·이전이 가능하다.
+외부적으로 사용자는 하나의 지속 세션만 본다. 내부적으로 LLM API로 보내는 모든 요청은 하드 트리밍·예산 예약·턴별 감사를 거친다. 기억은 외부에 두고, 핫/콜드 2계층으로 나누며, 필요할 때 회조회한다. 상태와 로그는 내보내기·백업·이전이 가능하다.
 
 **주요 구성**: **세션 셸 + 이식 가능한 상태 + 대조 가능한 출구 + 최소 Guard**; 압축기는 플러그인 가능(호스트 기본·외부 구현·GSA 자체). 인접 구현과 공존 경계는 [docs/RELATED_WORK.ko.md](docs/RELATED_WORK.ko.md).
 
@@ -23,7 +23,7 @@
 ![Scope](https://img.shields.io/badge/scope-local%20control%20plane-blue)
 
 > **Status: Design Manifesto / WIP Placeholder.**
-> 이 저장소는 아키텍처 수렴 중, MVP 이전 단계이며 실행 가능한 완성품이 아직 없다. 성능·비용 절감·캐시 적중률·기억 정확도 수치는 일절 주장하지 않는다.
+> 이 저장소는 아키텍처 수렴 중, MVP 이전 단계이며 바로 쓸 수 있는 완성품은 아직 없다(실행되는 것은 `experiments/`의 최소 harness). 성능·비용 절감·캐시 적중률·기억 정확도 수치는 일절 주장하지 않는다.
 > 앞으로의 모든 지표는 실제 API `usage`, 원본 로그, 재현 가능한 스크립트에서 나와야 한다. 수치 조작, 유리한 구간만 고르기, 모델 기준 혼합, 로그 수정은 하지 않는다.
 
 **이 README 읽는 법**
@@ -91,7 +91,7 @@
 - 약속하지 않는 것: 목표 호스트에서 공존을 실측하기 전에는 호환성을 주장하지 않는다; 충돌 시 "두 모드 중 하나 선택".
 
 **② 모델 무관**
-- 방식: provider 프리셋 `mock / openai / anthropic`(v1.8부터). OpenAI는 Chat Completions(OpenAI 호환 엔드포인트는 `OPENAI_BASE_URL`로 연결), Anthropic은 Messages API(`x-api-key` + `anthropic-version`, system 별도 필드, usage 정규화); cached 필드는 5개 후보 이름을 순서대로 매칭; `prefix_manifest_hash`에 model_profile과 adapter_version이 포함되므로 모델 변경 = 새 접두사 키.
+- 방식: provider 프리셋 `mock / openai / anthropic`(v1.8부터). OpenAI는 Chat Completions(OpenAI 호환 엔드포인트는 `OPENAI_BASE_URL`로 연결), Anthropic은 Messages API(`x-api-key` + `anthropic-version`, system 별도 필드, usage 정규화); cached 필드는 5개 후보 이름을 순서대로 매칭; `prefix_manifest_hash`는 현재 `SYSTEM + canonical_tools`만 해시한다(`model_profile` / `adapter_version`은 계약 목표이며 아직 미반영; 모델 변경은 `prefix_changed`를 자동으로 발생시키지 않음).
 - 약속하지 않는 것: 하나의 컨텍스트는 하나의 주 모델에만 결합; 두 모델이 동시에 읽고 쓰는 것은 금지; 모델 변경은 명시적 인수인계 필요(구 상태 동결 → 새 run을 새 모델에 결합).
 
 **③ 압축기 플러그인 가능**
@@ -174,17 +174,17 @@
 
 불변 조건(전체는 계약 §2.2):
 
-- `prefix_manifest_hash = hash(system_prompt + canonical_tools + model_profile + adapter_version)`; 어느 하나라도 바뀌면 새 접두사 키, 옛 캐시와 섞지 않음.
+- `prefix_manifest_hash = hash(system_prompt + canonical_tools)`(현재 구현; 계약 목표는 `model_profile`과 `adapter_version`도 포함하지만 아직 미반영). SYSTEM 또는 도구 표가 바뀌면 새 접두사 키, 옛 캐시와 섞지 않음; 모델 변경은 현재 접두사 키를 바꾸지 않는다.
 - C는 D 뒤; R도 D 뒤, tool_call / tool_result는 짝이며 추가만.
 - 캐시 유효 경계는 D(및 A/B의 추가분)까지만 정직하게 선언, "전체 시퀀스 적중"이라고 하지 않는다.
 - 턴 종료 아카이브: 비압축이면 D를 그대로 B에 추가하고 C는 버림; 압축이면 상태 카드 / 요약과 아카이브 범위 선언을 하나의 이벤트로 커밋하고 재구축 비용은 따로 기록.
 
-### 3.2 출구 트리밍 API: 요청 하나가 실제로 하는 일
+### 3.2 출구 트리밍 흐름: 요청 하나가 실제로 하는 일
 
 harness에서 이것은 HTTP 서비스가 아니라 모델을 호출하기 전에 도는 동기 함수 체인; 나중에 어댑터로 감싼다면 등가 인터페이스는 "입력 → 판정 + 출력"뿐:
 
 ```text
-입력:  A(system, tools) · B(history) · D0(당턴 입력 + 이미지 요약) · state_card · cap · 정책(soft/low/margin/degrade/degrade 사다리)
+입력:  A(system, tools) · B(history) · D0(당턴 입력 + 이미지 요약) · state_card · cap · 정책(soft/low/margin/degrade 사다리)
 출력: {send: true,  messages: [A..., B..., D+C], sent_tokens, folds, trigger, degraded}
      | {send: false, reason: cap_too_tight_for_compaction | prefix_changed | guard_blocked, record: 이벤트 행}
 ```
@@ -194,7 +194,7 @@ harness에서 이것은 HTTP 서비스가 아니라 모델을 호출하기 전�
 1. **후보 조립**: `sent_now = est(A) + est(B) + est(state_card) + est(D_eff) + est(R_t)`; `D_eff`는 D0에 당턴 임시 블록(회조회 / 이미지 검색 / 원본 정독, 각자 상한 이하이며 당턴 여유 이하)을 더한 것. `raw_tokens`는 트리밍 전 양을 기록. **현재 도구가 없고 `R_t`는 스텁(`R_TAIL_EST = 0`); `R_t`를 구현하면 `est(R_t)`를 `sent_now`·`plan_fold`·Guard 모두에 넣어야 하며, 그렇지 않으면 도구 꼬리가 예산에서 빠진다.**
 2. **실행 가능성**: `prefix + D0 + 최소 카드(카나리아)`가 `soft`에 들어가고 B에 `B_RESERVE=40`을 남겨야 한다; 안 들어가면 설정 실행 불가(`cap_too_tight_for_compaction`)이며 공회전하지 않는다; 에스컬레이션 정책이 있으면 `escalate_cap`(`--max-escalations`와 `2×cap` 하드 천장에 제한), 없으면 정지.
 3. **압축할까** (`cap_hard` / `econ_gate` / `below_gate`):
-   - `sent_now > limit` → **`cap_hard`: 강제 발화**, 경제성은 보지 않고 가장 오래된 B 턴부터 콜드 로그 + 상태 카드로 접어 한 번에 `low`(또는 B 비음)까지;
+   - `sent_now > limit` → **`cap_hard`: 강제 발화**, 경제성은 보지 않고 가장 오래된 B 턴부터 접는다: 원문은 콜드 로그로, 요점은 상태 카드로, 한 번에 `low`(또는 B 비음)까지;
    - `sent_now ≥ soft` → 경제성 게이트 통과: `(H−L)·d·R_remaining > H·coeff`일 때만 `econ_gate`, 아니면 `below_gate`로 버틴다.
 4. **Guard**: 접은 뒤 `sent_est` 재계산; 여전히 `limit` 초과 → `trim_card`(카나리아만 남김) → `escalate_cap`(허용 시) → 그래도 안 되면 `stop`(Fail-Closed, 절대 초과 전송 안 함).
 5. **전송**: `prefix_hash`가 일치하고 `sent_est ≤ limit`일 때만 provider 호출; `build_messages` / `anthropic_payload`가 A를 system에, B를 순서대로 이력에, D+C를 마지막 user에 둔다.
@@ -215,7 +215,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - `limit = cap / max(1 + margin, calib.max_ratio)`(`margin` 기본 0.10); `soft = 0.75·limit`, `low = 0.55·limit`.
 - `H`는 발화 시 점유, `L`은 압축 후 목표, `d`는 캐시 입력 할인(기본 0.1), `R_remaining`은 다음 재구축까지 예상 턴 수, `coeff`는 재구축 계수. 손익분기 조건은 약 `10H / (H−L)` 턴.
 - **경제성 게이트의 평이한 설명**: 압축은 A+B 접두사를 바꾸므로 옛 캐시는 처음부터 무효가 되고 다음 요청은 정가로 재구축된다. 따라서 "압축으로 아끼는 캐시 비용 × 남은 턴 수"가 "한 번의 재구축 비용"보다 클 때만 능동적으로 압축한다. 예: `H=600, L=400, d=0.1, coeff=1`, 남은 턴 30이면 절약 `(600−400)×0.1×30=600`, 재구축 `600×1=600`이라 손해 → 버팀; 남은 턴 50이면 절약 `1000 > 600` → 압축.
-- 한 번 발화하면 한 번에 `low`(또는 B 비음)까지, "조금 넘으면 한 항목씩" 하지 않는다; `cap_hard`가 매 턴 발화하면 설정 실행 불가(`cap_too_tight_for_compaction`)로 판정해 멈추고 공회전하지 않는다.
+- 한 번 발화하면 한 번에 `low`(또는 B 비음)까지, "조금 넘으면 한 항목씩" 하지 않는다. 극한까지 접어도(카나리아 카드만 남겨도) `soft`에 들어가지 않는다——즉 `cap_hard`가 매 턴 발화한다——면 설정 실행 불가(`cap_too_tight_for_compaction`)로 판정해 멈추고 공회전하지 않는다.
 - **"50턴만 읽기 + 상태 카드"인데 왜 압축이 필요한가?** GSA에는 고정된 "50턴 창" 매개변수가 없다: B는 지난 정리 이후 확정된 턴 전체이며 매 턴 길어진다. 50턴은 real50 검증의 규모일 뿐; B가 `limit`에 닿으면 접어야 한다 — 접기는 오래된 턴을 버리는 것이 아니라 "상태 카드의 몇 줄 사실 + 콜드 로그에서 회조회 가능한 원문"으로 바꿔 다음 요청이 정말 짧은 최근 원문만 싣게 한다. 압축은 "긴 이력을 짧은 상태로 바꾸는" 동작이지 추가 창 메커니즘이 아니다.
 - 상태 카드 하드 상한 `min(cap·0.35, 압축 가능 공간 / 2)`, 하한 80토큰; 카나리아는 절대 자르지 않는다; 나머지는 `미해결 블로커 > 경로/ID/숫자 > 최근 변경 > 서술` 순으로 채운다.
 - "보내기 전 추정"과 "보낸 후 실제"를 분리: `sent_tokens`는 로컬 추정, 따로 API가 돌려준 `api_prompt_tokens`와 편차 기록; `calib.max_ratio`는 최근 창의 최대 편차비로 `limit`을 적응적으로 조인다.
@@ -245,7 +245,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - **방식**: 핫 컨텍스트 / 상태 카드 + 요약 / 콜드 로그 3계층; 옛 원문은 `cold.jsonl`, 포인터로 회조회, 조각 ≤ 500토큰이며 당턴만.
 - **지금 무엇으로 증명하는가**: `t1000` 콜드 로그 probe 주입 시 4/4 적중, `--recall-max-tokens 0` 재실행 시 0/4(아블레이션; 스냅샷 `experiments/runs_ablation/t1000_norecall`, 4/4 `recalled=false, in_answer=false`); 여전히 mock.
 - **가장 흔한 손쉬운 수법**: 이력을 전부 넣기; 또는 검색 결과가 턴마다 회류해 조회할수록 비대해짐.
-- **시스템이 막는 것**(어느 코드/필드인지 구체적으로):
+- **시스템이 막는 것**(구체 필드에 대응):
   1. **회조회는 probe 턴에서만 일어난다**(`kind == "probe"`), 일반 턴에서는 검색하지 않음; 발화 시 `allowed = min(--recall-max-tokens, limit − base0 − B_RESERVE)`, 각 조각은 `est(snippet)+2`를 미리 차감, 차감 못 하면 건너뛰고 `skipped_budget`에 나열; 조립된 블록 길이는 `injected_tokens`에 기록.
   2. **회조회 블록은 당턴 `D_eff`에만 조립되고** `st["history"]`에 append하지 않는다 — B에 들어가는 것은 원래 `D0`뿐이므로 다음 턴에 C를 지우면 회조회 블록은 자연히 사라진다("쓰지 않도록 기억"하는 것이 아님).
   3. **이미지/검색 블록도 마찬가지로 `D_eff`에만**: `verify` 제10/11조가 history에 `原图细读` / `语义表转述` / 앨범 검색 헤더 / 분류 목록 헤더가 나타나는지 검사; 나타나면 FAIL.
@@ -304,7 +304,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - 그것을 원한다면: 숫자로 뒷받침되는 방안은 real50과 골든 세트를 기다려라.
 
 **지금 설치해 바로 쓰는 제품이 아니다**
-- 실제로는: Phase 0의 최소 실험 harness(`experiments/`, mock 모드로 파이프라인 통과, 7개 스위트 118개 단위 테스트) + 5명령 CLI만; `src/` 미착수, `R_t`는 스텁.
+- 실제로는: Phase 0의 최소 실험 harness(`experiments/`, mock 모드로 파이프라인 통과, 7개 스위트 118개 단위 테스트) + 5개 명령 CLI(`run / status / verify / export / import`)만; `src/` 미착수, `R_t`는 스텁.
 - 그것을 원한다면: 생산용 셸은 아직 없다, 이것은 Phase 1–3의 일.
 
 **네 가지 자기 점검, 이것이 당신을 위해 쓰였는지:**
@@ -340,12 +340,20 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **릴리스 게이트**: 최소 루프를 막는 P0를 고치고 + 실제 `usage`를 뽑으면 `v0.1-alpha` 출시; 알려진 버그 전부 수정은 요구하지 않음.
 
-**Phase 0 진행(2026-12-29, harness v1.8)**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행; 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/`는 **10개 디렉터리**: **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**. verify 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`) — 11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다. 별도로 회조회 끄기 아블레이션 스냅샷 `experiments/runs_ablation/t1000_norecall`(verify 11/11, `runs/` 주 목록에 섞지 않음). 대외 진입점은 `experiments/cli.py`(`run / status / verify / export / import`). **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`619f3b653a317464`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
+**Phase 0 진행(2026-12-29, harness v1.8)**
+
+- **실행 규모**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행했다.
+- **테스트**: 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **스냅샷**: `runs/`는 **10개 디렉터리**, 그중 **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**.
+- **verify 기준**: 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`). **11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다.**
+- **아블레이션 스냅샷**: `experiments/runs_ablation/t1000_norecall`은 별도 보관(verify 11/11, `runs/` 주 목록에 섞지 않음).
+- **진입점**: `experiments/cli.py`, 명령은 `run / status / verify / export / import`.
+- **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`619f3b653a317464`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
 
 **버전별 변경(모두 mock 증거)**
 
 - **v1.1–v1.2**: 4개 P0: 경제성 게이트와 상태 카드 하드 예산, 실 usage 대조, 콜드 로그 회조회, Guard 강등 출구; 더해 AB 접두사 연속성, 롤링 창 보정, cached 다중 벤더 매핑, 회조회 하드 상한과 untrusted 표시, cap 상향 천장, 상태 카드 `fact_id / evidence_hash` 닻 + 거부, 단일 쓰기 잠금과 크래시 복구, `--tokenizer tiktoken`, 콜드 로그 전용 probe와 `--recall-max-tokens 0` 아블레이션. 증거: `tests_p0.py`; `tight500` / `t50` / `t1000` / `strict350`.
-- **v1.2.1**: 한때 `--provider mimo` 프리셋 추가; **v1.8부터 퇴역**, `mock / openai / anthropic` 두 범용 프로토콜 프리셋으로 통일(MiMo 등 호환 엔드포인트는 `--provider openai` + 환경 변수로 그대로 연결). 증거: 실제 요청 미전송.
+- **v1.2.1**: 한때 `--provider mimo` 프리셋 추가; **v1.8부터 퇴역**, `mock` 외에는 `openai / anthropic` 두 범용 프로토콜 프리셋으로 통일(MiMo 등 호환 엔드포인트는 `--provider openai` + 환경 변수로 그대로 연결). 증거: 실제 요청 미전송.
 - **v1.3–v1.5**: 이미지: 원본을 요청에 넣지 않고 요약 상주(v1.3) → 같은 턴 다중 이미지를 유한 이미지 세트로 합성(v1.4) → 앨범 디스크 상주 + `image_find` 되찾기(v1.5). 증거: `tests_image` 11 / `tests_image_set` 8 / `tests_image_album` 9; `imgdemo` / `setdemo` / `albumdemo`.
 - **v1.6–v1.7**: 앨범 유한화: 의미 표를 디스크에 떨어뜨리고 컨텍스트에 넣지 않음, 핫 영역 64, 원본 96 + 표 기반 전술(v1.6) → 표를 `cat`으로 분류 파티션, 먼저 목록 그다음 단일 클래스 읽기(v1.7). 전체 설명은 아래 "이미지는 어디로 갔나?" 절. 증거: `tests_image_table` 11 / `tests_image_cats` 10; `gcdemo` / `catsdemo`.
 - **v1.8**: provider 프리셋을 OpenAI Chat Completions + Anthropic Messages로 변경(`openai / anthropic`, usage 정규화, cached 필드 매핑 유지); 앨범에 `--album-purge-mode archive` 추가(캐시 초과 원본을 `images/archive/`로 이동해 삭제 안 함, 다시 보기/내보내기 가능); 재시작 첫 턴 연속성 테스트, 아카이브 테스트, 문서 추가. 증거: `tests_p0` 61개, `tests_image_table` 12개; 상태가 있는 9개 run 재검증 11/11(`strict350`은 `state.json` 없어 제외).
@@ -389,7 +397,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 ### 각 단계의 하드 상한
 
-**받기**: —. `images/blobs/<sha16>.<ext>`에 떨어뜨림(같은 이미지는 한 부만 저장, 재전송 시 원래 번호 반환).
+**받기**: token을 쓰지 않음. `images/blobs/<sha16>.<ext>`에 떨어뜨림(같은 이미지는 한 부만 저장, 재전송 시 원래 번호 반환).
 
 **요약**: 컨텍스트에 `[이미지 요약·텍스트판·원본은 요청에 미동봉] [img-1] att://<sha12>` + 요약. 상한 ≤ 80토큰. 기록: 당턴과 함께 `history`로; `state.images`에 기록.
 
@@ -443,7 +451,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 세 장을 함께 올리면 이미지 세트 `set-1`로 합성된다(`runs/setdemo` 참조, 블록 전체 130/200토큰).
 
-### 실측(mock fixture, cap 800)
+### 실측(mock fixture, cap 800; 분수는 `sent/limit`, cap=800일 때 `limit=727`)
 
 **imgdemo**(9턴, 단일 이미지 요약 + 되보기 2회 + 같은 이미지 중복 제거): 원본 되보기 2회, 같은 이미지는 번호 하나만; 최대 sent 494/727.
 
@@ -485,7 +493,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - 현재 대처: "보안 격리"라고 주장하지 않음, 순수 사용자 공간; 경로 화이트리스트, TOCTOU 등은 계약에 썼으나 일부 미구현.
 
 **구현 진행**
-- 경계: 코드는 지금 `experiments/`의 harness와 CLI뿐; `src/` 어댑터, 백그라운드 요약, 서브에이전트 프로토콜, 골든 세트 미착수; 도구 꼬리 `R_t`는 스텁(`R_TAIL_EST=0`).
+- 경계: 코드는 지금 `experiments/`의 harness와 CLI뿐; `src/` 어댑터, 백그라운드 요약, 서브에이전트 프로토콜, 골든 세트 미착수; 도구 꼬리 `R_t`는 스텁(`R_TAIL_EST=0`); `prefix_hash`는 SYSTEM + 도구 표만 해시하고 `model_profile` / `adapter_version`은 미반영이라 모델 변경 시 `prefix_changed`가 발생하지 않는다.
 - 현재 대처: 계약 §11 / §12의 계획과 현황을 분리해 씀; `verify`는 기존 run의 장부 일치만 검사하지 기능 완비를 뜻하지 않음.
 
 **외부 공존**
@@ -506,8 +514,8 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 - **조용히 초과 전송하지 않는다**: 매 전송 전 `sent_est ≤ limit`가 하드 게이트; 잘라낼 수 없으면 `guard_blocked`로 정지, 전체 이력으로 되돌아가지 않음.
 - **잘못된 접두사를 쓰지 않는다**: `prefix_hash` 불일치 시 즉시 정지(`prefix_changed`), 새 접두사를 옛 캐시인 척 쓰지 않음.
-- **크래시로 잃는 것은 당턴뿐**: 쓰기 순서는 `cold → events → state.json(원자적 교체가 커밋 지점, 원본 삭제/이동은 커밋 직전까지 지연)`; 시작 시 `recover()`가 미커밋 행과 `.tmp` 잔여물을 버리고 `guard_ok=false` 중지 감사 이벤트는 보존하며, `cold.jsonl`을 `totals.folds`에, `album/` 미커밋 파티션 행에 맞추고(인덱스 재구축) `recovery.jsonl`에 기록, 상태는 이전 턴 완전 커밋 그대로.
-- **재시작 후 첫 턴에 캐시를 깨지 않는다**: `state.json`에 `last_ab`와 `prefix_hash`가 남음; 재시작 후 같은 고정 A를 재구축, 첫 요청은 `A+B+D+C`로 이전 `A+B`의 연장 관계(`ab_continuity=extend`), 이력 전체를 정가로 다시 보내지 않음. 재시작 시 모델이나 System Prompt를 바꿨다면 → `prefix_changed` 정지, 조용히 접두사를 바꾸지 않음. `tests_cli.py`의 내보내기/가져오기/재개 케이스가 이를 단언.
+- **크래시로 잃는 것은 당턴뿐**: 쓰기 순서는 `cold → events → 원본 삭제/이동 → state.json`(`album` 표를 먼저 디스크에 쓰고, `state.json` 원자적 교체가 커밋 지점); 시작 시 `recover()`가 미커밋 행과 `.tmp` 잔여물을 버리고 `guard_ok=false` 중지 감사 이벤트는 보존하며, `cold.jsonl`을 `totals.folds`에, `album/` 미커밋 파티션 행에 맞추고(인덱스 재구축) `recovery.jsonl`에 기록, 상태는 이전 턴 완전 커밋 그대로.
+- **재시작 후 첫 턴에 캐시를 깨지 않는다**: `state.json`에 `last_ab`와 `prefix_hash`가 남음; 재시작 후 같은 고정 A를 재구축, 첫 요청은 `A+B+D+C`로 이전 `A+B`의 연장 관계(`ab_continuity=extend`), 이력 전체를 정가로 다시 보내지 않음. 재시작 시 System Prompt / 도구 표를 바꿨다면 → `prefix_changed` 정지, 조용히 접두사를 바꾸지 않음. `prefix_hash`는 아직 모델을 포함하지 않으므로 모델 변경 시 자동 정지하지 않으며 명시적 인계가 필요하다. `tests_cli.py`의 내보내기/가져오기/재개 케이스가 이를 단언.
 - **자기 점검 재확인 가능**: `cli verify` 11조 + 118개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
 - **아직 없는 것**: 시작 전 `doctor` 자기 점검, 실행 중 watchdogs, 디스크 손상 중복화; 이후에 보충, 지금은 "정지 + 스냅샷 + verify"로 받친다.
 
@@ -519,7 +527,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 4. 도구 꼬리 `R_t` 미구현(현재 도구 호출 없음); 도구 연결 시 반드시 `sent_now` / Guard에 포함.
 5. 닻은 "카드 입장"만 덮고 "모델 제안 카드 수정" 입력 경로가 없어 mock에서 `card_rejected`는 항상 0.
 6. 단일 쓰기 잠금은 다중 프로세스 "읽기-수정-쓰기" 경쟁을 막지 않음(낙관적 버전 번호 없음), 단일 프로세스 순차 실행이면 충분.
-7. 실 비전 분기 미검증; 비전 호출은 `images.vision` / `totals.vision_*`에 따로 기록, 미실행.
+7. 실 비전 분기는 요청 구성과 독립 기록 필드(`images.vision` / `totals.vision_*`)만 작성했고 아직 실행하지 않았다.
 8. 정독은 캐시하지 않음(`image_probe`마다 다시 읽음, 8회 상한 제약); 요약 오타는 텍스트로 B에 들어감.
 9. 이미지 세트는 같은 턴만 합성; 전개 안 된 멤버는 id + 포인터만, 턴 간 자동 집계 없음.
 10. 앨범 검색은 키워드이며 의미 검색이 아니다(벡터 없음, 동의어 없음), top-k 밖 적중은 나타나지 않음.
@@ -584,7 +592,7 @@ GSA를 쓰는 사람 중에는 토큰 절약과 연속성 때문인 사람도 �
 
 > **실수로 껐는데 바로 망가질까 걱정? 걱정 마, it's ok — GSA는 최종 상태만 본다.**
 
-**9.1 명시적 기동(opt-in)**
+**9.1 명시적 스위치(opt-in)**
 - 설치 / 최초 연결 시 **GSA를 쓰는 Agent가 한 번 묻는다**: "이 클라이언트에서 GSA를 켤까요?" 사용자가 "끄기"를 고르면 → 클라이언트는 그대로 동작, GSA는 system에 주입하지 않고 기록하지 않고 트리밍하지 않는다.
 - 스위치와 압축 등 시스템 도구는 **같은 페이지**("시스템 도구 / 컨텍스트 설정" 같은 페이지)에 두고 언제든 끌 수 있다; 끄면 미기동 시 동작으로 돌아가고 기존 로컬 상태는 남기되 더 이상 쓰지 않는다.
 - **취소/끄기 전 경고 팝업**: 대화가 진행 중(GSA 상태나 캐시가 이미 있음)일 때 끄기를 누르면 먼저 "**캐시 폭발 가능성**"을 경고하는 팝업을 띄우고 확인을 받는다. 이유를 분명히 적는다: 끄면 트리밍이 멈추고 이후 턴은 전체 컨텍스트로 돌아가 입력이 다시 늘어나며; 다시 켜면 접두사(system/도구 표 주입)가 바뀌어 기존 접두사 캐시가 통째로 무효화되고 한 번 정가로 재구축해야 한다. 선택지는 두 개뿐: **「켜진 상태 유지(기본)」** / **「끄기 확인(이번 세션만, 상태 쓰기 중지)」**. 닫기 버튼, Esc, 배경 클릭, 타임아웃은 모두 "켜진 상태 유지"로 처리하며 절대 기본으로 끄지 않는다; 같은 세션에서 한 번 확인하면 다시 묻지 않는다; 선택은 이벤트(`gsa_disabled`, `user_confirm`·`reason` 포함)에 기록해 감사 가능하게 한다. 헤드리스/자동화 모드 **팝업 금지**: 끄기 요청을 거부하고 로그로 남긴다(비영 종료), 조용한 끄기는 허용하지 않는다.
@@ -624,7 +632,7 @@ GSA를 쓰는 사람 중에는 토큰 절약과 연속성 때문인 사람도 �
 "오류 시 닫기 / 거절"을 고르는 것이지 "오류 시에도 통과"가 아니다. 예: 로컬 추정으로 이 턴이 어찌 해도 상한을 넘는다거나 접두사 hash가 바뀌었다 — GSA는 그 요청을 **보내지 않고** `guard_ok:false`와 이유를 기록하고 종료한다; "일단 보내고 보자"는 하지 않는다. 반의어 Fail-Open은 "오류여도 그대로 보냄". 코드의 `--degrade stop`이 엄격한 Fail-Closed; `prefix_changed`에서 바로 `stop`이 가장 단단한 구현.
 
 ### 10.2 재시작 후 첫 턴이 캐시를 깨는가?
-안 깬다(접두사를 바꾸지 않았다면). 재시작은 `state.json`에서만 읽어온다: `turn_done`, `history`(B), `state_card`, `last_ab`, `prefix_hash`, `calib` 모두 있다; 재구축한 고정 A는 이전 턴과 바이트 일치, 첫 요청은 `A + B + D + C`로 이전 턴 `A + B`의 `extend`. 재시작 시 System Prompt / 도구 표 / 모델을 바꿨다면 `prefix_hash` 불일치 → 바로 `prefix_changed` 정지, 새 접두사로 조용히 재계산하지 않는다. 테스트: `tests_cli.py`의 `test_export_import_roundtrip_and_resume`이 복구 후 T7의 `ab_continuity == "extend"`와 T6와 같은 `prefix_hash`를 단언.
+안 깬다(접두사를 바꾸지 않았다면). 재시작은 `state.json`에서만 읽어온다: `turn_done`, `history`(B), `state_card`, `last_ab`, `prefix_hash`, `calib` 모두 있다; 재구축한 고정 A는 이전 턴과 바이트 일치, 첫 요청은 `A + B + D + C`로 이전 턴 `A + B`의 `extend`. 재시작 시 System Prompt / 도구 표를 바꿨다면 `prefix_hash` 불일치 → 바로 `prefix_changed` 정지, 새 접두사로 조용히 재계산하지 않는다. 참고: 현재 `prefix_hash`는 모델을 포함하지 않으므로 모델 변경 시 자동 정지하지 않으며 명시적 인계가 필요하다. 테스트: `tests_cli.py`의 `test_export_import_roundtrip_and_resume`이 복구 후 T7의 `ab_continuity == "extend"`와 T6와 같은 `prefix_hash`를 단언.
 
 ### 10.3 왜 이 구조에 여전히 압축이 있는가? 50턴만 읽고 상태 카드면 충분하지 않은가?
 §3.3 끝 참조: GSA에는 고정 50턴 창이 없고 B는 턴 수에 따라 계속 길어진다; "소수 턴만 읽기"는 압축의 결과이지 자동 상태가 아니다. 50턴은 real50의 테스트 길이일 뿐(`t50`에서도 압축 이벤트 8회 발화). 압축은 "오래된 턴을 상태 카드 사실 + 콜드 로그 포인터로 바꿔" 다음 요청을 정말 짧게 만드는 일.
@@ -654,16 +662,19 @@ GSA를 쓰는 사람 중에는 토큰 절약과 연속성 때문인 사람도 �
 ### 10.9 tiktoken이란? 왜 기본으로 쓰지 않나?
 OpenAI의 오픈소스 토크나이저 라이브러리로 BPE로 텍스트를 토큰으로 나눠 어휘 번호를 매긴다, `cl100k_base`가 흔한 인코딩. GSA의 `est()`는 기본으로 `char` 폴백(1자≈0.6토큰은 어디까지나 폴백 상수, 범용 환산 아님; 모델마다 토크나이저가 달라 Claude와 GPT도 다름), 이것은 보내기 전 가드레일일 뿐; 실모드는 API가 돌려주는 `usage`로 `calib`를 보정해야 한다. **real50 첫 10턴은 `calib`가 1.0 그대로여서 과소평가 위험이 있다**, `deviation_pct`와 `cap_exceeded_by_real_usage`를 매 턴 지켜볼 것. `--tokenizer tiktoken`은 `cl100k_base`로 정밀하게 셀 수 있지만 이것도 로컬 추정 참고일 뿐, 실제 과금은 API `usage`를 본다. `tiktoken` 미설치 시 `auto`는 자동으로 `char`로 퇴각, 실행을 막지 않는다.
 
-### 10.10 왜 General? 저 표는 가로 스크롤 없이 될 수 있나?
-§2 참조: 3열 넓은 표를 6개 세로 카드 블록으로 바꿨다; 전문의 넓은 표도 세로 블록/리스트로 바꾸고 2열 짧은 표만 표로 남김, 좁은 화면에서 오른쪽 스크롤 불필요. 세 장의 예시 이미지도 한 장씩 크게 표시(이미지 절 참조), 페이지가 자동 축소, 가로 스크롤을 강요하지 않음.
+### 10.10 왜 General?
+§2 참조: 6개 축으로 범용 셸을 설명한 것이며 '무엇이든 한다'는 글자 뜻이 아니다.
 
-### 10.11 v1.2.1의 provider 프리셋은 왜 바뀌었나?
-원래 프리셋은 샤오미 MiMo 한 집만 챙겼다(`max_completion_tokens` / `thinking` 특례). v1.8에서 두 범용 프로토콜 프리셋으로 변경: `openai`(Chat Completions, 호환 엔드포인트는 `OPENAI_BASE_URL`로 연결)와 `anthropic`(Messages API, `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`), 대부분 플랫폼을 커버; 벤더별 필드 차이는 `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING` 두 환경 변수로 받침, 벤더별로 하드코딩하지 않는다. cached 필드 매핑은 5개 후보 이름 유지.
+### 10.11 페이지에 가로 스크롤이 아직 필요한가?
+아니요: 3열 넓은 표를 6개 세로 카드 블록으로 바꿨다; 전문의 넓은 표도 세로 블록/리스트로 바꾸고 2열 짧은 표만 표로 남김. 세 장의 예시 이미지도 한 장씩 크게 표시(이미지 절 참조), 페이지는 자동 축소된다.
 
-### 10.12 왜 모델이 직접 요약을 쓰게 하지 않고, 왜 "요약"이 필요한가?
+### 10.12 provider 프리셋은 왜 벤더 전용에서 범용 프로토콜로 바뀌었나?
+v1.2.1의 원래 프리셋은 샤오미 MiMo 한 집만 챙겼다(`max_completion_tokens` / `thinking` 특례). v1.8에서 `mock` 외에 두 범용 프로토콜 프리셋을 제공: `openai`(Chat Completions, 호환 엔드포인트는 `OPENAI_BASE_URL`로 연결)와 `anthropic`(Messages API, `ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`), 대부분 플랫폼을 커버; 벤더별 필드 차이는 `GSA_MAX_TOKENS_FIELD` / `GSA_DISABLE_THINKING` 두 환경 변수로 받침, 벤더별로 하드코딩하지 않는다. cached 필드 매핑은 5개 후보 이름 유지.
+
+### 10.13 모델이 이미지를 볼 수 있는데 왜 요약을 따로 두는가?
 요약은 모델이 쓴다: 실모드는 이미지를 받을 때 비전 모델을 호출해 생성(`summary_source="vision"`); mock 모드만 fixture `caption`으로 대체. 그래도 "요약" 단계가 필요한 것은 원본을 매 턴 재전송할 수 없기 때문 — "한 번 본 결론"을 텍스트로 저장하는 것이 매 요청 원본 0바이트를 보장한다; 모델이 세부를 보고 싶으면 `image_probe`로 원본을 다시 읽는다. 프로그램이 따로 가짜 요약을 쓰는 것도 아니고 모델에게 중복 노동을 시키는 것도 아니다.
 
-### 10.13 도구 꼬리 R과 "시간 문맥"은 충돌하나?
+### 10.14 도구 꼬리 R과 "시간 문맥"은 충돌하나?
 충돌하지 않는다: `R_t`는 현재 run의 도구 호출/결과를 두고 run 종료 후 아카이브; A에 안 들어가고 다음 턴에 재전송되지 않는다(또는 접을 때 상태 카드로 압축). 타임스탬프는 이벤트 로그에만 쓰고 A/B에는 쓰지 않으므로 매 턴 접두사 캐시를 뚫지 않는다; 구체 설계는 §3.1에 명시, 코드는 미구현(Known Bug 4).
 
 ---
@@ -672,7 +683,7 @@ OpenAI의 오픈소스 토크나이저 라이브러리로 BPE로 텍스트를 �
 
 MIT — [LICENSE](LICENSE) 참고.
 
-**한 가지 언급할 점: GSA의 금전 비용은 '거대'하다** — README와 아키텍처의 기본 소비는 WorkBuddy 신규 사용자에게 지급된 2,000 포인트, 千问 App 무료 사용자의 월간 한도, DeepSeek App의 한 달 치 일일 무료 한도에서 나왔고, 실제 현금 지출 합계는 **0 위안**이다. MiMo Lite 구독 요금제 33위안으로 7억 token을 쓴다고 환산하면 약 4.8위안/1억 token(약 0.7달러/1억 token); 에이전트 코딩에 4,000만 token, API 요청 1,000회에 1억 token이 예상되므로 합계 약 1.4억 token, 약 6.7위안(약 0.9달러)이다.
+**한 가지 언급할 점: GSA의 금전 비용은 '거대'하다** — 이 README와 코드의 작성·디버깅 소비는 WorkBuddy 신규 사용자에게 지급된 2,000 포인트, 千问 App 무료 사용자의 월간 한도, DeepSeek App의 한 달 치 일일 무료 한도에서 나왔고, 실제 현금 지출 합계는 **0 위안**이다. MiMo Lite 구독 요금제 33위안으로 7억 token을 쓴다고 환산하면 약 4.8위안/1억 token(약 0.7달러/1억 token); 에이전트 코딩에 4,000만 token, API 요청 1,000회에 1억 token이 예상되므로 합계 약 1.4억 token, 약 6.7위안(약 0.9달러)이다.
 
 ## 마치며
 
