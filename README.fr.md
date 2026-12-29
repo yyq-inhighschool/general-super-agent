@@ -15,7 +15,7 @@ Une **coquille de session multi-hôtes + couche de gouvernance de sortie** pour 
 
 Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requête envoyée à l'API LLM passe par un découpage dur, une réservation de budget et un audit tour par tour. La mémoire est externalisée, en deux niveaux chaud/froid, et rappelée à la demande ; l'état et les journaux sont exportables, sauvegardables et migrables.
 
-**Structure principale** : **coquille de session + état portable + sortie réconciliable + Garde minimale** ; le compresseur est enfichable — par défaut de l'hôte, implémentation externe, ou celle de GSA. Pour les implémentations voisines et les frontières de coexistence, voir [docs/RELATED_WORK.fr.md](docs/RELATED_WORK.fr.md).
+**Structure principale** : **coquille de session + état portable + sortie réconciliable + Garde minimale** ; le compresseur est enfichable — par défaut de l'hôte, implémentation externe, ou celle de GSA. Pour les implémentations voisines et les frontières de coexistence, voir [docs/RELATED_WORK.fr.md](docs/RELATED_WORK.fr.md) ; comparaison des mécanismes en §3.5.
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -243,6 +243,38 @@ GSA ne prétend pas être un compresseur et ne traite pas la compaction comme un
 
 En une phrase : la compaction intégrée raccourcit les requêtes **suivantes**, mais l'action de compaction reste un événement coûteux de 100k tokens ; GSA ne doit pas écrire un autre compresseur — il doit garder ce pic dans le budget, le découper en petits pas supportables, le comptabiliser à part et garantir que les détails perdus restent rappelables. Sans ces quatre points, ce n'est que « compaction intégrée + journal ».
 
+### 3.5 Face aux implémentations voisines : ce que GSA gère en plus
+
+Placé à côté de la compaction intégrée, de billion-context, de live-compact et de weave, GSA précise d'abord ce qu'il ne fait pas : il n'écrit pas d'algorithme de compaction et ne traite pas la compaction comme une simple troncature. Il gère l'anneau extérieur de la compaction — enveloppe de session, budget de sortie, audit à deux champs, récupération et migration d'état, ainsi que la gestion à long terme des images. Le tableau ci-dessous ne liste que des mécanismes vérifiables dans la documentation publique, afin de situer les différences sans classer les projets.
+
+| Dimension | Compaction intégrée | billion-context | live-compact | weave | GSA |
+|---|---|---|---|---|---|
+| Forme | Intégrée à l'hôte | Proxy, 20+ clients | Extension DSH | Moteur de compaction DSH | Enveloppe de session multi-hôtes (objectif de conception), compresseur enfichable |
+| Intégration | Activée avec l'hôte | Connexion via le proxy baseURL ; configuration de certificat selon les cas | Conçue pour DSH, liée à une plage de versions | Conçue pour DSH, autour d'un seul moteur de compaction | Indépendante d'un hôte précis : défaut de l'hôte, compresseur externe ou intégré |
+| Déclenchement | Seuil de l'hôte | Lorsque le modèle appelle `compress` | Règles locales d'abord ; L3 fait intervenir le modèle | Seuil + hystérésis ; le modèle rédige le résumé | Avant envoi : `sent > limit` force `cap_hard` ; le seuil `soft` passe le filtre économique |
+| Échec et reprise | Géré par l'hôte | Le proxy gère la compaction et la restauration | Écriture forcée sur disque avant compaction ; refuse de basculer si la vérification échoue | Remplacement transactionnel + archive WAL + audit déterministe | Écrit dans l'ordre `cold → événements → images → state.json` ; le remplacement atomique est le point de validation ; `recover()` aligne au démarrage ; en cas d'échec : `trim_card → escalate_cap → stop` |
+| Portabilité | Suit l'hôte | Résumés réversibles et consultables, dans le cadre du proxy | Fichiers d'ombre / archives locaux, dans DSH | Archive zstd WAL + recherche BM25F, dans DSH | `state`, journal froid et album via `export` / `import` ; transfert entre appareils et comptes ; premier tour importé vérifié par `verify` |
+| Budget et comptabilité | Statistiques de l'hôte | Benchmarks publics et rapports d'auteur | Benchmarks publics et rapports d'auteur | Benchmarks publics et rapports d'auteur | Double champ `raw/sent` + rapprochement avec le `usage` réel du fournisseur ; `cached_tokens` absent marqué `MISSING`, jamais 0 |
+| Images | Aucune information publique | Aucune information publique | Aucune information publique | Aucune information publique | Originaux stockés localement, 0 octet dans les requêtes de dialogue principales ; résumé ≤80 tokens par image, jeu d'images ≤200 tokens par tour, album classé, relecture à la demande, archivage des originaux possible |
+| Taille de l'implémentation | Intégrée à l'hôte | Couche proxy | Quatre couches, trois niveaux | Cinq couches, 20+ options | Le harnais minimal fonctionne ; des compresseurs complexes peuvent être branchés |
+
+Les informations sur les implémentations voisines proviennent de leur documentation publique et des chiffres rapportés par leurs auteurs ; les chiffres de performance renvoient à chaque source. Pour les images, aucune information publique n'est disponible pour les quatre.
+
+**Ce qui distingue GSA**
+
+1. **Stabilité orientée vers le pire cas** : un plantage ne perd que le tour courant non validé ; le remplacement atomique de `state.json` est le point de validation, et `recover()` aligne au démarrage les lignes non validées et les résidus `.tmp`. Sous le même préfixe, le premier tour après redémarrage reste `A+B+D+C`, sans reconstruction depuis zéro. À l'échelle de 50 tours, B reste petit : il n'est pas utile de bâtir un mécanisme complexe pour une perte de cache ; résumer avant un redémarrage prévu puis ne lire que la carte d'état au retour reste une option, non implémentée.
+2. **Découplage de l'hôte** : le compresseur est enfichable et non lié à une version précise de l'hôte ; la limite dure avant envoi est appliquée à chaque tour, et le bénéfice ne dépend pas d'un appel spontané à `compress` par le modèle. Les adaptateurs multi-hôtes n'ont pas commencé (Phase 0).
+3. **Images traitées comme des actifs** : les originaux restent en local et les requêtes de dialogue principale ne transportent 0 octet d'image ; résumé ≤80 tokens par image, jeu d'images ≤200 tokens par tour, album classé, relecture à la demande, anciens originaux archivables.
+4. **Comptabilité vérifiable** : `raw/sent/limit` est enregistré à chaque tour, et seul le `usage` réel du fournisseur est retenu après envoi ; les champs manquants comme `cached_tokens` sont écrits `MISSING`, jamais 0.
+5. **État portable** : état, journal froid et album sont empaquetables via `export` / `import` ; l'import vérifie le sha256 de chaque fichier et reprend au tour suivant après changement d'appareil ou de compte, le premier tour étant contrôlé par `verify`.
+
+**Limites à énoncer**
+
+- GSA est encore un harnais de Phase 0 (mock validé + 118 tests unitaires sur 7 suites), sans adaptateur de production ni appel API réel ; « stable, récupérable, portable » ci-dessus désigne des mécanismes existants et des objectifs de conception, pas des résultats en production.
+- L'écriture forcée sur disque et le refus de basculer de live-compact, ainsi que le remplacement transactionnel et l'audit déterministe de weave, permettent eux aussi de récupérer l'état ; la différence de GSA tient à la gouvernance de l'anneau extérieur, non au fait d'être le seul à pouvoir récupérer.
+- billion-context couvre également 20+ clients ; l'écart tient au mode de branchement et au déclenchement de la compaction, non à l'étendue de la couverture, et les adaptateurs multi-hôtes de GSA ne sont pas encore faits.
+- Les images sont aujourd'hui le point de différenciation le plus clair, mais aucune information publique n'est disponible pour les trois autres ; on ne peut pas en déduire qu'ils n'ont rien de comparable.
+
 ---
 
 ## 4. Cinq principes fondamentaux
@@ -298,7 +330,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Ce n'est pas seulement un outil de compression de contexte**
 - Ce que c'est vraiment : la compaction n'est qu'un maillon enfichable (défaut de l'hôte / externe / intégré). GSA tient l'anneau extérieur : coquille de session, budget de sortie, audit à deux champs, reprise d'état ; il n'implémente pas d'algorithme de compression lui-même.
-- Si c'est ce que vous cherchez : pour l'algorithme de compression lui-même, voir les implémentations voisines dans [RELATED_WORK.md](docs/RELATED_WORK.fr.md).
+- Si c'est ce que vous cherchez : pour l'algorithme de compression lui-même, voir les implémentations voisines dans [RELATED_WORK.md](docs/RELATED_WORK.fr.md) ; comparaison des mécanismes en §3.5.
 
 **Ce n'est pas le mythe de « faire se souvenir au modèle chaque mot sans perte »**
 - Ce que c'est vraiment : des résumés avec perte sont un fait physique. Il ne promet que trois choses : garder un pointeur avant de jeter, ancrer les faits clés par preuve, marquer les données manquantes `MISSING`.

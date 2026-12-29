@@ -15,7 +15,7 @@ A **cross-host session shell + egress governance layer** for local agents.
 
 Externally, the user sees one continuous session; internally, every request sent to the LLM API goes through hard trimming, budget reservation and per-turn auditing. Memory lives outside the context, hot/cold tiered, recalled on demand; state and logs can be exported, backed up and migrated.
 
-**Main structure**: **session shell + portable state + reconcilable egress + minimal Guard**; the compressor is pluggable — host default, external implementation, or GSA's own. For adjacent implementations and coexistence boundaries, see [docs/RELATED_WORK.md](docs/RELATED_WORK.en.md).
+**Main structure**: **session shell + portable state + reconcilable egress + minimal Guard**; the compressor is pluggable — host default, external implementation, or GSA's own. For adjacent implementations and coexistence boundaries, see [docs/RELATED_WORK.md](docs/RELATED_WORK.en.md); see §3.5 for a mechanism comparison.
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -243,6 +243,38 @@ GSA does not pretend to be a compressor, nor treat compaction as truncation; it 
 
 In one sentence: built-in compaction shortens **later** requests, but the compaction action itself is still an expensive 100k-token event; GSA should not write another compressor — it should keep that spike inside the budget, split it into affordable small steps, book it separately, and make sure details lost to the summary can be recalled. Without these four, it is just "built-in compaction + a diary".
 
+### 3.5 Where GSA sits among adjacent implementations
+
+Placed beside native compaction, billion-context, live-compact, and weave, GSA first clarifies what it does not do: it does not write a compaction algorithm, nor treat compaction as truncation. It manages the outer ring of compaction — the session shell, egress budget, dual-field audit, state recovery and migration, and long-term image management. The table below lists only mechanisms that can be checked against public documentation, to locate differences rather than rank projects.
+
+| Dimension | Native compaction | billion-context | live-compact | weave | GSA |
+|---|---|---|---|---|---|
+| Form | Built into the host | Proxy, 20+ clients | DSH plugin | DSH compaction engine | Cross-host session shell (design goal), pluggable compressor |
+| Integration | Enabled with the host | Connected via baseURL proxy; certificate configuration in some setups | Built for DSH, paired with a specific version range | Built for DSH, designed around a single compaction engine | Independent of a specific host; host default, external compressor, or built-in all supported |
+| Compaction trigger | Host threshold | When the model calls `compress` | Local rules first; L3 involves the model | Threshold + hysteresis; the model writes the summary | Before sending: `sent > limit` forces `cap_hard`; `soft` watermark passes the economic gate |
+| Failure & recovery | Managed by the host | Proxy layer handles compaction and restoration | Forces spill to disk before compaction; refuses to switch if verification fails | Transactional replacement + WAL archive + deterministic audit | Writes in order `cold → events → images → state.json`; atomic replacement is the commit point; `recover()` aligns on startup; failures follow `trim_card → escalate_cap → stop` |
+| Portability | With the host | Reversible, searchable summaries; runs inside the proxy model | Local shadow files / archives; runs inside DSH | zstd WAL + BM25F recall; runs inside DSH | `state`, cold log, and album can be `export` / `import`; portable across devices and accounts; first imported turn checked by `verify` |
+| Budget & ledger | Host-side accounting | Public benchmarks and author reports | Public benchmarks and author reports | Public benchmarks and author reports | `raw/sent` dual fields + reconciliation against real provider `usage`; missing `cached_tokens` marked `MISSING`, never 0 |
+| Images | No public information | No public information | No public information | No public information | Originals stored locally, 0 bytes in main-conversation requests; per-image summary ≤80 tokens, per-turn image set ≤200 tokens, classified album ledger, on-demand readback, originals can be archived |
+| Implementation size | Built into the host | Proxy layer | Four layers, three tiers | Five layers, 20+ switches | Minimal harness runs; complex compressors can be plugged in |
+
+Information on adjacent implementations comes from their public docs and author-reported figures; performance numbers follow each source. For images, no public information is available for the four.
+
+**GSA's differentiators**
+
+1. **Stability aimed at worst cases**: a crash loses only the current uncommitted turn; atomic `state.json` replacement is the commit point, and `recover()` aligns uncommitted lines and leftover `.tmp` on startup. Under the same prefix, the first turn after restart is still `A+B+D+C`, never rebuilt from scratch. At the 50-turn scale B is small, so elaborate machinery for cache loss is not worth it; summarizing before a planned restart and reading only the state card afterward is optional and not yet implemented.
+2. **Decoupled from the host**: the compressor is pluggable and not tied to a particular host version; the pre-send hard cap runs every turn, and benefits do not depend on the model calling `compress` on its own. Cross-host adapters have not started (Phase 0).
+3. **Images as assets**: originals stay local and main-conversation requests carry 0 image bytes; per-image summary ≤80 tokens, per-turn image set ≤200 tokens, classified album ledger, on-demand readback, and older originals can be archived.
+4. **Reconcilable ledger**: `raw/sent/limit` is recorded each turn, and only provider `usage` is accepted after sending; missing fields such as `cached_tokens` are written as `MISSING`, never 0.
+5. **Portable state**: state, cold log, and album can be packaged with `export` / `import`; import verifies every file's sha256 and resumes from the next turn after switching devices or accounts, with the first turn checked by `verify`.
+
+**Boundaries that must be stated**
+
+- GSA is still a Phase 0 harness (mock pass + 118 unit tests across 7 suites), with no production adapter and no real API runs; "stable, recoverable, portable" above are existing mechanisms and design goals, not real-world results.
+- live-compact's forced spill and refusal to switch on verification failure, and weave's transactional replacement with deterministic audit, also recover state; GSA's difference lies in outer-ring governance, not in being the only one able to recover.
+- billion-context also covers 20+ clients; the difference is integration method and compaction trigger, not breadth of coverage, and GSA's cross-host adapters are not built yet.
+- Images are currently the clearest differentiator, but no public information is available for the other three; do not infer that they lack it.
+
 ---
 
 ## 4. Five core principles
@@ -298,7 +330,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **It is not just a context-compression tool**
 - What it actually is: compaction is only one pluggable link (host default / external / built-in). GSA owns the outer ring: session shell, egress budget, dual-field audit, state recovery; it does not implement compression algorithms itself.
-- If that is what you want: for the compression algorithm itself, see the adjacent implementations in [RELATED_WORK.md](docs/RELATED_WORK.en.md).
+- If that is what you want: for the compression algorithm itself, see the adjacent implementations in [RELATED_WORK.md](docs/RELATED_WORK.en.md); mechanism comparison in §3.5.
 
 **It is not the myth of "letting the model remember every word losslessly"**
 - What it actually is: lossy summaries are a physical fact. It only promises three things: keep a pointer before dropping, anchor key facts with evidence, mark missing data `MISSING`.
