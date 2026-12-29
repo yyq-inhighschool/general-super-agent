@@ -15,7 +15,7 @@
 
 対外的にはユーザーはひとつの継続セッションだけを見る。内部的には LLM API へ送る各リクエストがハードトリミング・予算予約・監査可能なプローブを通る。記憶は外置き、ホット／コールド二層、必要に応じて回査。状態とログはエクスポート・バックアップ・移行できる。
 
-**主要構成**：**セッションシェル + 可搬状態 + 照合可能な出口 + 最小 Guard**；圧縮器はプラグイン可能（ホスト既定・外部実装・GSA 自前）。隣接実装と共存境界は [docs/RELATED_WORK.md](docs/RELATED_WORK.md)。
+**主要構成**：**セッションシェル + 可搬状態 + 照合可能な出口 + 最小 Guard**；圧縮器はプラグイン可能（ホスト既定・外部実装・GSA 自前）。隣接実装と共存境界は [docs/RELATED_WORK.ja.md](docs/RELATED_WORK.ja.md)。
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -31,13 +31,13 @@
 | 知りたいこと | 見る場所 |
 |---|---|
 | 全体像・境界・現状 | 本ファイル §1–§10 |
-| 出口レイアウト・不変条件・記憶階層・Fail-Closed の正式口径 | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md) |
-| 千ターン実験の検証方法・各バージョンの変更（付録 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
+| 出口レイアウト・不変条件・記憶階層・Fail-Closed の正式口径 | [docs/V1_CONTRACT.ja.md](docs/V1_CONTRACT.ja.md) |
+| 千ターン実験の検証方法・各バージョンの変更（付録 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.ja.md](docs/THOUSAND_TURN_PROTOCOL.ja.md) |
 | 実行可能な harness・単体テスト・デモ run・パラメータ | [experiments/](experiments/) |
 | 画像の線（要約 / 画像セット / アルバム / 分類パーティション） | 下の「画像はどこへ行った？」節 + プロトコル A.10–A.14 |
-| レビューコメントと逐条回答（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
+| レビューコメントと逐条回答（2026-12-29） | [docs/REVIEW-2026-12-29.ja.md](docs/REVIEW-2026-12-29.ja.md) |
 
-> 注：`docs/` 配下の文書は中国語のみ。本ファイルは `README.md` の全文翻訳であり、相違があれば中国語原文が優先する。
+> 注：`docs/` 配下の各文書には中国語原文の隣に全文翻訳がある：`<名前>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；本ファイルは `.ja.md` を指す。本ファイルは `README.md` の全文翻訳であり、相違があれば中国語原文が優先する。
 
 ---
 
@@ -276,7 +276,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **単なるコンテキスト圧縮ツールではない**
 - 実際は：圧縮はプラグイン可能な一環にすぎない（ホスト既定 / 外部実装 / 自前）。GSA は外輪を担う：セッションシェル、出口予算、二重フィールド監査、状態復旧；自分では圧縮アルゴリズムを実装しない。
-- それが欲しいなら：圧縮アルゴリズム自体は [RELATED_WORK.md](docs/RELATED_WORK.md) の隣接実装を見よ。
+- それが欲しいなら：圧縮アルゴリズム自体は [RELATED_WORK.md](docs/RELATED_WORK.ja.md) の隣接実装を見よ。
 
 **「モデルに一字一句ロスレスで覚えさせる」神話ではない**
 - 実際は：要約が非可逆なのは物理的事実。約束するのは三つだけ：捨てる前にポインタを残す、重要事実に証拠の錨を付ける、欠けたデータは `MISSING` と記す。
@@ -308,7 +308,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **四つの自己チェック、これがあなた向けに書かれているか：**
 
-- **ローカル長会話 / クロスホストのセッション継続**を作っていて、ターンごとに監査できる出口が欲しい → 対象読者；まず §3 と契約 §2、次に `cd experiments && python3 tests_p0.py`、そして 10 ターンの mock smoke（コマンドは [`experiments/README.md`](experiments/README.md)）。
+- **ローカル長会話 / クロスホストのセッション継続**を作っていて、ターンごとに監査できる出口が欲しい → 対象読者；まず §3 と契約 §2、次に `cd experiments && python3 tests_p0.py`、そして 10 ターンの mock smoke（コマンドは [`experiments/README.ja.md`](experiments/README.ja.md)）。
 - **もっとトークンを節約する圧縮アルゴリズム**が欲しいだけ → ここは見なくていい；GSA は圧縮をせず、圧縮器はプラグイン可能な一環。
 - **インストールしてすぐ使える完成品**が欲しい → まだない；今の成果物は harness、プロトコル、単体テスト、デモ run。
 - **セキュリティサンドボックス / 対抗的回避への防御**が欲しい → 脅威モデル外（§7 参照）。
@@ -339,7 +339,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **リリースゲート**：最小ループを塞ぐ P0 を直し + 実 `usage` を出せば `v0.1-alpha` を出す；既知バグ全修正は要求しない。
 
-**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`d8445bc4752affe4`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
+**Phase 0 の進捗（2026-12-29、harness v1.8）**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた；7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` は **10 ディレクトリ**：**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。verify の 11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）——11/11 は各条がその run で実質的に発火したことを意味しない。別に回査オフのアブレーションスナップショット `experiments/runs_ablation/t1000_norecall`（verify 11/11、`runs/` 主一覧には混ぜない）。対外入口は `experiments/cli.py`（`run / status / verify / export / import`）。**スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`d8445bc4752affe4`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
 
 **バージョンごとの変更（すべて mock 証拠）**
 
@@ -461,7 +461,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - **表は増える一方**：画像削除 / 忘却 API はない；原画像は既定で上限あり（96、超過分は既定で削除、`--album-purge-mode archive` ならアーカイブへ移動）；表行はずっと残る。
 - **原画像を削除すると 1 行だけ残る**：既定 `delete` モードでは `purged` 行は要約から転述するしかなく、要約以外の細部には答えられない；細部を保つなら `archive` モード。
 - **表は原画像を保存しない**：§10.6 参照——表はテキスト台帳で、`sha256` と `blob` ポインタを保存し、画素は保存しない。
-- 細部・パラメータ・イベントフィールド・各テストの断言は [`experiments/README.md`](experiments/README.md) とプロトコル [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.md)。
+- 細部・パラメータ・イベントフィールド・各テストの断言は [`experiments/README.ja.md`](experiments/README.ja.md) とプロトコル [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.ja.md)。
 
 ---
 
@@ -489,7 +489,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 
 **外部共存**
 - 境界：一部の圧縮実装は排他的、または他者の検出で譲歩する；GSA は目標ホストで共存を実測するまで**互換性を主張しない**。
-- 今の対処：契約 §2.4 に「二つのモードから一つを選ぶ」を固定；[RELATED_WORK.md](docs/RELATED_WORK.md) は 2026-12-28 スナップショットの公開事実のみ記す。
+- 今の対処：契約 §2.4 に「二つのモードから一つを選ぶ」を固定；[RELATED_WORK.md](docs/RELATED_WORK.ja.md) は 2026-12-28 スナップショットの公開事実のみ記す。
 
 **自己点検の範囲**
 - 境界：`cli verify` の 11 条は台帳の一致性（上限超過、プレフィックス、錨、画像、アルバム等）を調べるのであって、回答が正しいことを証明せず、実タスク評価の代わりにもならない；mock 下では第 7 条、画像なしまたは `rebuild` ターンなしの一部条目は空通し（11/11 ≠ 各条が実質的に発火）。
@@ -510,7 +510,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - **自己点検は再確認可能**：`cli verify` 11 条 + 118 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
 - **まだ欠けている**：起動前 `doctor` 自己点検、実行時 watchdogs、ディスク破損冗長化；これらは後で足す、今は「停止 + スナップショット + verify」で兜底する。
 
-**既知バグのスナップショット（real50 を塞がない、番号昇順；各条は [`experiments/README.md`](experiments/README.md) Known Bugs 1–13）：**
+**既知バグのスナップショット（real50 を塞がない、番号昇順；各条は [`experiments/README.ja.md`](experiments/README.ja.md) Known Bugs 1–13）：**
 
 1. probe の作答は `in_answer` のみ記録、自動採点なし、`answer_excerpt` を人が見る必要。
 2. mock はキャッシュを模擬せず、`cached_tokens` は常に `MISSING`、キャッシュヒットは real50 でしか見られない。

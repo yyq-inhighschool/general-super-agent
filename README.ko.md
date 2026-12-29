@@ -15,7 +15,7 @@
 
 외부적으로 사용자는 하나의 지속 세션만 본다. 내부적으로 LLM API로 보내는 모든 요청은 하드 트리밍·예산 예약·감사 가능한 프로브를 거친다. 기억은 외부에 두고, 핫/콜드 2계층으로 나누며, 필요할 때 회조회한다. 상태와 로그는 내보내기·백업·이전이 가능하다.
 
-**주요 구성**: **세션 셸 + 이식 가능한 상태 + 대조 가능한 출구 + 최소 Guard**; 압축기는 플러그인 가능(호스트 기본·외부 구현·GSA 자체). 인접 구현과 공존 경계는 [docs/RELATED_WORK.md](docs/RELATED_WORK.md).
+**주요 구성**: **세션 셸 + 이식 가능한 상태 + 대조 가능한 출구 + 최소 Guard**; 압축기는 플러그인 가능(호스트 기본·외부 구현·GSA 자체). 인접 구현과 공존 경계는 [docs/RELATED_WORK.ko.md](docs/RELATED_WORK.ko.md).
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -31,13 +31,13 @@
 | 알고 싶은 것 | 볼 곳 |
 |---|---|
 | 전체 사상·경계·현재 상태 | 이 파일 §1–§10 |
-| 출구 레이아웃·불변 조건·기억 계층·Fail-Closed 공식 기준 | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md) |
-| 천 턴 실험 검증 방법·버전별 변경(부록 A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
+| 출구 레이아웃·불변 조건·기억 계층·Fail-Closed 공식 기준 | [docs/V1_CONTRACT.ko.md](docs/V1_CONTRACT.ko.md) |
+| 천 턴 실험 검증 방법·버전별 변경(부록 A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.ko.md](docs/THOUSAND_TURN_PROTOCOL.ko.md) |
 | 실행 가능한 harness·단위 테스트·데모 run·파라미터 | [experiments/](experiments/) |
 | 이미지 라인(요약 / 이미지 세트 / 앨범 / 분류 파티션) | 아래 "이미지는 어디로 갔나?" 절 + 프로토콜 A.10–A.14 |
-| 리뷰 코멘트와 조목별 응답(2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
+| 리뷰 코멘트와 조목별 응답(2026-12-29) | [docs/REVIEW-2026-12-29.ko.md](docs/REVIEW-2026-12-29.ko.md) |
 
-> 주: `docs/` 아래 문서는 중국어만 있다. 이 파일은 `README.md`의 전문 번역이며, 차이가 있으면 중국어 원문이 우선한다.
+> 주: `docs/` 아래 각 문서는 중국어 원문 옆에 전문 번역이 있다: `<이름>.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`; 이 파일은 `.ko.md`를 가리킨다. 이 파일은 `README.md`의 전문 번역이며, 차이가 있으면 중국어 원문이 우선한다.
 
 ---
 
@@ -276,7 +276,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **단순한 컨텍스트 압축 도구가 아니다**
 - 실제로는: 압축은 플러그인 가능한 한 고리일 뿐(호스트 기본 / 외부 구현 / 자체). GSA는 외륜을 맡는다: 세션 셸, 출구 예산, 이중 필드 감사, 상태 복구; 자체 압축 알고리즘은 구현하지 않는다.
-- 그것을 원한다면: 압축 알고리즘 자체는 [RELATED_WORK.md](docs/RELATED_WORK.md)의 인접 구현을 보라.
+- 그것을 원한다면: 압축 알고리즘 자체는 [RELATED_WORK.md](docs/RELATED_WORK.ko.md)의 인접 구현을 보라.
 
 **"모델이 모든 글자를 무손실로 기억하게 한다"는 신화가 아니다**
 - 실제로는: 요약이 손실인 것은 물리적 사실. 약속하는 것은 세 가지뿐: 버리기 전에 포인터를 남긴다, 핵심 사실에 증거 닻을 단다, 없는 데이터는 `MISSING`으로 표기한다.
@@ -308,7 +308,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **네 가지 자기 점검, 이것이 당신을 위해 쓰였는지:**
 
-- **로컬 장기 세션 / 크로스 호스트 세션 이어하기**를 만들고 있고 턴별로 감사 가능한 출구를 원한다 → 대상 독자; 먼저 §3과 계약 §2, 다음 `cd experiments && python3 tests_p0.py`, 그리고 10턴 mock smoke(명령은 [`experiments/README.md`](experiments/README.md)).
+- **로컬 장기 세션 / 크로스 호스트 세션 이어하기**를 만들고 있고 턴별로 감사 가능한 출구를 원한다 → 대상 독자; 먼저 §3과 계약 §2, 다음 `cd experiments && python3 tests_p0.py`, 그리고 10턴 mock smoke(명령은 [`experiments/README.ko.md`](experiments/README.ko.md)).
 - **더 토큰을 아끼는 압축 알고리즘**만 원한다 → 여기 볼 필요 없다; GSA는 압축을 하지 않고 압축기는 플러그인 가능한 한 고리.
 - **설치하면 바로 쓰는 완성품**을 원한다 → 아직 없다; 지금의 산출물은 harness, 프로토콜, 단위 테스트, 데모 run.
 - **보안 샌드박스 / 대항적 우회 방어**를 원한다 → 위협 모델 밖(§7 참조).
@@ -339,7 +339,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **릴리스 게이트**: 최소 루프를 막는 P0를 고치고 + 실제 `usage`를 뽑으면 `v0.1-alpha` 출시; 알려진 버그 전부 수정은 요구하지 않음.
 
-**Phase 0 진행(2026-12-29, harness v1.8)**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행; 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/`는 **10개 디렉터리**: **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**. verify 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.md`) — 11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다. 별도로 회조회 끄기 아블레이션 스냅샷 `experiments/runs_ablation/t1000_norecall`(verify 11/11, `runs/` 주 목록에 섞지 않음). 대외 진입점은 `experiments/cli.py`(`run / status / verify / export / import`). **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`d8445bc4752affe4`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
+**Phase 0 진행(2026-12-29, harness v1.8)**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행; 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/`는 **10개 디렉터리**: **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**. verify 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`) — 11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다. 별도로 회조회 끄기 아블레이션 스냅샷 `experiments/runs_ablation/t1000_norecall`(verify 11/11, `runs/` 주 목록에 섞지 않음). 대외 진입점은 `experiments/cli.py`(`run / status / verify / export / import`). **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`d8445bc4752affe4`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
 
 **버전별 변경(모두 mock 증거)**
 
@@ -461,7 +461,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - **표는 늘기만 한다**: 이미지 삭제 / 잊기 API 없음; 원본은 기본 상한 있음(96, 초과분 기본 삭제, `--album-purge-mode archive`면 아카이브 디렉터리로 이동); 표 행은 계속 남음.
 - **원본을 지우면 한 행만 남는다**: 기본 `delete` 모드에서 `purged` 행은 요약으로 전술할 뿐 요약 밖의 세부에는 답할 수 없다; 세부를 지키려면 `archive` 모드.
 - **표는 원본을 저장하지 않는다**: §10.6 참조 — 표는 텍스트 장부로 `sha256`과 `blob` 포인터를 저장하고 픽셀은 저장하지 않는다.
-- 세부·매개변수·이벤트 필드·각 테스트의 단언은 [`experiments/README.md`](experiments/README.md)와 프로토콜 [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.md).
+- 세부·매개변수·이벤트 필드·각 테스트의 단언은 [`experiments/README.ko.md`](experiments/README.ko.md)와 프로토콜 [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.ko.md).
 
 ---
 
@@ -489,7 +489,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 
 **외부 공존**
 - 경계: 일부 압축 구현은 배타적이거나 다른 것 감지 시 양보한다; GSA는 목표 호스트에서 공존을 실측하기 전에는 **호환성을 주장하지 않는다**.
-- 현재 대처: 계약 §2.4에 "두 모드 중 하나 선택"을 고정; [RELATED_WORK.md](docs/RELATED_WORK.md)는 2026-12-28 스냅샷의 공개 사실만 기록.
+- 현재 대처: 계약 §2.4에 "두 모드 중 하나 선택"을 고정; [RELATED_WORK.md](docs/RELATED_WORK.ko.md)는 2026-12-28 스냅샷의 공개 사실만 기록.
 
 **자기 점검 범위**
 - 경계: `cli verify` 11조는 장부 일치(상한 초과, 접두사, 닻, 이미지, 앨범 등)를 검사하며 답이 옳음을 증명하지 않고 실제 과제 평가를 대체하지도 않는다; mock에서 제7조, 이미지 없는 또는 `rebuild` 턴 없는 일부 조목은 공회전 통과(11/11 ≠ 각 조가 실질 발화).
@@ -510,7 +510,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - **자기 점검 재확인 가능**: `cli verify` 11조 + 118개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
 - **아직 없는 것**: 시작 전 `doctor` 자기 점검, 실행 중 watchdogs, 디스크 손상 중복화; 이후에 보충, 지금은 "정지 + 스냅샷 + verify"로 받친다.
 
-**알려진 버그 스냅샷(real50을 막지 않음, 번호 오름차순; 각 조는 [`experiments/README.md`](experiments/README.md) Known Bugs 1–13):**
+**알려진 버그 스냅샷(real50을 막지 않음, 번호 오름차순; 각 조는 [`experiments/README.ko.md`](experiments/README.ko.md) Known Bugs 1–13):**
 
 1. probe 답안은 `in_answer`만 기록, 자동 채점 없음, `answer_excerpt`를 사람이 봐야 함.
 2. mock은 캐시를 시뮬레이션하지 않음, `cached_tokens`는 항상 `MISSING`, 캐시 적중은 real50에서만 볼 수 있음.

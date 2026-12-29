@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GSA 기억 마인드맵 · 플러그인 상세 페이지</title>
+<style>
+  :root{
+    --page:#f4f5f4; --card:#ffffff; --ink:#1d2426; --muted:#66727a;
+    --line:#dfe4e3; --tint:#f2f6f5; --accent:#2f6f6b; --accent-ink:#1f4f4c;
+    --accent-soft:#e7f2f0; --design:#9a641d; --design-soft:#fbf0e0;
+    --shadow:0 10px 30px rgba(24,40,45,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --page:#14181a; --card:#1b2124; --ink:#e8eded; --muted:#9aa7ae;
+      --line:#2c3539; --tint:#212a2d; --accent:#7bc4bd; --accent-ink:#b9e6e1;
+      --accent-soft:#1f2f2e; --design:#e0ae6a; --design-soft:#2e2619;
+      --shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--page);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  body{padding:28px 18px 40px;}
+  .wrap{max-width:1020px;margin:0 auto;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;
+    box-shadow:var(--shadow);padding:26px 28px 22px;}
+  .eyebrow{font-size:12px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;font-weight:600;}
+  .head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;}
+  h1{margin:6px 0 6px;font-size:26px;letter-spacing:.01em;}
+  .sub{margin:0;color:var(--muted);font-size:14px;line-height:1.6;}
+  .badge{flex:none;border:1px solid var(--accent);color:var(--accent-ink);
+    background:var(--accent-soft);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:600;white-space:nowrap;}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px;}
+  .chip{border:1px solid var(--line);background:var(--tint);border-radius:8px;
+    padding:5px 10px;font-size:12.5px;color:var(--muted);white-space:nowrap;}
+  .chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;}
+  .map{display:grid;grid-template-columns:200px 1fr;align-items:center;margin-top:20px;gap:0;}
+  .root{justify-self:center;width:170px;text-align:center;border:1.5px solid var(--accent);
+    background:var(--accent-soft);border-radius:16px;padding:18px 14px;position:relative;}
+  .root .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);margin:0 auto 8px;}
+  .root strong{display:block;font-size:15px;line-height:1.4;color:var(--accent-ink);}
+  .root span{display:block;margin-top:6px;font-size:11.5px;color:var(--muted);}
+  .branches{border-left:1px solid var(--line);margin-left:14px;padding:4px 0;display:flex;flex-direction:column;gap:10px;}
+  .branch{position:relative;margin-left:22px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);}
+  .branch::before{content:"";position:absolute;left:-23px;top:22px;width:22px;height:1px;background:var(--line);}
+  .branch::after{content:"";position:absolute;left:-3.5px;top:19px;width:6px;height:6px;border-radius:50%;background:var(--accent);}
+  .bhead{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+  .bhead h2{margin:0;font-size:14.5px;font-weight:650;letter-spacing:.01em;}
+  .tag{font-size:11px;border-radius:6px;padding:2px 6px;border:1px solid transparent;white-space:nowrap;line-height:1.5;}
+  .tag.ok{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent);}
+  .tag.plan{background:var(--design-soft);color:var(--design);border-color:var(--design);}
+  .rows{display:flex;flex-wrap:wrap;gap:5px 14px;padding:0;margin:0;list-style:none;}
+  .rows li{font-size:12.5px;color:var(--muted);line-height:1.7;position:relative;padding-left:11px;}
+  .rows li::before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:var(--line);}
+  .branch.plan{border-style:dashed;background:var(--design-soft);}
+  .branch.plan::after{background:var(--design);}
+  .temp{margin-top:22px;border:1px dashed var(--line);border-radius:12px;padding:12px 14px;display:flex;
+    flex-wrap:wrap;align-items:center;gap:10px;background:var(--tint);font-size:12.5px;color:var(--muted);}
+  .temp .t{font-weight:650;color:var(--ink);margin-right:4px;}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 10px;color:var(--ink);}
+  .arrow{color:var(--muted);}
+  .foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:18px;
+    border-top:1px solid var(--line);padding-top:14px;font-size:12px;color:var(--muted);line-height:1.7;}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;}
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .pips i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;}
+  .pips .a{background:var(--accent);} .pips .b{background:var(--design);}
+  @media (max-width:760px){
+    .card{padding:20px 16px 18px;}
+    .map{grid-template-columns:1fr;gap:16px;}
+    .root{justify-self:start;}
+    .branches{border-left:none;border-top:1px solid var(--line);margin-left:0;padding-top:12px;}
+    .branch{margin-left:0;} .branch::before,.branch::after{display:none;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="card">
+    <div class="head">
+      <div>
+        <div class="eyebrow">GSA · 플러그인 상세 페이지</div>
+        <h1>GSA 기억</h1>
+        <p class="sub">메인 GSA 기억의 읽기 전용 스냅샷 · 임시 GSA가 여기서 상속</p>
+      </div>
+      <span class="badge">읽기 전용 스냅샷</span>
+    </div>
+
+    <div class="meta">
+      <span class="chip">turn_done <b>1000</b></span>
+      <span class="chip">prefix_hash <b>c3b9c361</b></span>
+      <span class="chip">예시 run <b>t1000(mock)</b></span>
+      <span class="chip">노드 <b>노드 없음</b></span>
+    </div>
+
+    <div class="map">
+      <div class="root">
+        <div class="dot"></div>
+        <strong>메인 GSA 기억</strong>
+        <span>읽기 전용 스냅샷 · 모든 항목 증거 추적 가능</span>
+      </div>
+      <div class="branches">
+        <div class="branch">
+          <div class="bhead"><h2>상태 카드</h2><span class="tag ok">구현 완료</span></div>
+          <ul class="rows">
+            <li>하드 사실(증거 앵커 att://)</li><li>앵커 필드 card_anchors</li><li>카나리아 상주 카드</li>
+          </ul>
+        </div>
+        <div class="branch">
+          <div class="bhead"><h2>이미지 앨범</h2><span class="tag ok">구현 완료</span></div>
+          <ul class="rows">
+            <li>표 행(요약 + blob 포인터)</li><li>핫 / 콜드 / 아카이브</li>
+            <li>분류 파티션과 목록</li><li>키워드 검색(의미 아님)</li>
+          </ul>
+        </div>
+        <div class="branch">
+          <div class="bhead"><h2>콜드 로그</h2><span class="tag ok">구현 완료</span></div>
+          <ul class="rows">
+            <li>턴별 원문 cold://</li><li>회고 주입 recall</li>
+          </ul>
+        </div>
+        <div class="branch">
+          <div class="bhead"><h2>세션 외곽</h2><span class="tag ok">구현 완료</span></div>
+          <ul class="rows">
+            <li>prefix_hash / last_ab</li><li>cap / limit / budget</li>
+          </ul>
+        </div>
+        <div class="branch">
+          <div class="bhead"><h2>감사</h2><span class="tag ok">구현 완료</span></div>
+          <ul class="rows">
+            <li>events.jsonl</li><li>verify 11조</li><li>totals 누적</li>
+          </ul>
+        </div>
+        <div class="branch plan">
+          <div class="bhead"><h2>노드와 분기</h2><span class="tag plan">설계 · 미구현</span></div>
+          <ul class="rows">
+            <li>읽기 전용 노드 node_id</li><li>임시 GSA 읽기 전용 상속</li>
+            <li>기본 되쓰기 없음 / 명시 보존 시 별도 저장</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="temp">
+      <span class="t">임시 GSA</span>
+      <span class="step">이 읽기 전용 스냅샷 읽기</span><span class="arrow">→</span>
+      <span class="step">독립 run 디렉터리</span><span class="arrow">→</span>
+      <span class="step">기본 폐기 / 명시 보존 시 별도 저장</span><span class="arrow">→</span>
+      <span class="step">메인 GSA에 자동 합류 안 함</span>
+    </div>
+
+    <div class="foot">
+      <div class="legend">
+        <span class="pips"><i class="a"></i>구현 완료(experiments/)</span>
+        <span class="pips"><i class="b"></i>설계 · 미구현</span>
+      </div>
+      <div>구조도이며 효과 증명 아님 · 데이터는 state.json / album/ / cold.jsonl에서</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

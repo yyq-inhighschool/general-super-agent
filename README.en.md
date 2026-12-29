@@ -15,7 +15,7 @@ A **cross-host session shell + egress governance layer** for local agents.
 
 Externally, the user sees one continuous session; internally, every request sent to the LLM API goes through hard trimming, budget reservation and auditable probes. Memory lives outside the context, hot/cold tiered, recalled on demand; state and logs can be exported, backed up and migrated.
 
-**Main structure**: **session shell + portable state + reconcilable egress + minimal Guard**; the compressor is pluggable — host default, external implementation, or GSA's own. For adjacent implementations and coexistence boundaries, see [docs/RELATED_WORK.md](docs/RELATED_WORK.md).
+**Main structure**: **session shell + portable state + reconcilable egress + minimal Guard**; the compressor is pluggable — host default, external implementation, or GSA's own. For adjacent implementations and coexistence boundaries, see [docs/RELATED_WORK.md](docs/RELATED_WORK.en.md).
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -31,13 +31,13 @@ Externally, the user sees one continuous session; internally, every request sent
 | If you want to know | Look here |
 |---|---|
 | Overall idea, boundaries, current status | this file §1–§10 |
-| Formal definitions of egress layout, invariants, memory tiers, Fail-Closed | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md) |
-| How the thousand-turn experiment is verified, what each version changed (Appendix A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
+| Formal definitions of egress layout, invariants, memory tiers, Fail-Closed | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.en.md) |
+| How the thousand-turn experiment is verified, what each version changed (Appendix A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.en.md) |
 | The runnable harness, unit tests, demo runs, parameters | [experiments/](experiments/) |
 | The image line (summary / image set / album / category partitions) | the "Where did your images go?" section below + protocol A.10–A.14 |
-| Point-by-point review comments and responses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
+| Point-by-point review comments and responses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.en.md) |
 
-> Note: the docs under `docs/` are written in Chinese. This file is a full translation of `README.md`; if the two ever disagree, the Chinese original wins.
+> Note: every doc under `docs/` has full translations alongside the Chinese original: `<name>.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`; this file links to the `.en.md` ones. This file is a full translation of `README.md`; if the two ever disagree, the Chinese original wins.
 
 ---
 
@@ -276,7 +276,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **It is not just a context-compression tool**
 - What it actually is: compaction is only one pluggable link (host default / external / built-in). GSA owns the outer ring: session shell, egress budget, dual-field audit, state recovery; it does not implement compression algorithms itself.
-- If that is what you want: for the compression algorithm itself, see the adjacent implementations in [RELATED_WORK.md](docs/RELATED_WORK.md).
+- If that is what you want: for the compression algorithm itself, see the adjacent implementations in [RELATED_WORK.md](docs/RELATED_WORK.en.md).
 
 **It is not the myth of "letting the model remember every word losslessly"**
 - What it actually is: lossy summaries are a physical fact. It only promises three things: keep a pointer before dropping, anchor key facts with evidence, mark missing data `MISSING`.
@@ -308,7 +308,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **Four self-checks to see if it is written for you:**
 
-- You are working on **local long sessions / cross-host session continuation** and want a per-turn auditable egress → you are the target reader; read §3 and contract §2 first, then `cd experiments && python3 tests_p0.py`, plus the 10-turn mock smoke (commands in [`experiments/README.md`](experiments/README.md)).
+- You are working on **local long sessions / cross-host session continuation** and want a per-turn auditable egress → you are the target reader; read §3 and contract §2 first, then `cd experiments && python3 tests_p0.py`, plus the 10-turn mock smoke (commands in [`experiments/README.md`](experiments/README.en.md)).
 - You only want a **token-cheaper compression algorithm** → this is not for you; GSA does not do compression, the compressor is a pluggable link.
 - You want a **ready-to-install product** → not yet; what is deliverable now is the harness, protocol, unit tests and demo runs.
 - You want a **security sandbox / anti-adversarial isolation** → out of the threat model (see §7).
@@ -461,7 +461,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 - **The table only grows**: no delete-image / forget API; originals have a cap by default (96; older ones deleted by default, or moved to the archive directory with `--album-purge-mode archive`); table rows are kept forever.
 - **Deleted original leaves one row**: under the default `delete` mode, a `purged` row can only be paraphrased from the summary and cannot answer details beyond it; use `archive` mode to keep detail.
 - **The table does not store pixels**: see §10.6 — the table is a text ledger storing `sha256` and a `blob` pointer, not pixels.
-- Details, parameters, event fields and every test assertion: [`experiments/README.md`](experiments/README.md) and protocol [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.md).
+- Details, parameters, event fields and every test assertion: [`experiments/README.md`](experiments/README.en.md) and protocol [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.en.md).
 
 ---
 
@@ -489,7 +489,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 
 **External coexistence**
 - Boundary: some compaction implementations are exclusive or yield when they detect another; GSA makes **no compatibility claim** before measured coexistence in a target host.
-- How it is handled now: contract §2.4 hard-codes "pick one of two modes"; [RELATED_WORK.md](docs/RELATED_WORK.md) records only the public facts of the 2026-12-28 snapshot.
+- How it is handled now: contract §2.4 hard-codes "pick one of two modes"; [RELATED_WORK.md](docs/RELATED_WORK.en.md) records only the public facts of the 2026-12-28 snapshot.
 
 **Self-check scope**
 - Boundary: `cli verify`'s 11 checks look at ledger consistency (over-limit, prefix, anchoring, images, album…); they do not prove answers are correct and do not replace real-task evaluation; under mock, #7 and parts of #10/11 or #5 pass vacuously on runs without images or `rebuild` turns (11/11 ≠ every check substantively triggered).
@@ -510,7 +510,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 - **Self-check is re-runnable**: `cli verify` 11 checks + 118 unit tests; `export` a snapshot before a real long run so it can be rolled back.
 - **Still missing**: a pre-start `doctor` self-check, runtime watchdogs, disk-corruption redundancy; these are for later — for now "stop + snapshot + verify" is the fallback.
 
-**Known bug snapshot (does not block real50, numbered in ascending order; per item see [`experiments/README.md`](experiments/README.md) Known Bugs 1–13):**
+**Known bug snapshot (does not block real50, numbered in ascending order; per item see [`experiments/README.md`](experiments/README.en.md) Known Bugs 1–13):**
 
 1. Probe answers record only `in_answer`, no automatic grading; a human must read `answer_excerpt`.
 2. Mock does not simulate caching; `cached_tokens` is always `MISSING`; cache hits can only be seen in real50.

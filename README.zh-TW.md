@@ -15,7 +15,7 @@
 
 對外，使用者只面對一個持續會話；對內，每次發往 LLM API 的請求都經過硬裁剪、預算預留與可審計探針；記憶外接、冷熱分層、按需回查，狀態與日誌可匯出、可備份、可遷移。
 
-**主體結構**：**會話外殼 + 可遷移狀態 + 可對賬出口 + 最小 Guard**；壓縮器可插拔——宿主預設、外部實現或 GSA 自帶壓縮均可接入。相鄰實現與共存邊界見 [docs/RELATED_WORK.md](docs/RELATED_WORK.md)。
+**主體結構**：**會話外殼 + 可遷移狀態 + 可對賬出口 + 最小 Guard**；壓縮器可插拔——宿主預設、外部實現或 GSA 自帶壓縮均可接入。相鄰實現與共存邊界見 [docs/RELATED_WORK.md](docs/RELATED_WORK.zh-TW.md)。
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -31,11 +31,13 @@
 | 想了解 | 看哪裡 |
 |---|---|
 | 整體思路、邊界、現在做到哪 | 本檔案 §1–§10 |
-| 出口佈局、不變數、記憶分層、Fail-Closed 的正式口徑 | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md) |
-| 千輪實驗怎麼驗、每個版本改了什麼（附錄 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
+| 出口佈局、不變數、記憶分層、Fail-Closed 的正式口徑 | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.zh-TW.md) |
+| 千輪實驗怎麼驗、每個版本改了什麼（附錄 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.zh-TW.md) |
 | 可執行的 harness、單測、演示 run、引數 | [experiments/](experiments/) |
 | 圖片這條線（摘要 / 圖片集 / 相簿 / 分類分割槽） | 本檔案「你的圖片去了哪裡？」一節 + 協議 A.10–A.14 |
-| 逐條審閱意見與回應（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
+| 逐條審閱意見與回應（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.zh-TW.md) |
+
+> 註：`docs/` 下 5 份文件與 `experiments/README.md` 均另有全文翻譯：`<name>.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`；各語言 README 的連結指向對應語言版本。
 
 ---
 
@@ -274,7 +276,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **它不只是上下文壓縮工具**
 - 實際是：壓縮只是可插拔的一環（宿主預設 / 外部實現 / 自帶）。GSA 管外圈：會話外殼、出口預算、雙欄位審計、狀態恢復；自己不做壓縮演算法。
-- 如果你要的是那個：壓縮演算法本身，看 [RELATED_WORK.md](docs/RELATED_WORK.md) 裡的相鄰實現。
+- 如果你要的是那個：壓縮演算法本身，看 [RELATED_WORK.md](docs/RELATED_WORK.zh-TW.md) 裡的相鄰實現。
 
 **它不是“讓模型無損記住每個字”的神話**
 - 實際是：摘要有損是物理事實。只承諾三件事：丟之前留指標、關鍵事實帶證據錨定、缺資料標 `MISSING`。
@@ -306,7 +308,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **四個自查，判斷它是不是寫給你的：**
 
-- 你正在做**本地長會話 / 跨宿主會話續接**，並且想要一個能逐輪審計的出口 → 是目標讀者；先讀 §3 與契約 §2，再 `cd experiments && python3 tests_p0.py`，以及 10 輪 mock smoke（命令見 [`experiments/README.md`](experiments/README.md)）。
+- 你正在做**本地長會話 / 跨宿主會話續接**，並且想要一個能逐輪審計的出口 → 是目標讀者；先讀 §3 與契約 §2，再 `cd experiments && python3 tests_p0.py`，以及 10 輪 mock smoke（命令見 [`experiments/README.md`](experiments/README.zh-TW.md)）。
 - 你只想要**更省 token 的壓縮演算法** → 不該看這裡；GSA 不做壓縮，壓縮器是可插拔的一環。
 - 你想要**裝上就能用的成品** → 還沒有；目前可交付的是 harness、協議、單測與演示 run。
 - 你想要**安全沙箱 / 防對抗繞過** → 不在威脅模型內（見 §7）。
@@ -459,7 +461,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - **表只增不刪**：沒有刪圖 / 歸檔介面；原圖預設有上限（96，超出預設刪；`--album-purge-mode archive` 則是移入歸檔目錄）；錶行一直保留。
 - **刪了原圖只剩一行**：預設 `delete` 模式下 `purged` 行只能按摘要轉述，回答不了摘要之外的細節；要保細節就用 `archive` 模式。
 - **表格不存原圖**：見 §10.6——表是文字賬本，存的是 `sha256` 與 `blob` 指標，不是畫素。
-- 細節、引數、事件欄位與每一條測試的斷言見 [`experiments/README.md`](experiments/README.md) 與協議 [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.md)。
+- 細節、引數、事件欄位與每一條測試的斷言見 [`experiments/README.md`](experiments/README.zh-TW.md) 與協議 [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.zh-TW.md)。
 
 ---
 
@@ -487,7 +489,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **外部共存**
 - 邊界：某些壓縮實現是獨佔式的，或在檢測到別家時讓位；GSA 沒在目標宿主實測共存前**不宣稱相容**。
-- 現在怎麼處理：契約 §2.4 寫死“模式二選一”；[RELATED_WORK.md](docs/RELATED_WORK.md) 只記 2026-12-28 快照的公開事實。
+- 現在怎麼處理：契約 §2.4 寫死“模式二選一”；[RELATED_WORK.md](docs/RELATED_WORK.zh-TW.md) 只記 2026-12-28 快照的公開事實。
 
 **自檢範圍**
 - 邊界：`cli verify` 的 11 條查的是賬本一致性（超限、字首、錨定、圖片、相簿等），不證明回答正確，也不替代真實任務評測；mock 下第 7 條、無圖或無 `rebuild` 輪的部分條目還是空過（11/11 ≠ 每條都被實質觸發）。
@@ -508,7 +510,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - **自檢可複核**：`cli verify` 11 條 + 118 條單測；真實長跑前先 `export` 一份快照，壞了可回滾。
 - **仍缺的**：啟動前 `doctor` 自檢、執行時 watchdogs、磁碟損壞冗餘；這些是後續要補的，當前靠“停 + 快照 + verify”兜底。
 
-**已知 bug 快照（不阻塞 real50，按編號遞增；逐條見 [`experiments/README.md`](experiments/README.md) Known Bugs 1–13）：**
+**已知 bug 快照（不阻塞 real50，按編號遞增；逐條見 [`experiments/README.md`](experiments/README.zh-TW.md) Known Bugs 1–13）：**
 
 1. probe 作答只記 `in_answer`、未自動評分，需人工看 `answer_excerpt`。
 2. mock 不模擬快取，`cached_tokens` 恆 `MISSING`，快取命中只能在 real50 看。

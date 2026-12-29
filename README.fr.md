@@ -15,7 +15,7 @@ Une **coquille de session multi-hôtes + couche de gouvernance de sortie** pour 
 
 Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requête envoyée à l'API LLM passe par un découpage dur, une réservation de budget et des sondes auditables. La mémoire est externalisée, en deux niveaux chaud/froid, et rappelée à la demande ; l'état et les journaux sont exportables, sauvegardables et migrables.
 
-**Structure principale** : **coquille de session + état portable + sortie réconciliable + Garde minimale** ; le compresseur est enfichable — par défaut de l'hôte, implémentation externe, ou celle de GSA. Pour les implémentations voisines et les frontières de coexistence, voir [docs/RELATED_WORK.md](docs/RELATED_WORK.md).
+**Structure principale** : **coquille de session + état portable + sortie réconciliable + Garde minimale** ; le compresseur est enfichable — par défaut de l'hôte, implémentation externe, ou celle de GSA. Pour les implémentations voisines et les frontières de coexistence, voir [docs/RELATED_WORK.fr.md](docs/RELATED_WORK.fr.md).
 
 ![Status](https://img.shields.io/badge/status-design%20manifesto-orange)
 ![Stage](https://img.shields.io/badge/stage-pre--mvp-lightgrey)
@@ -31,13 +31,13 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 | Si vous voulez savoir | Lisez |
 |---|---|
 | Idée générale, frontières, état actuel | ce fichier §1–§10 |
-| Définition formelle de la sortie, des invariants, des niveaux de mémoire, du Fail-Closed | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md) |
-| Comment l'expérience des mille tours est vérifiée, ce que chaque version a changé (annexe A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
+| Définition formelle de la sortie, des invariants, des niveaux de mémoire, du Fail-Closed | [docs/V1_CONTRACT.fr.md](docs/V1_CONTRACT.fr.md) |
+| Comment l'expérience des mille tours est vérifiée, ce que chaque version a changé (annexe A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.fr.md](docs/THOUSAND_TURN_PROTOCOL.fr.md) |
 | Harnais exécutable, tests unitaires, runs de démonstration, paramètres | [experiments/](experiments/) |
 | La ligne images (résumé / ensemble d'images / album / partitions par catégorie) | la section « Où sont passées vos images ? » ci-dessous + protocole A.10–A.14 |
-| Commentaires de relecture point par point et réponses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
+| Commentaires de relecture point par point et réponses (2026-12-29) | [docs/REVIEW-2026-12-29.fr.md](docs/REVIEW-2026-12-29.fr.md) |
 
-> Note : les documents sous `docs/` sont en chinois. Ce fichier est la traduction complète de `README.md` ; en cas de divergence, l'original chinois fait foi.
+> Note : chaque document sous `docs/` a une traduction complète à côté de l'original chinois : `<nom>.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md` ; ce fichier pointe vers les versions `.fr.md`. Ce fichier est la traduction complète de `README.md` ; en cas de divergence, l'original chinois fait foi.
 
 ---
 
@@ -276,7 +276,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Ce n'est pas seulement un outil de compression de contexte**
 - Ce que c'est vraiment : la compaction n'est qu'un maillon enfichable (défaut de l'hôte / externe / intégré). GSA tient l'anneau extérieur : coquille de session, budget de sortie, audit à deux champs, reprise d'état ; il n'implémente pas d'algorithme de compression lui-même.
-- Si c'est ce que vous cherchez : pour l'algorithme de compression lui-même, voir les implémentations voisines dans [RELATED_WORK.md](docs/RELATED_WORK.md).
+- Si c'est ce que vous cherchez : pour l'algorithme de compression lui-même, voir les implémentations voisines dans [RELATED_WORK.md](docs/RELATED_WORK.fr.md).
 
 **Ce n'est pas le mythe de « faire se souvenir au modèle chaque mot sans perte »**
 - Ce que c'est vraiment : des résumés avec perte sont un fait physique. Il ne promet que trois choses : garder un pointeur avant de jeter, ancrer les faits clés par preuve, marquer les données manquantes `MISSING`.
@@ -308,7 +308,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Quatre auto-contrôles pour voir si c'est écrit pour vous :**
 
-- Vous travaillez sur des **sessions longues locales / la reprise de session multi-hôtes** et voulez une sortie auditable tour par tour → vous êtes le lecteur cible ; lisez d'abord §3 et contrat §2, puis `cd experiments && python3 tests_p0.py`, plus le smoke mock de 10 tours (commandes dans [`experiments/README.md`](experiments/README.md)).
+- Vous travaillez sur des **sessions longues locales / la reprise de session multi-hôtes** et voulez une sortie auditable tour par tour → vous êtes le lecteur cible ; lisez d'abord §3 et contrat §2, puis `cd experiments && python3 tests_p0.py`, plus le smoke mock de 10 tours (commandes dans [`experiments/README.fr.md`](experiments/README.fr.md)).
 - Vous voulez seulement un **algorithme de compression moins gourmand en tokens** → ce n'est pas pour vous ; GSA ne fait pas de compression, le compresseur est un maillon enfichable.
 - Vous voulez un **produit prêt à installer** → pas encore ; ce qui est livrable maintenant, c'est le harnais, le protocole, les tests unitaires et les runs de démonstration.
 - Vous voulez un **bac à sable de sécurité / une isolation anti-adversariale** → hors du modèle de menace (voir §7).
@@ -339,7 +339,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Porte de sortie** : corriger les P0 bloquant la boucle minimale + produire un `usage` réel, puis publier `v0.1-alpha` ; pas besoin de corriger tous les bugs connus.
 
-**Progrès de la phase 0 (2026-12-29, harnais v1.8)** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours) ; 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` contient **10 répertoires** : **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**. Sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.md`) — 11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run. Il existe aussi un instantané d'ablation rappel coupé `experiments/runs_ablation/t1000_norecall` (verify 11/11, hors liste principale `runs/`). L'entrée publique est `experiments/cli.py` (`run / status / verify / export / import`). **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`d8445bc4752affe4`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
+**Progrès de la phase 0 (2026-12-29, harnais v1.8)** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours) ; 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10). `runs/` contient **10 répertoires** : **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**. Sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`) — 11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run. Il existe aussi un instantané d'ablation rappel coupé `experiments/runs_ablation/t1000_norecall` (verify 11/11, hors liste principale `runs/`). L'entrée publique est `experiments/cli.py` (`run / status / verify / export / import`). **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`d8445bc4752affe4`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
 
 **Ce que chaque version a changé (toutes preuves mock)**
 
@@ -461,7 +461,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 - **La table ne fait que grandir** : pas d'API de suppression d'image / d'oubli ; les originaux ont un plafond par défaut (96 ; les plus vieux supprimés par défaut, ou déplacés dans le répertoire d'archive avec `--album-purge-mode archive`) ; les lignes de table restent pour toujours.
 - **Original supprimé = une ligne restante** : en mode `delete` par défaut, une ligne `purged` ne peut que paraphraser le résumé et ne répond pas aux détails au-delà ; pour garder le détail, utiliser le mode `archive`.
 - **La table ne stocke pas de pixels** : voir §10.6 — la table est un registre texte qui stocke `sha256` et un pointeur `blob`, pas des pixels.
-- Détails, paramètres, champs d'événements et chaque assertion de test : [`experiments/README.md`](experiments/README.md) et protocole [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.md).
+- Détails, paramètres, champs d'événements et chaque assertion de test : [`experiments/README.fr.md`](experiments/README.fr.md) et protocole [A.10–A.14](docs/THOUSAND_TURN_PROTOCOL.fr.md).
 
 ---
 
@@ -489,7 +489,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 
 **Coexistence externe**
 - Frontière : certaines implémentations de compaction sont exclusives ou s'effacent à la détection d'une autre ; GSA ne **revendique aucune compatibilité** avant mesure de coexistence chez un hôte cible.
-- Traitement actuel : contrat §2.4 fixe « choisir l'un des deux modes » ; [RELATED_WORK.md](docs/RELATED_WORK.md) ne consigne que les faits publics de l'instantané du 2026-12-28.
+- Traitement actuel : contrat §2.4 fixe « choisir l'un des deux modes » ; [RELATED_WORK.md](docs/RELATED_WORK.fr.md) ne consigne que les faits publics de l'instantané du 2026-12-28.
 
 **Portée de l'auto-contrôle**
 - Frontière : les 11 vérifications de `cli verify` regardent la cohérence du registre (dépassement, préfixe, ancrage, images, album…) ; elles ne prouvent pas que les réponses sont justes et ne remplacent pas une évaluation sur tâche réelle ; en mock, #7 et une partie de #10/11 ou #5 passent à vide sur les runs sans images ou sans tour `rebuild` (11/11 ≠ chaque vérification réellement déclenchée).
@@ -510,7 +510,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 - **L'auto-contrôle est rejouable** : `cli verify` 11 vérifications + 118 tests unitaires ; `export` un instantané avant un long run réel pour pouvoir revenir en arrière.
 - **Ce qui manque encore** : un auto-contrôle `doctor` avant démarrage, des watchdogs à l'exécution, une redondance contre la corruption disque ; à ajouter plus tard — pour l'instant « arrêt + instantané + verify » sert de filet.
 
-**Instantané des bugs connus (ne bloque pas real50, numéroté par ordre croissant ; détail dans [`experiments/README.md`](experiments/README.md) Known Bugs 1–13) :**
+**Instantané des bugs connus (ne bloque pas real50, numéroté par ordre croissant ; détail dans [`experiments/README.fr.md`](experiments/README.fr.md) Known Bugs 1–13) :**
 
 1. Les réponses de sonde ne consignent que `in_answer`, pas de notation automatique ; un humain doit lire `answer_excerpt`.
 2. Le mock ne simule pas le cache ; `cached_tokens` est toujours `MISSING` ; les touches de cache ne se voient qu'en real50.
