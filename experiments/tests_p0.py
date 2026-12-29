@@ -234,6 +234,24 @@ check("anthropic_text_and_cache_field",
 _um = H.normalize_usage("anthropic", {"input_tokens": 10, "output_tokens": 2})
 check("anthropic_usage_no_cache_is_missing",
       H.extract_cached(_um) == (None, None) and _um["prompt_tokens"] == 10, _um)
+# 真实 provider 报告不应再写"mock 下 cached 恒 0"
+import argparse as _ap, tempfile as _tf
+with _tf.TemporaryDirectory() as td:
+    open(_os.path.join(td, "events.jsonl"), "w").close()
+    _st = {"conversation_id": "c", "turn_done": 1, "cap": 800, "cap_hard_max": 1600,
+           "totals": {"prompt": 100, "completion": 10, "cached": 40},
+           "calib": {"samples": 0, "max_ratio": 1.0, "max_ratio_seen": 1.0},
+           "state_card": [], "evidence": {}, "card_anchors": {}, "images": {},
+           "image_sets": {}, "album": {}, "history": []}
+    _a = _ap.Namespace(out=td, provider="openai", cap=800, margin=0.10,
+                       calib_min_samples=10, calib_window=50, recall_max_tokens=500,
+                       image_summary_max_tokens=120, image_view_max_tokens=120, image_max_views=8,
+                       image_set_max_tokens=200, image_set_max_items=5, image_sets_keep=5,
+                       album_find_max_tokens=200, album_find_top_k=5, album_cat_max_tokens=120,
+                       album_cat_max_rows=8, album_hot_max=16, album_keep_blobs=96)
+    H.write_report(_a, _st, _os.path.join(td, "events.jsonl"), None, "0" * 16, "m", "auto", ["stop"])
+    _rep = open(_os.path.join(td, "report.md"), encoding="utf-8").read()
+    assert "mock 下 cached 恒 0" not in _rep and "真实 API usage" in _rep, _rep[-300:]
 
 # ---- v1.8 补：R_t 进 sent / vision 独立账 ----
 _h = [{"turn": 1, "role": "user", "text": "x" * 120}, {"turn": 2, "role": "user", "text": "y" * 120}]

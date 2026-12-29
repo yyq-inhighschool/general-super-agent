@@ -2399,8 +2399,9 @@ def write_report(a, st, events_path, stop_reason, script_hash, model, card_cap, 
     if evs and fold_turns / max(1, len(evs)) > 0.5:
         lines.append(f"- ⚠ **折叠频率偏高**：{fold_turns}/{len(evs)} 轮发生折叠（>50%），"
                      "说明 cap 相对前缀+状态卡偏紧，或 soft/low 水位设置不当；接真实 API 前应调大 cap 或改用滑动窗口。")
+    _cache_note = "（mock 下 cached 恒 0，不代表真实命中）" if a.provider == "mock" else "（真实 API usage）"
     lines.append(f"- 累计 tokens：prompt={st['totals']['prompt']}，completion={st['totals']['completion']}，"
-                 f"cached={st['totals']['cached']}（mock 下 cached 恒 0，不代表真实命中）")
+                 f"cached={st['totals']['cached']}{_cache_note}")
     lines.append("\n## 逐轮曲线\n")
     lines.append("| 轮 | 类型 | raw | 本地sent | API prompt | 偏差% | cap | 折叠 | 触发 | 状态卡 | cached | AB | 降级 |")
     lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
