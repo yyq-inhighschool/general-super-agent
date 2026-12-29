@@ -10,7 +10,7 @@
 | `harness.py` | 最小出口治理：A 前缀冻结 / B 只追加 / C 在尾部 + 经济学门禁 + 真实 usage 对账 + 冷日志回查 + 降级阶梯 + 断点续跑 + 预算上限（轮前闸） |
 | `tests_p0.py` | P0 / v1.1.1 细目 / provider 映射的确定性单测（**61 条**，不调 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
-| `tests_cli.py` | CLI 的确定性单测（6 条，全 mock） |
+| `tests_cli.py` | CLI 的确定性单测（7 条，全 mock） |
 | `gen_image_tasks.py` | 生成图片场景任务（单图 9 轮 + 图片集 5 轮）+ 三张示意图（`data/images/`），与 1000 轮主任务集分开 |
 | `tests_image.py` | v1.3 图片能力的确定性单测（**11 条**，全 mock） |
 | `tests_image_set.py` | v1.4 图片集的确定性单测（**8 条**，全 mock） |
@@ -91,7 +91,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `export` 产出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每个文件 sha256）
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有图时连 `album/` 整个分区目录（或旧 `album.tsv`）与 `images/blobs/*` 一起打包）；`import` 逐个校验 sha256，目标已有
   `state.json` 时默认拒绝（`--force` 才覆盖），恢复后 `run` 可从下一轮续跑（不重复已做轮次）。
-- 单测：`python3 tests_cli.py`（6 条，全 mock）。
+- 单测：`python3 tests_cli.py`（7 条，全 mock）。
 
 ## v1.2 四件（无 key 也能落地，已进代码 + 单测）
 
