@@ -1,5 +1,14 @@
 # general-super-agent
 
+<p align="center">
+  <a href="README.md">🇨🇳 简体中文</a> |
+  <a href="README.zh-TW.md">🇨🇳 繁體中文（中国台湾）</a> |
+  <a href="README.en.md">🇬🇧 English</a> |
+  <a href="README.fr.md">🇫🇷 Français</a> |
+  <a href="README.ja.md">🇯🇵 日本語</a> |
+  <a href="README.ko.md">🇰🇷 한국어</a>
+</p>
+
 > **让一个对话聊一辈子：不换窗、不丢连续感、API 出口永远有界、不炸缓存。**
 
 面向本地 Agent 的**跨宿主会话外壳 + 出口治理层**。
