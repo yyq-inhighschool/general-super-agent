@@ -402,13 +402,13 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 口径细则见 `docs/THOUSAND_TURN_PROTOCOL.md` A.7。
 
 - [ ] 固定 `OPENAI_MODEL` / 温度（harness 写死 0）/ provider / 价目表，中途不换
-- [ ] 固定参数：`--provider openai` 或 `--provider anthropic`、`--cap 8000`、`--budget-tokens 300000`、`--degrade stop`，输出到 `runs/real50`（与 mock 目录分开）
+- [ ] 固定参数：`--provider openai` 或 `--provider anthropic`、`--cap 8000`、`--budget-tokens 300000`、`--degrade stop`，输出到 `runs/real50`（与 mock 目录分开）。**`--budget-tokens` 仅约束主对话成功响应 usage（不含视觉调用）**；视觉调用单列 `vision{}` / `totals.vision_*`，次数帽 = 每张新图摘要 1 次 + 整 run 细读 ≤ `--image-max-views`（默认 8），真实总账 = 主对话 + 视觉，报告分列求和（`--vision-budget-tokens` 未实现）
 - [ ] 跑前 `python3 tests_p0.py`、`tests_cli.py`、`tests_image.py`、`tests_image_set.py`、`tests_image_album.py`、`tests_image_table.py`、`tests_image_cats.py` 全绿；报告里记 `harness.py` sha256
 - [ ] 跑完看五列：`sent_tokens ≤ limit`（与 `api_prompt_tokens` 对账）、`deviation_pct` 分布（**T1–T10 标定前 `calib=1.0` 单独一组，有低估风险；T11+ 另一组**）、`cached_tokens` 非 MISSING 且记录 `cached_field`、`cap_exceeded_by_real_usage=0`、`ab_continuity` 的 `rebuild` 是否只出现在压缩轮
 - [ ] 若 `deviation` 大：看 `calib_samples` 是否到 10、`cached_field` 是否命中；若 `cached` 长期 0：先查布局（rebuild 次数）与缓存 TTL（`ts_start` 间隔），再看字段映射
 - [ ] 连续跑，`ts_start` 间隔不要跨过缓存 TTL
 - [ ] **回查真假分开记**：只有 `recall.injected` 非空 + `pointer` 以 `cold://` 开头 + `probe.in_state_card == false` + `in_answer == true` 才记真回查；`in_state_card == true` 答对只算状态卡命中。cap 8000 跑 50 轮若未触发压缩，`recall.injected` 为空是预期，报告写「未验证」而不是成功/失败
-- [ ] **失败请求口径**：`--budget-tokens` 只覆盖成功响应 usage，不是财务硬上限；报告里的「失败/重试请求 N 次（未纳入预算）」必须保留，供应商计费时用账单补记或写明未计入
+- [ ] **失败请求与视觉口径**：`--budget-tokens` 只覆盖**主对话**成功响应 usage，不是财务硬上限；报告里的「失败/重试请求 N 次（未纳入预算）」必须保留，供应商计费时用账单补记或写明未计入；视觉调用另记 `totals.vision_*`，报告需给出主对话 + 视觉的合计 token 与费用（若本场没有图，`vision.calls=0` 也要写明）
 - [ ] probe 轮人工复核 `answer_excerpt`：答对 / 说查不到 / 编造
 - [ ] 只有 200/1000 才做回查收益证明：先补「状态卡里没有、只在冷日志里的旧路径/旧命令」细节 probe，并加 `--recall-max-tokens 0` 消融对照（开注入答对 + 关注入答不出）
 
