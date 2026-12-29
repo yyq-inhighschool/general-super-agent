@@ -250,10 +250,14 @@ def cmd_verify(ns):
         checks.append((name, bool(ok), detail))
 
     turns = [e.get("turn") for e in evs]
-    ck("events 条数与 state.turn_done 一致（停发事件单独记账且字段完整）",
-       len(evs) == int(st.get("turn_done") or 0)
+    cold_path = os.path.join(run, "cold.jsonl")
+    ncold = sum(1 for l in open(cold_path, encoding="utf-8") if l.strip()) if os.path.exists(cold_path) else 0
+    nfolds = int((st.get("totals") or {}).get("folds") or 0)
+    ck("events/cold 与 state 计数一致（停发事件单独记账且字段完整）",
+       len(evs) == int(st.get("turn_done") or 0) and ncold == nfolds
        and all(e.get("conversation_id") and e.get("provider") and e.get("reason") for e in blocks),
-       "events=%d turn_done=%s blocks=%d" % (len(evs), st.get("turn_done"), len(blocks)))
+       "events=%d turn_done=%s cold=%d folds=%d blocks=%d" % (
+           len(evs), st.get("turn_done"), ncold, nfolds, len(blocks)))
     ck("turn 连续不重复", turns == list(range(1, len(turns) + 1)),
        "首尾 %s..%s" % (turns[:1], turns[-1:]))
     ck("每轮含 conversation_id 且一致",

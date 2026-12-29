@@ -76,14 +76,37 @@ def test_verify_passes_on_fresh_mock_run():
         run = make_run(os.path.join(td, "run1"), 6)
         p = cli("verify", "--run", run)
         assert "11/11 通过" in p.stdout, p.stdout
+        # cold.jsonl 多出未提交行必须被 verify 抓住
+        with open(os.path.join(run, "cold.jsonl"), "a", encoding="utf-8") as f:
+            f.write('{"turn": 6, "ghost": true}\n')
+        p = cli("verify", "--run", run, check=False)
+        assert "10/11 通过" in p.stdout and "cold=" in p.stdout, p.stdout
     _assert_block_and_injection_budget()
 
 
 def test_status_reads_progress():
+    import harness as H
     with tempfile.TemporaryDirectory() as td:
         run = make_run(os.path.join(td, "run1"), 5)
         p = cli("status", "--run", run)
         assert "进度      : 5 轮" in p.stdout, p.stdout
+        # 并发两进程抢同一 run 的写锁：只允许一个进，另一个明确拒绝
+        race = os.path.join(td, "race")
+        procs = [subprocess.Popen([sys.executable, CLI, "run", "--tasks", TASKS, "--turns", "5",
+                                   "--cap", "800", "--out", race, "--provider", "mock"],
+                                  cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                 for _ in range(2)]
+        rcs = [p.wait() for p in procs]
+        assert sorted(rcs) == [0, 1], rcs
+        assert "11/11 通过" in cli("verify", "--run", race).stdout
+        # 空锁文件（pid 未写完的历史竞态窗口）可按死锁回收，且不留 .pid 临时锁
+        empty = os.path.join(td, "empty_lock")
+        os.makedirs(empty)
+        open(os.path.join(empty, "write.lock"), "w").close()
+        w = H.Writer(empty).acquire()
+        assert open(w.lock_path).read() == str(os.getpid())
+        assert not os.path.exists(w.lock_path + "." + str(os.getpid()))
+        w.release()
 
 
 def test_export_import_roundtrip_and_resume():

@@ -3,7 +3,7 @@
 > **警告：本报告为 MOCK / SIMULATED 模式。** usage 为估算（usage_source=simulated），cached 为 MISSING（未模拟命中），api_prompt_tokens 为 MISSING。**只证明管道与数据格式，不构成真实 API 证明。**
 
 - 会话：`conv-b0be92e8298b`，已完成 0 轮，初始 cap=350，当前 cap=350（硬顶 700），card_cap=auto，停止原因：cap_too_tight_for_compaction
-- 模型：`mock`；脚本 hash：`13b7e3f43e4254d9`；降级策略：`stop`
+- 模型：`mock`；脚本 hash：`b6db897777fee204`；降级策略：`stop`
 - 分词器：`char`；状态卡锚定：未锚定 0 行，拒入 0 次（anchor 账 0 条 / 证据账 1 条）
 - 超限次数（本地 sent > limit）：**0**；真实 API 超 cap：**0**；折叠 0 条 / 0 次压缩事件；Guard 拦截：1；cap 升级：0
 - 停发事件（已入账，`events.jsonl` 中 `guard_ok=false`）：T1 cap_too_tight_for_compaction

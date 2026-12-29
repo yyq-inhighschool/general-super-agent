@@ -1580,12 +1580,14 @@ class Writer:
 
     def acquire(self):
         for _ in range(2):
+            tmp = "%s.%d" % (self.lock_path, os.getpid())
+            fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o644)
             try:
-                fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
                 os.write(fd, str(os.getpid()).encode())
+            finally:
                 os.close(fd)
-                self.held = True
-                return self
+            try:
+                os.link(tmp, self.lock_path)          # 原子建锁：锁一出现就带完整 pid，无空锁窗口
             except FileExistsError:
                 try:
                     pid = int((open(self.lock_path).read() or "0").strip())
@@ -1595,6 +1597,14 @@ class Writer:
                     raise SystemExit(f"这个 run 正被另一个进程写（pid={pid}）：{self.out}")
                 try:
                     os.remove(self.lock_path)
+                except OSError:
+                    pass
+            else:
+                self.held = True
+                return self
+            finally:
+                try:
+                    os.remove(tmp)
                 except OSError:
                     pass
         raise SystemExit(f"拿不到写锁：{self.lock_path}")
