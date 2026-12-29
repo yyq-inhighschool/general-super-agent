@@ -337,6 +337,18 @@ with _tf.TemporaryDirectory() as td:
     try:
         with _ctx.redirect_stdout(_io.StringIO()):
             H.main()
+        class _NullContent:
+            def post(self, *a, **k):
+                class _R:
+                    status_code = 200
+                    def raise_for_status(self): pass
+                    def json(self):
+                        return {"choices": [{"message": {"content": None}}],
+                                "usage": {"prompt_tokens": 10, "completion_tokens": 1}}
+                return _R()
+        _sys.modules["requests"] = _NullContent()
+        _res = H.call_llm("hi", "sys", [], [], provider="openai")
+        assert _res["reply"] == "" and _res["src"] == "api_usage", _res
     finally:
         _sys.argv = _old_argv
         if _old_req2 is None:

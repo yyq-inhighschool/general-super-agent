@@ -1458,7 +1458,9 @@ def call_llm(user_text, system_prompt, history, card, max_retries=2, provider="o
                 reply = anthropic_text(d)
                 u = normalize_usage("anthropic", d.get("usage"))
             else:
-                reply = d["choices"][0]["message"]["content"]
+                # OpenAI 兼容协议在拒答/工具调用时可能返回 content=null（合法响应体），统一成字符串
+                content = d["choices"][0]["message"].get("content")
+                reply = content if isinstance(content, str) else ""
                 u = d.get("usage", {}) or {}
             cached, cfield = extract_cached(u)
             agg["prompt_tokens"] += u.get("prompt_tokens") or 0

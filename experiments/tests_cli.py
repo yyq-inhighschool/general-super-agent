@@ -211,6 +211,15 @@ def test_verify_catches_violation():
         assert "FAIL sent_tokens ≤ limit" in p.stdout
         assert "FAIL rebuild 只出现在压缩轮" in p.stdout
 
+        # 伪造停发事件（会话不一致 / turn 越界）应被第 1 项抓到
+        fake = dict(evs[-1])
+        fake.update({"guard_ok": False, "reason": "guard_blocked",
+                     "conversation_id": "conv-other", "provider": "mock"})
+        with open(evp, "a", encoding="utf-8") as f:
+            f.write(json.dumps(fake, ensure_ascii=False) + "\n")
+        p = cli("verify", "--run", run, check=False)
+        assert p.returncode == 1 and "FAIL events/cold 与 state 计数一致" in p.stdout, p.stdout
+
 
 def test_canary_in_card_not_reinjected():
     with tempfile.TemporaryDirectory() as td:
