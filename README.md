@@ -190,7 +190,7 @@ harness 里它不是 HTTP 服务，而是每次调用模型前的一段同步函
 
 硬约束（任何一步失败都不发送）：`sent ≤ limit` 是发送前本地估算的硬上限；真实 usage 超出 `cap` 记 `cap_exceeded_by_real_usage`，不销毁记录。
 
-**预算口径**：`--budget-tokens` 只是**主对话预算**（只累计主对话成功响应 usage，不含视觉调用）；视觉调用单列 `vision{}` / `totals.vision_*`，次数硬帽为每张新图摘要 1 次（同图去重不重调）+ 整 run 原图细读 ≤ `--image-max-views`（默认 8）。真实总账 = 主对话 + 视觉，报告必须分列并求和，不能只看 `--budget-tokens`（见 §8）。
+**预算口径**：`--budget-tokens` 只是**主对话预算**（只累计主对话成功响应 usage，不含视觉调用）；视觉调用单列 `vision{}` / `totals.vision_*`，次数硬帽为每张新图摘要 1 次（同图去重不重调）+ 整 run 原图细读 ≤ `--image-max-views`（默认 8）。真实总账 = 主对话 + 视觉，报告必须分列并求和，不能只看 `--budget-tokens`（见 §8）。`--budget-tokens` 实现为**轮前闸**（每轮发送前看累计 `prompt+completion`，达到即停），最后一轮可能把累计推过线（超出 ≤ 单轮 usage），不是精确到 token 的硬帽。
 
 ### 3.3 什么时候压缩：算账，不是到点就压
 
@@ -231,7 +231,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 ### 原则 3：外置记忆，不把模型当硬盘
 - **具体做法**：热上下文 / 状态卡 + 摘要 / 冷日志三层；旧原文落 `cold.jsonl`，按指针回查，片段 ≤ 500 tokens 且仅本轮。
-- **现在拿什么证明**：`t1000` 冷日志 probe 开注入 4/4 命中，`--recall-max-tokens 0` 重跑 0/4（消融）；仍是 mock。
+- **现在拿什么证明**：`t1000` 冷日志 probe 开注入 4/4 命中，`--recall-max-tokens 0` 重跑 0/4（消融；快照 `experiments/runs_ablation/t1000_norecall`，4/4 `recalled=false, in_answer=false`）；仍是 mock。
 - **最常见的偷懒做法**：历史全塞；或检索结果一轮轮回流，越查越胖。
 - **系统里挡它的东西**（说清楚是哪几行代码/字段）：
   1. **回查只发生在 probe 轮**（`kind == "probe"`），普通轮不检索；触发时 `allowed = min(--recall-max-tokens, limit − base0 − B_RESERVE)`，每条片段按 `est(snippet)+2` 预扣，扣不动就跳过并列进 `skipped_budget`；拼好的块总长 `injected_tokens` 记入事件。
@@ -318,7 +318,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **Phase 2：记忆与恢复**
 - 目标：冷日志抽硬事实、摘要证据锚定、索引 / 备份 / 恢复、子代理限长回传。
-- 现状：冷日志回查 + 证据锚定已做（mock 4/4 vs 0/4 消融）；后台蒸馏、子代理未开始。
+- 现状：冷日志回查 + 证据锚定已做（mock 4/4 vs 0/4 消融，快照 `experiments/runs_ablation/t1000_norecall`）；后台蒸馏、子代理未开始。
 - 出口判据：金丝雀与冷日志 probe 能回取；中断可续、不重复扣费。
 
 **Phase 3：工程外骨骼**
@@ -328,7 +328,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 
 **发版门禁**：修完阻断最小闭环的 P0 + 跑出真实 `usage`，即发 `v0.1-alpha`；不要求修完所有已知 bug。
 
-**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **112 条**单测全过（`tests_p0` 56、`tests_cli` 6、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。
+**Phase 0 进展（2026-12-29，harness v1.8）**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）；7 个测试套件共 **112 条**单测全过（`tests_p0` 56、`tests_cli` 6、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。`runs/` 共 **10 个目录**：**9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。verify 的 11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过，无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）——11/11 不等于每条都在该 run 上被实质触发。对外入口是 `experiments/cli.py`（`run / status / verify / export / import`）。
 
 **版本做过的改动（全部 mock 证据）**
 
@@ -343,7 +343,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 1. **造题**：固定种子生成 1000 轮单一长期项目（服务器迁移台账），每行一轮 JSON：`{turn, kind, text, ...}`。其中有 5 条金丝雀埋点（T1 备份目录、T20 端口、T100 联系人、T300 回滚窗口、T500 冻结日），5 个金丝雀查询轮（**T10/110/310/600/1000**，查询轮都在对应埋点之后：T110 晚于 T100、T310 晚于 T300，不会同轮既写卡又作答），4 个冷日志 probe（T450/700/850/950，问的是早被折叠、只在 `cold.jsonl` 的旧台账编号），其余是 10 类台账字段循环（web 节点、备份任务、nginx 端口……每轮编号唯一）。生成器同时写 `canary.json`（含 `tasks_sha256`），题目改动即验出来。
 2. **跑**：`harness.py` 用同一个主循环跑 mock provider：`call_mock` 不调用任何 API，按本轮实际拿到的片段（状态卡 / 回查块）回显答案；`usage` 由本地估算得出（`usage_source=simulated`），`cached_tokens` 恒 `None`（MISSING）。所以它测的是**管道与账本**，不是模型能力。
 3. **验**：每题都落 `events.jsonl`（逐轮 `raw/sent/limit/folds/ab_continuity/recall/probe`）与 `state.json`；`cli verify` 11 条检查是否超限、是否只在压缩轮 rebuild、金丝雀是否锚定、图片/图库账本是否一致。
-4. **对照**：`t1000` 1000 轮 = 折叠 1998 条 / **305 次压缩事件**、`extend` **694** / `rebuild` **304**（另 1 次 first、1 次 same）、最大 `sent` **711/727**；冷日志 probe 开注入 4/4 命中、`--recall-max-tokens 0` 时 0/4。**这些全是模拟数字，不是真实 API 证据。**
+4. **对照**：`t1000` 1000 轮 = 折叠 1998 条 / **305 次压缩事件**、`extend` **694** / `rebuild` **304**（另 1 次 first、1 次 same）、最大 `sent` **711/727**；冷日志 probe 开注入 4/4 命中、`--recall-max-tokens 0` 时 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**这些全是模拟数字，不是真实 API 证据。**
 
 **下一步是 real50**：在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。
 

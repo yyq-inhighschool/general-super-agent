@@ -31,7 +31,8 @@
 | `runs/tight500/` | 10 轮紧 cap（cap=500）：2 次压缩事件、probe 回查注入 1 条 |
 | `runs/t50/` | 50 轮（cap=800）：5 次 econ_gate + 3 次 cap_hard，rebuild=8 |
 | `runs/t1000/` | 1000 轮（cap=800）：每 100 轮成本平稳，305 次压缩事件（304 次 rebuild + 1 次 same），0 次 cap 升级 |
-| `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止 |
+| `runs/strict350/` | `--degrade stop` + cap=350：第 1 轮判 `cap_too_tight_for_compaction` 并停止（报告 `Guard 拦截：1` 即这次停发，`totals.blocked` 含不可行配置） |
+| `runs_ablation/t1000_norecall/` | 回查关闭对照（`--recall-max-tokens 0`）：冷 probe 0/4、`recall.injected` 0、verify 11/11；不混入 `runs/` 主清单 |
 | `runs/imgdemo/` | 图片场景 9 轮：2 张图摘要入上下文、原图回看 2 次（各 1 次）、同图去重 1 次 |
 | `runs/setdemo/` | 图片集场景 5 轮：T1 一次 3 张 → `set-1` 一块 130/200 tokens；T3/T4 各回看 1 张 |
 | `runs/albumdemo/` | 图片库场景 126 轮（v1.5 快照，无 album.tsv）：120 张入图库（不占上下文）、4 次检索（命中 1/1/2 条 + 1 次查不到）、1 次回看原图 |
@@ -84,6 +85,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
   图片库（编号连续 / 每行有 cat / 热区 ⊆ 表且编号一致 / hot+cold 原图在盘、purged 原图不在盘 / 热区与原图不超上限 /
   分区布局下索引每类行数与状态和分区一致、分区类别 = 行类别 / 检索命中都在表、带 cat 的命中原图同 cat、块 ≤ 上限且不超 top-k / 分类目录块 ≤ 上限 / 检索块没写进 history）。
   旧 run 没有 `album/` 也没有 `album.tsv` 时退回 `state.images` 校验，历史快照仍 11/11。全过退出 0，否则 1。
+  **空过说明**：第 7 条只对 `provider != mock` 的事件生效（mock 下空过）；无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也是空集合通过——11/11 不等于每条都在该 run 上被实质触发。
 - `export` 产出 zip：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、每个文件 sha256）
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（有图时连 `album/` 整个分区目录（或旧 `album.tsv`）与 `images/blobs/*` 一起打包）；`import` 逐个校验 sha256，目标已有
   `state.json` 时默认拒绝（`--force` 才覆盖），恢复后 `run` 可从下一轮续跑（不重复已做轮次）。
@@ -98,8 +100,9 @@ python3 cli.py import --from state.zip --to runs/me2                            
 | 3 | 真分词器 | `--tokenizer tiktoken` 用 cl100k_base 编码算 `est()`；默认 `char` 保持与历史快照数字一致；`auto` = 装了就用 | `tests_p0.py` 3 条（没装 tiktoken 自动 SKIP） |
 | 4 | 冷日志专属 probe | `data/tasks.jsonl` 在 T450/T700/T850/T950 问一条**早被折叠、只在 cold.jsonl 里**的旧台账编号（`ngx-33` / `cert-55` / `mon-77` / `ngx-123`）；与"卡里也有"的金丝雀分开记；`--recall-max-tokens 0` 当消融 | 见下：开注入 4/4 命中，关闭 0/4 |
 
-**冷日志 probe 的消融（mock）**：`t1000`（开回查）4/4 `in_state_card=False, recalled=True, in_answer=True`；
-`--recall-max-tokens 0` 重跑 4/4 `recalled=False, in_answer=False`。这才构成「回查有收益」的管道证据（仍是 simulated）。
+**冷日志 probe 的消融（mock）**：`t1000`（开回查，快照 `runs/t1000`）4/4 `in_state_card=False, recalled=True, in_answer=True`；
+`--recall-max-tokens 0` 重跑（快照 `runs_ablation/t1000_norecall`，verify 11/11）4/4 `recalled=False, in_answer=False`、`recall.injected` 合计 0。
+这才构成「回查有收益」的管道证据（仍是 simulated）。
 顺带修了 mock 的一个污染：以前 mock 回复会回显 probe id（针本身就是 id），导致停掉回查也"答对"。
 
 ## v1.3 图片：摘要常驻，原图按需
@@ -278,7 +281,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | `retries` / `failed_attempts` | 重试次数 / 失败请求数（**未纳入预算**，报告单列） |
 | `calib_max_ratio` / `calib_samples` | 当前生效比率与已积累样本数（<10 时按 1.0） |
 | `recall` | `called`、`allowed_tokens`、`injected[{id,pointer,chars,snippet}]`、`missed`、`skipped_budget`、`injected_tokens`、`untrusted_marked` |
-| `probe` | 每个靶子（金丝雀 id 或冷日志 needle）：`in_state_card / in_recent_b / in_cold / recalled / recall_pointer / in_answer` |
+| `probe` | 每个靶子（金丝雀 id 或冷日志 needle）：`in_state_card / in_recent_b / in_cold / recalled / recall_pointer / in_answer`；`recalled` 只表示「在 `recall.injected` 里且答案含事实」，**不算回查命中**——金丝雀 `in_state_card=true` 时也会 `recalled=true`，回查命中须叠加 `in_state_card=false` |
 | `usage_source` | `simulated`（mock）/ `api_usage`（真实） |
 | `tokenizer` | `char` 或 `tiktoken:cl100k_base` |
 | `card_unanchored` | 本轮事件落盘时状态卡里未锚定行数（应恒 0） |
@@ -295,7 +298,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | tight500 | 10 | 500 | 18 / 2 | 7 / 2 | 0 | 第 10 轮 probe 注入 114 tokens（allowed 207），回查命中 |
 | t50 | 50 | 800 | 89 / 8 | 41 / 8 | 0 | 5 次 `econ_gate` + 3 次 `cap_hard` |
 | t1000 | 1000 | 800 | 1998 / 305 | 694 / 304 | 0 | 每 100 轮 prompt ≈ 44–48k，线性；T10/T110/T310/T600/T1000 金丝雀回查注入 1/2/3/4/5 条，T450/700/850/950 冷日志 probe 各注入 1 条（4/4 命中）；0 次 cap 升级；最大 sent 711/727 |
-| strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377` |
+| strict350 | 0 | 350 | — | — | — | `--degrade stop` 判 `cap_too_tight_for_compaction`，`need_cap=377`；报告「Guard 拦截：1」= 这次停发 |
 | imgdemo | 9 | 800 | 0 / 0 | 8 / 0 | 0 | 2 张图摘要入上下文；T4/T7 各回看原图 1 次（细读不写回）；T8 同图去重 |
 | setdemo | 5 | 800 | 0 / 0 | 4 / 0 | 0 | T1 一次 3 张 → `set-1` 130/200 tokens（3 张全展开）；T3/T4 各回看原图 1 次 |
 | albumdemo | 126 | 800 | 246 / 37 | 88 / 37 | 0 | v1.5 快照（无 album 分区，verify 走兼容路径）：120 张入图库（不占上下文）；4 次检索命中 1/1/2 条 + 1 次查不到；T125 回看 `img-97` 1 次；卡片 0 条 `att://`；最大 sent 698/727 |
@@ -385,7 +388,7 @@ python3 cli.py run --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 6. **单写锁不防多进程"读-改-写"竞争**：锁只挡并发写者；没做乐观版本号（state.version）。当前单进程顺序跑够用。
 7. **图片：真实视觉分支未验**：`call_vision()` 的请求构造与降级路径已写、独立账字段（`vision` / `totals.vision_*`）已加，但没 key 没跑过；mock 的摘要是 fixture，不代表视觉模型效果。
 8. **图片：细读不缓存、摘要进 history 后不随原图更新**：同一张图每次 `image_probe` 都重新细读（受 `--image-max-views` 约束）；
-   摘要错字会跟着文字进 B（与有损摘要同性质）。
+   摘要错字会跟着文字进 B（与有损摘要同性质）。另：视觉调用异常时不计 `vision` 账，`image_views` 只在成功回看时 +1，失败尝试可能让发起次数超过 `--image-max-views`（失败请求未纳入预算，见第 3 条）。
 9. **图片集：只按同一轮合并；未展开成员只有 id+指针**：跨轮累计的图不会自动归成同一集；被 `omitted` 的图在上下文里没有摘要文本，
    模型要知道内容得在 `image_probe` 轮回看（受 `--image-max-views` 约束）。
 10. **图片库：关键词检索不是语义检索**：只按摘要/标签/编号的关键词命中打分，不给向量、不做同义改写；

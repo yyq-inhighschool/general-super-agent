@@ -109,6 +109,7 @@
   记录 `recall.called / injected[].pointer / missed / injected_tokens`。
 - 片段**用完不写回 B**；进 B 的只有 D 原文与模型回复。
 - 逐金丝雀记 `recalled`、`recall_pointer`、`in_answer`；未命中时模型必须回答"查不到"，答案含"查不到"且不含事实才算合规（人工复核）。
+   - 注意：`probe.recalled` 只表示"该靶子出现在 `recall.injected` 里且回复含事实"，**不等于回查命中**——金丝雀常驻状态卡时同样 `recalled=true`；回查命中必须叠加 `in_state_card=false` 与 `in_recent_b=false`，否则只记状态卡命中。
 
 ### A.4 P0-4 Guard 降级出口
 
@@ -157,10 +158,11 @@
      200/1000 前需补「状态卡里没有、只在冷日志里的旧路径/旧命令」细节 probe，否则不得宣称回查收益。
 
 2. **失败请求与预算硬帽口径**
-   - `--budget-tokens` 是「**主对话**成功响应的 `usage` 累计」硬帽，**不含视觉调用**，也**不是财务绝对上限**；
+   - `--budget-tokens` 约束「**主对话**成功响应的 `usage` 累计」，**不含视觉调用**，也**不是财务绝对上限**；
+     实现是**轮前闸**（每轮发送前看累计 `prompt+completion`，达到即停），最后一轮可把累计推过线（超出 ≤ 单轮 usage），不要当精确 token 硬帽；
      失败/重试请求单列在报告「失败/重试请求 N 次（未纳入预算）」。
    - 视觉调用（收图摘要 / `image_probe` 细读）是独立请求、独立账 `vision{}` / `totals.vision_*`：
-     次数硬帽为每张新图摘要 1 次（同图去重不重调）+ 整 run 原图细读 ≤ `--image-max-views`（默认 8），
+     次数硬帽为每张新图摘要 1 次（同图去重不重调）+ 整 run **成功**原图细读 ≤ `--image-max-views`（默认 8；失败尝试不计 `image_views`、不进 `vision` 账，见 Known Bug 7），
      单次输出受 `--image-summary-max-tokens`（默认 80）/ `--image-view-max-tokens`（默认 200）限制；
      视觉 token 仍以 API usage 为准，报告须把主对话与视觉分列并给出合计；当前不设 token 级视觉硬帽（`--vision-budget-tokens` 未实现，图量大时再补）。
    - 若供应商对失败请求计费：用真实账单补记，或在结论里明确写「预算硬帽仅覆盖主对话成功响应 usage，
@@ -417,7 +419,7 @@
 ### A.16 二审 P0 修订：run 计数口径、视觉调用独立记账、金丝雀轮次错开、R_t 显式项（2026-12-29）
 
 - **run 计数口径**：`runs/` 共 10 个目录，其中 9 个有 `state.json` 的 run `verify 11/11`；`strict350` 第 1 轮停发、无 `state.json`，不计入 verify。README/实验文档统一为“9 个有状态 run verify 11/11”。
-- **视觉调用独立记账**：`images.bytes_sent` 恒 0 专指**主对话文本请求**；真实模式下收图摘要与 `image_probe` 细读是独立视觉请求，图片字节与 usage 记事件 `vision{calls,image_bytes,prompt_tokens,completion_tokens,total_tokens}` 与 `state.totals.vision_*`，不混入主对话 `sent_tokens`/`cap`/`usage`/`--budget-tokens`。`--budget-tokens` 明确为**仅主对话预算**，不是总预算；视觉次数硬帽 = 每张新图摘要 1 次（同图去重不重调）+ 整 run 细读 ≤ `--image-max-views`（默认 8），真实报告须把主对话与视觉分列求和（`--vision-budget-tokens` 未实现，标明）。mock 下 `vision.calls=0`；真实视觉分支仍未跑过。
-- **金丝雀查询轮错开**：查询轮从 T100/T300 改为 **T110/T310**（T10/110/310/600/1000），避免与埋点 T100/T300 同轮既写卡又作答；重新生成 `data/tasks.jsonl` 与 `data/canary.json`（`tasks_sha256` 前 16 位 `e043393038d92a11`）。重跑后 `t1000`：折叠 1998 条 / 305 次压缩事件、extend 694 / rebuild 304、最大 sent 711/727；冷 probe 仍 4/4。
+- **视觉调用独立记账**：`images.bytes_sent` 恒 0 专指**主对话文本请求**；真实模式下收图摘要与 `image_probe` 细读是独立视觉请求，图片字节与 usage 记事件 `vision{calls,image_bytes,prompt_tokens,completion_tokens,total_tokens}` 与 `state.totals.vision_*`，不混入主对话 `sent_tokens`/`cap`/`usage`/`--budget-tokens`。`--budget-tokens` 明确为**仅主对话预算**，不是总预算；视觉次数硬帽 = 每张新图摘要 1 次（同图去重不重调）+ 整 run 成功细读 ≤ `--image-max-views`（默认 8；失败尝试不计），真实报告须把主对话与视觉分列求和（`--vision-budget-tokens` 未实现，标明）。mock 下 `vision.calls=0`；真实视觉分支仍未跑过。
+- **金丝雀查询轮错开**：查询轮从 T100/T300 改为 **T110/T310**（T10/110/310/600/1000），避免与埋点 T100/T300 同轮既写卡又作答；重新生成 `data/tasks.jsonl` 与 `data/canary.json`（`tasks_sha256` 前 16 位 `e043393038d92a11`）。重跑后 `t1000`：折叠 1998 条 / 305 次压缩事件、extend 694 / rebuild 304、最大 sent 711/727；冷 probe 仍 4/4；`--recall-max-tokens 0` 消融快照在 `experiments/runs_ablation/t1000_norecall`（4/4 未命中、`recall.injected` 0、verify 11/11）。
 - **R_t 显式项**：`sent_now` / `plan_fold` / Guard 统一加 `R_TAIL_EST`（当前无工具=0）；接工具后必须替换为真实 `est(R_t)`，否则工具尾会漏预算。
 - 其余：`char` 估算的 1 字符≈0.6 仅作 fallback，真实模式靠 API usage 标定（real50 前 10 轮 `calib=1.0` 有低估风险，需盯 `cap_exceeded_by_real_usage`）；全部 mock 数字仍为 simulated。
