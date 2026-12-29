@@ -671,6 +671,8 @@ Non : `R_t` contient les appels/résultats d'outils du run courant et est archiv
 
 MIT — voir [LICENSE](LICENSE).
 
+**À noter : le coût monétaire de GSA est « énorme »** — la consommation de base du README et de l'architecture vient des 2 000 crédits offerts aux nouveaux utilisateurs de WorkBuddy, du quota mensuel de l'offre gratuite de Qianwen App et du quota quotidien gratuit de DeepSeek App sur un mois entier ; dépense réelle totale : **0 yuan**. Au tarif de l'abonnement MiMo Lite (33 yuan pour 700 millions de tokens), cela fait environ 4,8 yuan par 100 millions de tokens (environ 0,7 USD par 100 millions de tokens) ; un agent qui écrit du code devrait consommer 40 millions de tokens, et mille requêtes API environ 100 millions de tokens — soit au total environ 140 millions de tokens, ou environ 6,7 yuan (environ 0,9 USD).
+
 ## En guise de conclusion
 
 Ceci clôt le README. Si vous le lisez avant qu'il ait pris forme, vous êtes très bienvenu pour laisser vos remarques. Je suis lycéen, et c'est un cadre que j'ai construit en un mois ; le mois prochain je me concentrerai sur la validation de sa justesse tout en gardant les données honnêtes. Merci d'avoir lu jusqu'ici.
