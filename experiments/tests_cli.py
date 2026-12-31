@@ -102,9 +102,9 @@ def test_status_reads_progress():
         # 空锁文件（pid 未写完的历史竞态窗口）可按死锁回收，且不留 .pid 临时锁
         empty = os.path.join(td, "empty_lock")
         os.makedirs(empty)
-        open(os.path.join(empty, "write.lock"), "w").close()
+        open(os.path.join(empty, "write.lock"), "w", encoding="utf-8").close()
         w = H.Writer(empty).acquire()
-        assert open(w.lock_path).read() == str(os.getpid())
+        assert open(w.lock_path, encoding="utf-8").read() == str(os.getpid())
         assert not os.path.exists(w.lock_path + "." + str(os.getpid()))
         w.release()
 
@@ -125,7 +125,7 @@ def test_export_import_roundtrip_and_resume():
 
         # 崩溃残留的 .tmp 文件不进状态包
         os.makedirs(os.path.join(r1, "album"), exist_ok=True)
-        open(os.path.join(r1, "album", "告警.tsv.tmp"), "w").write("half")
+        open(os.path.join(r1, "album", "告警.tsv.tmp"), "w", encoding="utf-8").write("half")
         cli("export", "--run", r1, "-o", pack)
         with zipfile.ZipFile(pack) as z:
             assert not any(n.endswith(".tmp") for n in z.namelist()), z.namelist()
@@ -161,7 +161,7 @@ def test_import_refuses_overwrite_without_force():
 
         # --force 覆盖要清掉受管理的旧文件，否则旧分区/原图残留导致 verify 失败
         os.makedirs(os.path.join(r1, "album"), exist_ok=True)
-        open(os.path.join(r1, "album", "告警.tsv"), "w").write("x\t1\n")
+        open(os.path.join(r1, "album", "告警.tsv"), "w", encoding="utf-8").write("x\t1\n")
         os.makedirs(os.path.join(r1, "images", "blobs"), exist_ok=True)
         open(os.path.join(r1, "images", "blobs", "ghost.png"), "wb").write(b"x")
         p = cli("import", "--from", pack, "--to", r1, "--force")

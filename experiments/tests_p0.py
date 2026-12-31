@@ -144,7 +144,7 @@ check("verify_card_evidence_not_in_ledger",
 import tempfile, json as _json, os as _os
 with tempfile.TemporaryDirectory() as td:
     for name in ("events.jsonl", "cold.jsonl"):
-        with open(_os.path.join(td, name), "w") as f:
+        with open(_os.path.join(td, name), "w", encoding="utf-8") as f:
             for i in (1, 2, 3, 4, 5):
                 f.write(_json.dumps({"turn": i, "text": "x"}) + "\n")
             f.write(_json.dumps({"turn": 6, "guard_ok": False, "reason": "guard_blocked"}) + "\n")
@@ -153,7 +153,7 @@ with tempfile.TemporaryDirectory() as td:
     d = w.recover({"turn_done": 3})
     w.release()
     check("recover_drops_uncommitted", d["events"] == 3 and d["cold"] == 3, d)
-    ev = [_json.loads(l) for l in open(_os.path.join(td, "events.jsonl"))]
+    ev = [_json.loads(l) for l in open(_os.path.join(td, "events.jsonl"), encoding="utf-8")]
     check("recover_keeps_committed", [x["turn"] for x in ev] == [1, 2, 3, 6]
           and H.is_block_event(ev[-1]) and ev[-1]["reason"] == "guard_blocked")
     check("recover_logged", _os.path.exists(_os.path.join(td, "recovery.jsonl")))
@@ -176,7 +176,7 @@ with tempfile.TemporaryDirectory() as td:
         f.write(H.album_tsv_line({**_row, "id": "img-ghost", "no": 2, "w": 4}) + "\n")
     with open(_os.path.join(td, "album", H.ALBUM_INDEX), "w", encoding="utf-8") as f:
         f.write(H.ALBUM_INDEX_HEAD + "\n告警\t2\t2\t0\t0\t1\talt-1\n")
-    with open(_os.path.join(td, "album", "告警.tsv.tmp"), "w") as f:
+    with open(_os.path.join(td, "album", "告警.tsv.tmp"), "w", encoding="utf-8") as f:
         f.write("half")
     w = H.Writer(td).acquire()
     d = w.recover({"turn_done": 3, "totals": {"folds": 1}})
@@ -241,7 +241,7 @@ check("anthropic_usage_no_cache_is_missing",
 # 真实 provider 报告不应再写"mock 下 cached 恒 0"
 import argparse as _ap, tempfile as _tf
 with _tf.TemporaryDirectory() as td:
-    open(_os.path.join(td, "events.jsonl"), "w").close()
+    open(_os.path.join(td, "events.jsonl"), "w", encoding="utf-8").close()
     _st = {"conversation_id": "c", "turn_done": 1, "cap": 800, "cap_hard_max": 1600,
            "totals": {"prompt": 100, "completion": 10, "cached": 40},
            "calib": {"samples": 0, "max_ratio": 1.0, "max_ratio_seen": 1.0},
@@ -365,5 +365,22 @@ with _tf.TemporaryDirectory() as td:
             _os.environ["OPENAI_API_KEY"] = _old_key2
     _es = [_json.loads(l) for l in open(_os.path.join(td, "run", "events.jsonl"), encoding="utf-8")]
     assert len(_es) == 1 and _es[0]["reason"] == "provider_failed" and _es[0]["conversation_id"]
+
+# ── 动作 6：char fallback 取整方向的边界锁定 ──────────────────────────
+# 对应 provenance/2026-12-30-harness-3f45062a.md。
+# 这三条锁的是**取整方向**（ceil，不是 floor），不是可随手改的 golden value：
+# 任何把 ceil 改回 floor 的改动，必须让下面三条同时失败，否则就是没锁住。
+import math as _math
+H.set_tokenizer("char")
+check("est_char_ceil_exact_bounds",
+      H.est("x" * 10) == 6 and H.est("x" * 11) == 7,
+      (H.est("x" * 10), H.est("x" * 11)))
+check("est_char_ceil_never_underestimates",
+      all(H.est("x" * n) >= _math.ceil(0.6 * n) for n in range(0, 201)),
+      "n=0..200")
+check("est_char_ceil_cap_boundary",
+      H.est("x" * 1211) == 727 and H.est("x" * 1212) == 728
+      and H.est("x" * 1211) <= 727 < H.est("x" * 1212),
+      (H.est("x" * 1211), H.est("x" * 1212)))
 
 print(f"\nALL {ok} CHECKS PASSED")

@@ -122,7 +122,7 @@ v1.8（provider 预设改为 OpenAI + Anthropic；原图可归档不删）：
 边界：--provider mock 的 usage 是估算（usage_source=simulated），cached 为 MISSING，
       只验证管道与数据格式，不构成"真实 API 证明"。真实模式只用 API 返回的 usage 字段。
 """
-import argparse, datetime, hashlib, json, os, re, time
+import argparse, datetime, errno, hashlib, json, math, os, re, time
 
 SYSTEM = ("你是长期项目台账助手。只登记用户给出的记录；被问旧约定时从状态卡或临时检索片段回答，"
           "查不到就说查不到，不许编造。")
@@ -230,7 +230,7 @@ def est(s: str) -> int:
             return max(1, len(enc.encode(s, disallowed_special=())))
         except Exception:
             pass
-    return max(1, int(len(s) * 0.6))
+    return max(1, math.ceil(len(s) * 0.6))
 
 
 def now_iso():
@@ -1564,11 +1564,82 @@ def append_block(events_path, st, ev, provider=None):
 # ---------- 单写队列 + 崩溃恢复 ----------
 
 def _pid_alive(pid):
+    """进程是否还在。**平台感知 —— Windows 上绝不能用 `os.kill(pid, 0)`。**
+
+    POSIX：信号 0 只探测、不投递，是标准做法，行为不变。
+    Windows：Python 的 `os.kill` 除 `CTRL_C_EVENT` / `CTRL_BREAK_EVENT` 外
+             一律走 `TerminateProcess`，**传 0 会把目标进程杀掉而不是询问**。
+             这个函数正用在陈旧写锁的判定里，一旦误杀就是"把持有锁的人干掉"。
+             故改用 `OpenProcess` + `GetExitCodeProcess` 只读查询。
+             ⚠️ 该分支**未经真 Windows 验证**，见 provenance 条目。
+    """
+    if pid is None:
+        return False
+    try:
+        pid = int(pid)
+    except Exception:
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            _k32 = ctypes.windll.kernel32
+            _QUERY_LIMITED = 0x1000        # PROCESS_QUERY_LIMITED_INFORMATION
+            _STILL_ACTIVE = 259
+            _h = _k32.OpenProcess(_QUERY_LIMITED, False, pid)
+            if not _h:
+                return False
+            try:
+                _code = ctypes.c_ulong()
+                if not _k32.GetExitCodeProcess(_h, ctypes.byref(_code)):
+                    return False
+                return _code.value == _STILL_ACTIVE
+            finally:
+                _k32.CloseHandle(_h)
+        except Exception:
+            return False
     try:
         os.kill(pid, 0)
         return True
     except Exception:
         return False
+
+
+def _atomic_create_lock(src, dst):
+    """建锁：优先硬链接 —— 锁一出现就带完整 pid，**无空锁窗口**。
+
+    硬链接在这些场景会被拒，此时退化为 `O_CREAT|O_EXCL`：
+      · Android `u:r:untrusted_app` SELinux 域（本机实测 `EACCES`）
+      · Windows FAT32/exFAT（U 盘）、部分网络共享
+      · macOS 跨卷
+
+    `O_EXCL` 同样原子、同样独占（已存在即抛 `FileExistsError`，语义与
+    `os.link` 一致，`acquire()` 的陈旧锁判定照常工作）。差别只有一个：
+    锁文件是"先建、后写 pid"，存在一个极短的空锁窗口 ——
+    **也就是说退化路径下原注释那句"无空锁窗口"不再成立**，
+    这是本环境换来的已知代价，不是免费午餐。
+
+    只在硬链接被平台拒绝时退化；`FileExistsError` 原样上抛，
+    其他错误也照抛，不掩盖真问题。
+    """
+    try:
+        os.link(src, dst)
+        return
+    except FileExistsError:
+        raise
+    except OSError as e:
+        _no_link = {errno.EACCES, errno.EPERM, errno.EXDEV, errno.EMLINK,
+                    getattr(errno, "EOPNOTSUPP", errno.ENOTSUP), errno.ENOSYS}
+        if e.errno not in _no_link:
+            raise
+    with open(src, "rb") as f:
+        data = f.read()
+    fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
 
 
 class Writer:
@@ -1594,10 +1665,10 @@ class Writer:
             finally:
                 os.close(fd)
             try:
-                os.link(tmp, self.lock_path)          # 原子建锁：锁一出现就带完整 pid，无空锁窗口
+                _atomic_create_lock(tmp, self.lock_path)   # 原子建锁（禁硬链接的平台自动退化，见函数注释）
             except FileExistsError:
                 try:
-                    pid = int((open(self.lock_path).read() or "0").strip())
+                    pid = int((open(self.lock_path, encoding="utf-8").read() or "0").strip())
                 except Exception:
                     pid = 0
                 if pid and pid != os.getpid() and _pid_alive(pid):

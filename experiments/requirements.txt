@@ -1,0 +1,11 @@
+# GSA 实验层依赖清单
+#
+# 标准库（argparse / datetime / hashlib / json / math / os / re / time /
+# shutil / subprocess / sys / tempfile / zipfile / contextlib）不在此列。
+#
+# 运行 7 套单测：**零第三方依赖**，python3 即可跑。
+#
+# tiktoken 是可选的：装了才走 cl100k_base 真分词，不装就走 char fallback
+# （tests_p0 会因此少跑一条 tokenizer_tiktoken_works，61 变 60）。
+# 注意 tiktoken 首次使用要联网下载 BPE 词表，离线环境会卡住。
+tiktoken>=0.14,<1
