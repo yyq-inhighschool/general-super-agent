@@ -37,6 +37,7 @@
 | 圖片這條線（摘要 / 圖片集 / 相簿 / 分類分區） | 本檔案「你的圖片去了哪裡？」一節 + 協議 A.10–A.14 |
 | 逐條審閱意見與回應（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.zh-TW.md) |
 | real50 預註冊驗證方案（外部參考案例、三組對照、通過門檻） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md) |
+| 狀態怎麼匯出、還原、崩潰續跑 | 「匯出、還原與崩潰續跑：真正能帶走的東西」一節 + [experiments/](experiments/) |
 
 > 註：`docs/` 下 6 份文件與 `experiments/README.md` 均另有全文翻譯，檔名在 `.md` 前加語言後綴（如 `V1_CONTRACT.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`）；各語言 README 的連結指向對應語言版本。
 
@@ -274,6 +275,46 @@ GSA 不冒充壓縮器，也不把壓縮當成截斷；它把這個事件管住�
 - live-compact 的強制落盤、校驗失敗拒絕切換，以及 weave 的事務替換與確定性審計同樣能恢復狀態；GSA 的差異在外圈治理，不是「只有 GSA 能恢復」。
 - billion-context 同樣覆蓋 20+ 客戶端；差別在接入方式與壓縮觸發方式，不是「誰覆蓋更廣」，而且 GSA 的跨宿主適配器還沒做。
 - 圖片是目前較清楚的差異點，但公開資料對三家暫無消息；不能據此推斷對方沒有。
+
+---
+
+## 匯出、還原與崩潰續跑：真正能帶走的東西
+
+GSA 不只是管「這一輪發多少」。它還要保證：殼崩了、換了機器、誤刪了目錄，狀態能接得上、帳本對得清。
+
+一次匯出打成一個 zip，裝的是整個可續跑的會話：
+
+- `state.json`：會話狀態、`turn_done`、`history`（B）、狀態卡、`prefix_hash`、`calib`
+- `events.jsonl`：逐輪帳本（`raw / sent / limit / folds / ab_continuity / recall` 與真實 `usage`）
+- `cold.jsonl`：被摺疊的舊原文
+- `report.md`：隨包報告
+- 圖庫：`album.tsv` 或 `album/` 分區目錄，以及 `images/blobs/`、`images/archive/` 下的原圖與歸檔
+- `manifest.json`：`magic: gsa-state/1`、`harness_sha`、`conversation_id`、`turn_done`、`cap`、`prefix_hash`，以及逐檔 `sha256 + bytes`
+
+指令（目前的 harness，在 `experiments/` 下執行）：
+
+```bash
+python3 cli.py export --run runs/real50 -o real50.zip
+python3 cli.py import --from real50.zip --to runs/real50-restored
+python3 cli.py verify --run runs/real50-restored
+```
+
+還原時能依靠什麼：
+
+- `import` 依 `manifest.json` 逐個校驗 `sha256`，任一不符直接拒絕；拒絕路徑穿越。目標已有 `state.json` 預設拒絕覆寫，`--force` 才覆寫並清理舊管理檔。
+- 還原不重做已提交輪次，從 `turn_done + 1` 續跑。
+- 同 SYSTEM、同工具表、同模型的前提下，重啟重建同一個凍結 A，首輪為 `A+B+D+C`，對上輪 `A+B` 是 `extend`，`prefix_hash` 一致。換模型不會自動觸發 `prefix_changed`，必須顯式交接。
+- `state.json` 原子替換是提交點：崩潰後 `recover()` 丟掉未提交行與 `.tmp` 殘留，狀態回到上一輪完整點。事件日誌與冷日誌的持久化邊界見 §7 與 `GSA/GSA-逻辑漏洞评审核对.md`。
+- 匯出不帶模型憑證與 API key，預設不靜默跨裝置同步。
+
+邊界與不保證：
+
+- 供應商快取 TTL 過期後仍會重新全價；GSA 只保證不額外多帶歷史。
+- 不防磁碟實體損壞、惡意外掛或子程序繞過。
+- 目前是 Phase 0 Python harness 的檔案級匯出／還原，還不是接入 DSH 的宿主級外掛；真實 API 資料仍待 `real50`。
+
+最小還原演練（發布前至少做一次，mock 即可，不耗 API 額度）：
+`export` → 刪除或換目錄 → `import` → 續跑下一輪 → 檢查 `ab_continuity=extend`、`prefix_hash` 一致、金絲雀還在、`cli verify 11/11`。
 
 ---
 

@@ -37,6 +37,7 @@
 | 图片这条线（摘要 / 图片集 / 图库 / 分类分区） | 本文件「你的图片去了哪里？」一节 + 协议 A.10–A.14 |
 | 逐条审阅意见与回应（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
 | real50 预注册验证方案（外部参考案例、三组对照、通过门槛） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md) |
+| 状态怎么导出、恢复、崩溃续跑 | 「导出、恢复与崩溃续跑：真正能带走的东西」一节 + [experiments/](experiments/) |
 
 > 注：`docs/` 下 6 份文档与 `experiments/README.md` 均另有全文翻译，文件名在 `.md` 前加语言后缀（如 `V1_CONTRACT.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`）；各语言 README 的链接指向对应语言版本。
 
@@ -274,6 +275,46 @@ GSA 不冒充压缩器，也不把压缩当成截断；它把这个事件管住�
 - live-compact 的强制落盘、校验失败拒切，以及 weave 的事务替换与确定性审计同样能恢复状态；GSA 的差异在外圈治理，不是“只有 GSA 能恢复”。
 - billion-context 同样覆盖 20+ 客户端；差别在接入方式与压缩触发方式，不是“谁覆盖更广”，而且 GSA 的跨宿主适配器还没做。
 - 图片是目前较清楚的差异点，但公开资料对三家暂无消息；不能据此推断对方没有。
+
+---
+
+## 导出、恢复与崩溃续跑：真正能带走的东西
+
+GSA 不只是管「这一轮发多少」。它还要保证：壳崩了、换了机器、误删了目录，状态能接得上、账本对得清。
+
+一次导出打成一个 zip，装的是整个可续跑的会话：
+
+- `state.json`：会话状态、`turn_done`、`history`（B）、状态卡、`prefix_hash`、`calib`
+- `events.jsonl`：逐轮账本（`raw / sent / limit / folds / ab_continuity / recall` 与真实 `usage`）
+- `cold.jsonl`：被折叠的旧原文
+- `report.md`：随包报告
+- 图库：`album.tsv` 或 `album/` 分区目录，以及 `images/blobs/`、`images/archive/` 下的原图与归档
+- `manifest.json`：`magic: gsa-state/1`、`harness_sha`、`conversation_id`、`turn_done`、`cap`、`prefix_hash`，以及逐文件 `sha256 + bytes`
+
+命令（当前 harness，在 `experiments/` 下执行）：
+
+```bash
+python3 cli.py export --run runs/real50 -o real50.zip
+python3 cli.py import --from real50.zip --to runs/real50-restored
+python3 cli.py verify --run runs/real50-restored
+```
+
+恢复时能依靠什么：
+
+- `import` 按 `manifest.json` 逐个校验 `sha256`，任一不符直接拒绝；拒绝路径穿越。目标已有 `state.json` 默认拒绝覆盖，`--force` 才覆盖并清理旧管理文件。
+- 恢复后不重做已提交轮次，从 `turn_done + 1` 续跑。
+- 同 SYSTEM、同工具表、同模型的前提下，重启重建同一个冻结 A，首轮为 `A+B+D+C`，对上轮 `A+B` 是 `extend`，`prefix_hash` 一致。换模型不会自动触发 `prefix_changed`，必须显式交接。
+- `state.json` 原子替换是提交点：崩溃后 `recover()` 丢掉未提交行与 `.tmp` 残留，状态回到上一轮完整点。事件日志与冷日志的持久化边界见 §7 与 `GSA/GSA-逻辑漏洞评审核对.md`。
+- 导出不带模型凭据与 API key，默认不静默跨设备同步。
+
+边界与不保证：
+
+- 供应商缓存 TTL 过期后仍会重新全价；GSA 只保证不额外多带历史。
+- 不防磁盘物理损坏、恶意插件或子进程绕过。
+- 当前是 Phase 0 Python harness 的文件级导出 / 恢复，还不是接入 DSH 的宿主级插件；真实 API 数据仍待 `real50`。
+
+最小恢复演练（发布前至少做一次，mock 即可，不耗 API 额度）：
+`export` → 删除或换目录 → `import` → 续跑下一轮 → 检查 `ab_continuity=extend`、`prefix_hash` 一致、金丝雀还在、`cli verify 11/11`。
 
 ---
 

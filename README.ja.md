@@ -37,6 +37,7 @@
 | 画像の線（要約 / 画像セット / アルバム / 分類パーティション） | 下の「画像はどこへ行った？」節 + プロトコル A.10–A.14 |
 | レビューコメントと逐条回答（2026-12-29） | [docs/REVIEW-2026-12-29.ja.md](docs/REVIEW-2026-12-29.ja.md) |
 | real50 事前登録検証プラン（外部参考事例・三群比較・合格基準） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ja.md) |
+| 状態のエクスポート・復旧・クラッシュ後の再開 | 「エクスポート、復旧、クラッシュ再開：本当に持ち出せるもの」の節 + [experiments/](experiments/) |
 
 > 注：`docs/` 配下の各文書には中国語原文の隣に全文翻訳がある。ファイル名の `.md` の前に言語接尾辞を付ける（例：`V1_CONTRACT.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`）；本ファイルは `.ja.md` を指す。本ファイルは `README.md` の全文翻訳であり、相違があれば中国語原文が優先する。
 
@@ -274,6 +275,46 @@ GSA をネイティブ圧縮、billion-context、live-compact、weave と並べ�
 - live-compact の強制書き出しと検証失敗時の切替拒否、weave のトランザクション置換と決定論的監査も、同様に状態を復旧できる。GSA の差は外側の統治にあり、「復旧できるのは GSA だけ」ではない。
 - billion-context も 20+ クライアントをカバーする。差は接続方式と圧縮の発火条件であり、カバー範囲の広さではない。GSA のクロスホスト・アダプタはまだ作っていない。
 - 画像は現在いちばん明確な差異点だが、他の三者については公開情報なし。相手に同等設計がないと推断してはならない。
+
+---
+
+## エクスポート、復旧、クラッシュ後の再開：本当に持ち出せるもの
+
+GSA は「このラウンドでどれだけ送出するか」だけを扱うのではありません。シェルが落ちたとき、マシンを変えたとき、ディレクトリを誤削除したとき、状態が続きから再開でき、帳簿が釣り合うことを保証しなければなりません。
+
+エクスポート 1 回で、再開可能なセッション全体を収めた zip が作られます：
+
+- `state.json`：セッション状態、`turn_done`、`history`（B）、ステートカード、`prefix_hash`、`calib`
+- `events.jsonl`：ラウンドごとの元帳（`raw / sent / limit / folds / ab_continuity / recall` と実 `usage`）
+- `cold.jsonl`：折り畳まれた元テキスト
+- `report.md`：パッケージ同梱のレポート
+- 画像ライブラリ：`album.tsv` または `album/` のパーティションディレクトリ、および `images/blobs/`・`images/archive/`配下の原本とアーカイブ
+- `manifest.json`：`magic: gsa-state/1`、`harness_sha`、`conversation_id`、`turn_done`、`cap`、`prefix_hash`、そしてファイルごとの `sha256 + bytes`
+
+コマンド（現在の harness、`experiments/` の下で実行）：
+
+```bash
+python3 cli.py export --run runs/real50 -o real50.zip
+python3 cli.py import --from real50.zip --to runs/real50-restored
+python3 cli.py verify --run runs/real50-restored
+```
+
+復旧が頼れること：
+
+- `import` は `manifest.json` に従ってファイルごとに `sha256` を検証し、最初の不一致で拒否します。パストラバーサルも拒否します。対象に既に `state.json` がある場合、既定では上書きを拒否し、`--force` のときだけ上書きして古い管理ファイルを片付けます。
+- 復旧で確定済みラウンドをやり直しません。`turn_done + 1` から再開します。
+- 同じ SYSTEM・同じツール表・同じモデルのとき、再起動は同じ凍結 A を再構築します。最初のラウンドは `A+B+D+C`、前のラウンドに対する `A+B` は `extend`、`prefix_hash` は一致します。モデルを変えても `prefix_changed` は自動では発火せず、明示的な引き継ぎが必須です。
+- `state.json` の原子的置換がコミット点です：クラッシュ後 `recover()` が未コミット行と `.tmp` 残骸を捨て、状態を直前の完全なラウンドに戻します。イベントログとコールドログの永続化境界は §7 と `GSA/GSA-逻辑漏洞评审核对.md` を参照。
+- エクスポートはモデル資格情報と API キーを含まず、既定で端末間の暗黙同期もしません。
+
+境界と非保証：
+
+- プロバイダ側のキャッシュ TTL が切れれば再び全額になります。GSA が保証するのは「余計な履歴を載せないこと」だけです。
+- ディスクの物理破損、悪意あるプラグイン、サブプロセス経由の回避は防ぎません。
+- 現時点は Phase 0 Python harness のファイル単位のエクスポート／復旧であり、DSH に接続するホストレベルのプラグインではありません。実 API データは依然 `real50` を待っています。
+
+最小の復旧演習（リリース前に最低 1 回；mock で可、API 消費なし）：
+`export` → 削除または別ディレクトリへ → `import` → 次ラウンドを再開 → `ab_continuity=extend`、`prefix_hash` 一致、カナリアン残存、`cli verify 11/11` を確認。
 
 ---
 

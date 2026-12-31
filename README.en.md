@@ -37,6 +37,7 @@ Externally, the user sees one continuous session; internally, every request sent
 | The image line (summary / image set / album / category partitions) | the "Where did your images go?" section below + protocol A.10–A.14 |
 | Point-by-point review comments and responses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.en.md) |
 | real50 pre-registered validation plan (external reference, three arms, pass gates) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.en.md) |
+| How state is exported, restored, and resumed after a crash | The "Export, restore, and crash resume: what you can actually take with you" section + [experiments/](experiments/) |
 
 > Note: every doc under `docs/` has full translations alongside the Chinese original, made by adding a language suffix before `.md` (e.g. `V1_CONTRACT.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`); this file links to the `.en.md` ones. This file is a full translation of `README.md`; if the two ever disagree, the Chinese original wins.
 
@@ -274,6 +275,46 @@ Information on adjacent implementations comes from their public docs and author-
 - live-compact's forced spill and refusal to switch on verification failure, and weave's transactional replacement with deterministic audit, also recover state; GSA's difference lies in outer-ring governance, not in being the only one able to recover.
 - billion-context also covers 20+ clients; the difference is integration method and compaction trigger, not breadth of coverage, and GSA's cross-host adapters are not built yet.
 - Images are currently the clearest differentiator, but no public information is available for the other three; do not infer that they lack it.
+
+---
+
+## Export, restore, and crash resume: what you can actually take with you
+
+GSA is not only about "how much goes out this turn". It also has to guarantee that when the shell crashes, the machine changes, or a directory is deleted by mistake, the state picks up where it left off and the books still balance.
+
+One export produces a zip holding the whole resumable session:
+
+- `state.json`: session state, `turn_done`, `history` (B), state card, `prefix_hash`, `calib`
+- `events.jsonl`: per-turn ledger (`raw / sent / limit / folds / ab_continuity / recall` and real `usage`)
+- `cold.jsonl`: the folded-away original text
+- `report.md`: the report shipped with the pack
+- image library: `album.tsv` or the `album/` partitioned directory, plus originals and archives under `images/blobs/` and `images/archive/`
+- `manifest.json`: `magic: gsa-state/1`, `harness_sha`, `conversation_id`, `turn_done`, `cap`, `prefix_hash`, and per-file `sha256 + bytes`
+
+Commands (current harness, run under `experiments/`):
+
+```bash
+python3 cli.py export --run runs/real50 -o real50.zip
+python3 cli.py import --from real50.zip --to runs/real50-restored
+python3 cli.py verify --run runs/real50-restored
+```
+
+What a restore can rely on:
+
+- `import` verifies `sha256` file by file against `manifest.json` and refuses on the first mismatch; path traversal is refused. If the target already has a `state.json`, overwrite is refused by default and only `--force` overwrites and cleans up the old managed files.
+- A restore does not redo committed turns; it resumes from `turn_done + 1`.
+- With the same SYSTEM, the same tool table and the same model, a restart rebuilds the same frozen A; the first turn is `A+B+D+C`, `A+B` against the previous turn is `extend`, and `prefix_hash` matches. Changing model does not automatically trigger `prefix_changed` - it must be handed over explicitly.
+- The atomic replacement of `state.json` is the commit point: after a crash `recover()` drops uncommitted lines and `.tmp` leftovers, returning state to the last complete turn. The persistence boundaries of the event log and the cold log are covered in §7 and `GSA/GSA-逻辑漏洞评审核对.md`.
+- Export carries no model credentials or API keys, and does not silently sync across devices by default.
+
+Boundaries and non-guarantees:
+
+- Once the provider's cache TTL expires, requests go full price again; GSA only guarantees it does not carry extra history.
+- It does not guard against physical disk damage, malicious plugins, or subprocess bypass.
+- What exists today is file-level export/restore for the Phase 0 Python harness, not a host-level plugin wired into DSH; real API data still awaits `real50`.
+
+Minimal recovery drill (at least once before release; mock is fine, no API quota spent):
+`export` -> delete or move to another directory -> `import` -> resume the next turn -> check `ab_continuity=extend`, `prefix_hash` matches, canary still present, `cli verify 11/11`.
 
 ---
 

@@ -37,6 +37,7 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 | La ligne images (résumé / ensemble d'images / album / partitions par catégorie) | la section « Où sont passées vos images ? » ci-dessous + protocole A.10–A.14 |
 | Commentaires de relecture point par point et réponses (2026-12-29) | [docs/REVIEW-2026-12-29.fr.md](docs/REVIEW-2026-12-29.fr.md) |
 | Plan de validation pré-enregistré real50 (cas externe, trois bras, seuils) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.fr.md) |
+| Comment l'état est exporté, restauré et repris après un crash | La section « Export, restauration et reprise après crash : ce qu'on peut vraiment emporter » + [experiments/](experiments/) |
 
 > Note : chaque document sous `docs/` a une traduction complète à côté de l'original chinois, obtenue en ajoutant un suffixe de langue avant `.md` (ex. `V1_CONTRACT.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`) ; ce fichier pointe vers les versions `.fr.md`. Ce fichier est la traduction complète de `README.md` ; en cas de divergence, l'original chinois fait foi.
 
@@ -274,6 +275,46 @@ Les informations sur les implémentations voisines proviennent de leur documenta
 - L'écriture forcée sur disque et le refus de basculer de live-compact, ainsi que le remplacement transactionnel et l'audit déterministe de weave, permettent eux aussi de récupérer l'état ; la différence de GSA tient à la gouvernance de l'anneau extérieur, non au fait d'être le seul à pouvoir récupérer.
 - billion-context couvre également 20+ clients ; l'écart tient au mode de branchement et au déclenchement de la compaction, non à l'étendue de la couverture, et les adaptateurs multi-hôtes de GSA ne sont pas encore faits.
 - Les images sont aujourd'hui le point de différenciation le plus clair, mais aucune information publique n'est disponible pour les trois autres ; on ne peut pas en déduire qu'ils n'ont rien de comparable.
+
+---
+
+## Export, restauration et reprise après crash : ce qu'on peut vraiment emporter
+
+GSA ne s'occupe pas seulement de « combien sort à ce tour ». Il doit aussi garantir que, si le shell plante, si la machine change ou si un répertoire est supprimé par erreur, l'état reprend là où il s'était arrêté et que les comptes restent justes.
+
+Un export produit un zip contenant toute la session reprenable :
+
+- `state.json` : état de session, `turn_done`, `history` (B), carte d'état, `prefix_hash`, `calib`
+- `events.jsonl` : grand livre par tour (`raw / sent / limit / folds / ab_continuity / recall` et le vrai `usage`)
+- `cold.jsonl` : le texte original plié
+- `report.md` : le rapport livré avec le paquet
+- bibliothèque d'images : `album.tsv` ou le répertoire partitionné `album/`, plus les originaux et archives sous `images/blobs/` et `images/archive/`
+- `manifest.json` : `magic: gsa-state/1`, `harness_sha`, `conversation_id`, `turn_done`, `cap`, `prefix_hash`, et par fichier `sha256 + bytes`
+
+Commandes (harness actuel, à lancer sous `experiments/`) :
+
+```bash
+python3 cli.py export --run runs/real50 -o real50.zip
+python3 cli.py import --from real50.zip --to runs/real50-restored
+python3 cli.py verify --run runs/real50-restored
+```
+
+Sur quoi une restauration peut-elle s'appuyer :
+
+- `import` vérifie le `sha256` fichier par fichier selon `manifest.json` et refuse dès la première divergence ; la traversée de chemin est refusée. Si la cible possède déjà un `state.json`, l'écrasement est refusé par défaut ; seul `--force` écrase et nettoie les anciens fichiers gérés.
+- Une restauration ne refait pas les tours engagés ; elle reprend à `turn_done + 1`.
+- Même SYSTEM, même table d'outils, même modèle : un redémarrage reconstruit le même A figé ; le premier tour est `A+B+D+C`, `A+B` par rapport au tour précédent est `extend`, et `prefix_hash` coïncide. Changer de modèle ne déclenche pas automatiquement `prefix_changed` - il faut une passation explicite.
+- Le remplacement atomique de `state.json` est le point d'engagement : après un crash `recover()` abandonne les lignes non engagées et les restes `.tmp`, ramenant l'état au dernier tour complet. Les limites de persistance du journal d'événements et du journal froid sont couvertes par §7 et `GSA/GSA-逻辑漏洞评审核对.md`.
+- L'export n'emporte aucune accréditation de modèle ni clé API, et ne synchronise pas discrètement entre appareils par défaut.
+
+Limites et non-garanties :
+
+- Une fois le TTL du cache du fournisseur expiré, les requêtes repartent au prix fort ; GSA ne garantit seulement qu'il n'ajoute pas d'historique supplémentaire.
+- Ne protège ni contre la casse physique du disque, ni contre les plugins malveillants, ni contournement par sous-processus.
+- Ce qui existe aujourd'hui est une export/restauration au niveau fichier du harness Python de la Phase 0, pas un plugin au niveau hôte branché sur DSH ; les vraies données API attendent encore `real50`.
+
+Exercice de restauration minimal (au moins une fois avant publication ; le mock suffit, aucune quota API dépensée) :
+`export` -> supprimer ou changer de répertoire -> `import` -> reprendre le tour suivant -> vérifier `ab_continuity=extend`, `prefix_hash` identique, canary toujours là, `cli verify 11/11`.
 
 ---
 

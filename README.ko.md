@@ -37,6 +37,7 @@
 | 이미지 라인(요약 / 이미지 세트 / 앨범 / 분류 파티션) | 아래 "이미지는 어디로 갔나?" 절 + 프로토콜 A.10–A.14 |
 | 리뷰 코멘트와 조목별 응답(2026-12-29) | [docs/REVIEW-2026-12-29.ko.md](docs/REVIEW-2026-12-29.ko.md) |
 | real50 사전등록 검증 계획(외부 참고 사례·세 비교군·통과 기준) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ko.md) |
+| 상태를 어떻게 내보내고, 복구하고, 충돌 후 이어 가지 | "내보내기·복구·충돌 재개: 정말 가지고 나갈 수 있는 것" 절 + [experiments/](experiments/) |
 
 > 주: `docs/` 아래 각 문서는 중국어 원문 옆에 전문 번역이 있다. 파일명 `.md` 앞에 언어 접미사를 붙인다(예: `V1_CONTRACT.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`); 이 파일은 `.ko.md`를 가리킨다. 이 파일은 `README.md`의 전문 번역이며, 차이가 있으면 중국어 원문이 우선한다.
 
@@ -274,6 +275,46 @@ GSA를 네이티브 압축, billion-context, live-compact, weave와 나란히 �
 - live-compact의 강제 디스크 기록 및 검증 실패 시 전환 거부, weave의 트랜잭션 교체와 결정론적 감사 역시 상태를 복구할 수 있다. GSA의 차이는 바깥 고리의 통치에 있으며, "복구할 수 있는 건 GSA뿐"이 아니다.
 - billion-context 역시 20+ 클라이언트를 다룬다. 차이는 연결 방식과 압축 발동 조건이지 커버리지의 넓이가 아니며, GSA의 크로스 호스트 어댑터는 아직 없다.
 - 이미지는 현재 가장 뚜렷한 차별점이지만 나머지 셋에 대해서는 공개 정보가 없다. 상대에게 동등한 설계가 없다고 단정해서는 안 된다.
+
+---
+
+## 내보내기·복구·충돌 재개: 정말 가지고 나갈 수 있는 것
+
+GSA는 "이 턴에 얼마나 나가는가"만 다루지 않습니다. 셸이 죽거나, 기기를 바꾸거나, 디렉터리를 실수로 지웠을 때 상태가 이어서 재개되고 장부가 맞아떨어짐을 보장해야 합니다.
+
+한 번의 내보내기가 재개 가능한 세션 전체를 담은 zip 을 만듭니다:
+
+- `state.json`: 세션 상태, `turn_done`, `history`(B), 상태 카드, `prefix_hash`, `calib`
+- `events.jsonl`: 턴별 원장(`raw / sent / limit / folds / ab_continuity / recall` 과 실제 `usage`)
+- `cold.jsonl`: 접힌 원문
+- `report.md`: 패키지에 동봉되는 리포트
+- 이미지 라이브러리: `album.tsv` 또는 `album/` 파티션 디렉터리, 그리고 `images/blobs/`, `images/archive/` 아래 원본과 아카이브
+- `manifest.json`: `magic: gsa-state/1`, `harness_sha`, `conversation_id`, `turn_done`, `cap`, `prefix_hash`, 그리고 파일별 `sha256 + bytes`
+
+명령(현재 harness, `experiments/` 에서 실행):
+
+```bash
+python3 cli.py export --run runs/real50 -o real50.zip
+python3 cli.py import --from real50.zip --to runs/real50-restored
+python3 cli.py verify --run runs/real50-restored
+```
+
+복구가 의존할 수 있는 것:
+
+- `import` 은 `manifest.json` 대비 파일별 `sha256` 를 검증하고 첫 불일치에서 거부합니다. 경로 탐색도 거부합니다. 대상에 이미 `state.json` 이 있으면 기본적으로 덮어쓰기를 거부하고, `--force` 일 때만 덮어쓰고 이전 관리 파일을 정리합니다.
+- 복구는 확정된 턴을 다시 만들지 않습니다. `turn_done + 1` 부터 재개합니다.
+- 같은 SYSTEM, 같은 도구 표, 같은 모델이면 재시동은 같은 동결 A 를 재구축합니다. 첫 턴은 `A+B+D+C`, 이전 턴 대비 `A+B` 는 `extend`, `prefix_hash` 는 일치합니다. 모델을 바꿔도 `prefix_changed` 는 자동 발화하지 않으며 명시적 인계가 필요합니다.
+- `state.json` 원자적 교체가 커밋 지점입니다: 충돌 후 `recover()` 는 미커밋 행과 `.tmp` 잔재를 버리고 상태를 마지막 완료 턴으로 되돌립니다. 이벤트 로그와 콜드 로그의 지속 경계는 §7 과 `GSA/GSA-逻辑漏洞评审核对.md` 에서 다룹니다.
+- 내보내기는 모델 자격증명과 API 키를 담지 않으며, 기본적으로 기기 간 조용한 동기화를 하지 않습니다.
+
+경계와 비보장:
+
+- 제공자 캐시 TTL 이 지나면 다시 정가입니다. GSA 가 보장하는 것은 "추가 이력을 싣지 않는 것"뿐입니다.
+- 디스크 물리 손악, 악성 플러그인, 하위 프로세스 우회는 막지 않습니다.
+- 현재는 Phase 0 Python harness 의 파일 단위 내보내기/복구이며, DSH 에 물리는 호스트 수준 플러그인이 아닙니다. 실제 API 데이터는 여전히 `real50` 을 기다립니다.
+
+최소 복구 연습(출시 전 최소 1회; mock 으로 충분, API 크레딧 소모 없음):
+`export` → 삭제 또는 다른 디렉터리로 → `import` → 다음 턴 재개 → `ab_continuity=extend`, `prefix_hash` 일치, 카나리아 생존, `cli verify 11/11` 확인.
 
 ---
 
