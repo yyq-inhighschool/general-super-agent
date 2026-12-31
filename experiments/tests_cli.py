@@ -255,6 +255,31 @@ def test_canary_in_card_not_reinjected():
         assert e10["recall"]["injected"] == [], e10["recall"]
 
 
+def test_gsa_switch_off():
+    """§9 显式开关：off = 状态卡不注入尾部 + 不压缩，退化为纯 append-only；
+    on（默认）保持既有行为。两态都必须照样过 verify。"""
+    with tempfile.TemporaryDirectory() as td:
+        common = ["run", "--tasks", TASKS, "--turns", "20", "--cap", "800",
+                  "--provider", "mock", "--budget-tokens", "300000", "--degrade", "stop"]
+
+        off = os.path.join(td, "off")
+        cli(*common, "--out", off, "--gsa", "off")
+        st = json.load(open(os.path.join(off, "state.json"), encoding="utf-8"))
+        assert st["gsa_enabled"] is False, "off 态必须落盘 gsa_enabled=false"
+        assert st["totals"]["folds"] == 0, "off 态不得发生压缩: %s" % st["totals"]
+        assert len(st["history"]) == 2 * st["turn_done"], \
+            ("纯 append-only 应无折叠", len(st["history"]), st["turn_done"])
+        p_off = cli("verify", "--run", off, check=False)
+        assert p_off.returncode == 0 and "11/11" in p_off.stdout, p_off.stdout
+
+        on = os.path.join(td, "on")
+        cli(*common, "--out", on)                      # 默认 --gsa on
+        st2 = json.load(open(os.path.join(on, "state.json"), encoding="utf-8"))
+        assert st2["gsa_enabled"] is True, "默认必须 on，否则既有快照全不可比"
+        p_on = cli("verify", "--run", on, check=False)
+        assert p_on.returncode == 0 and "11/11" in p_on.stdout, p_on.stdout
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     bad = 0

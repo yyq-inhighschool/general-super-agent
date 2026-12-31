@@ -1517,6 +1517,7 @@ def load_state(out, prefix_hash, cap):
     st["calib"].setdefault("samples", 0)
     st["calib"].setdefault("max_ratio", 1.0)
     st["calib"].setdefault("max_ratio_seen", 1.0)
+    st.setdefault("gsa_enabled", True)          # §9 开关落盘值，供 verify / 报告读取
     st.setdefault("escalations", 0)
     st.setdefault("last_ab", None)
     st.setdefault("run_epoch", 0)                  # 进程启动代数：重启/导入续跑后递增，供 verify 校验首轮连续性
@@ -1805,6 +1806,10 @@ def main():
     ap.add_argument("--cap", type=int, default=CAP_DEFAULT)
     ap.add_argument("--out", default="runs/smoke10")
     ap.add_argument("--provider", choices=list(PROVIDERS), default="mock")
+    ap.add_argument("--gsa", choices=["on", "off"], default="on",
+                    help="§9 显式开关（harness 层）：off = 状态卡不注入尾部、不压缩，退化为纯 append-only。"
+                         "默认 on 以保持既有测试与快照可比；**产品层（DSH 插件 UI）按 §9 原设计默认关**，"
+                         "两层默认值不同是有意的。发送前单点判定，已发出的请求不追回。")
     ap.add_argument("--budget-tokens", type=int, default=0, help="0=不设；prompt+completion 全算")
     ap.add_argument("--card-cap", type=int, default=0, help="状态卡 token 硬上限，0=自动")
     ap.add_argument("--soft-pct", type=float, default=0.75, help="主动压缩触发水位")
@@ -1888,6 +1893,7 @@ def main():
     import atexit
     atexit.register(writer.release)
     st = load_state(a.out, phash, a.cap)              # 拿锁后才读 state：否则会用前一位写者提交前的旧状态 recover 回滚
+    st["gsa_enabled"] = (a.gsa == "on")                 # §9 开关：每次 run 以命令行为准，续跑也覆盖
     recovered = writer.recover(st)
     run_epoch = int(st.get("run_epoch") or 0) + 1      # 每次进程启动 +1；只在该轮真提交后落盘
     if a.cap_hard_max:
@@ -2239,11 +2245,16 @@ def main():
         card_cap = a.card_cap or min(int(cap * 0.35), max(CARD_FLOOR, int(max(0, low - est(prefix) - est(D0)) / 2)))
         target = min(limit, max(low, est(prefix) + est(D0) + card_cap + B_RESERVE))
 
-        sent_now = (est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"]))
+        # §9 显式开关：off 时状态卡不进尾部 —— 这正是"每轮尾部固定未命中税"的开关
+        gsa_on = (getattr(a, "gsa", "on") == "on")
+        eff_card = st["state_card"] if gsa_on else []
+        sent_now = (est(prefix) + est(render_b(st["history"])) + est(render_card(eff_card))
                    + est(D_eff) + R_TAIL_EST)
         raw_tokens = sent_now
         trigger = "none"
-        if sent_now > limit:
+        if not gsa_on:
+            trigger = "none"        # 关闭态：不压缩、不注入，纯 append-only（§9 单点判定）
+        elif sent_now > limit:
             trigger = "cap_hard"
         elif sent_now >= soft:
             h2, c2, arch2, f2, s2, ov2 = plan_fold(st["history"], st["state_card"], est(prefix),
@@ -2281,7 +2292,7 @@ def main():
                 st["totals"]["fold_turns"] += 1
 
         # ---------- P0-4 Guard 降级阶梯 ----------
-        sent_est = (est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"]))
+        sent_est = (est(prefix) + est(render_b(st["history"])) + est(render_card(eff_card))
                     + est(D_eff) + R_TAIL_EST)
         if sent_est > limit and "trim_card" in degrade:
             trimmed = [x for x in st["state_card"] if "CANARY" in x]
@@ -2289,7 +2300,7 @@ def main():
                 st["state_card"] = trimmed
                 st["totals"]["card_trims"] += 1
                 guard_degraded = "trim_card"
-                sent_est = (est(prefix) + est(render_b(st["history"])) + est(render_card(st["state_card"]))
+                sent_est = (est(prefix) + est(render_b(st["history"])) + est(render_card(eff_card))
                             + est(D_eff) + R_TAIL_EST)
         if sent_est > limit:
             div = min(max(1.0 + a.margin, calib_ratio(st["calib"], a.calib_min_samples)), 3.0)
@@ -2343,7 +2354,7 @@ def main():
                             mock_inj, known)
         else:
             try:
-                res = call_llm(D_eff, prefix, st["history"], st["state_card"], provider=a.provider)
+                res = call_llm(D_eff, prefix, st["history"], eff_card, provider=a.provider)
             except Exception as e:  # noqa: BLE001  真实请求重试耗尽：Fail-Closed 停发并留审计证据
                 images.undo_added(added_blobs)
                 append_block(events_path, st, {
