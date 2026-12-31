@@ -470,8 +470,24 @@ def fold_line(m, ptr):
     return f"T{m['turn']}: {t[:32]}{tag}"
 
 
+CARD_MODE = "inline"          # "inline"=每轮全量发（现状） / "lazy"=只发指针
+
+def render_pointer(card) -> str:
+    """懒注入：卡内容不进尾部，只留一条可取回的凭据。"""
+    if not card:
+        return ""
+    h = hashlib.sha256("\n".join(card).encode("utf-8")).hexdigest()[:12]
+    # ⚠️ 不要写"用 recall 取回" —— harness 没有 recall 工具，
+    # 回查是 probe 轮**自动**注入的。指使模型去调工具会得到 unknown tool。
+    return (f"【状态卡·懒注入】已归档 {len(card)} 条事实（hash={h}），本轮不随附。"
+            f"被问到具体条目而未随附时，直接答「未随附」，不要臆造。")
+
 def render_card(card) -> str:
-    return "【状态卡】\n" + "\n".join(card) if card else ""
+    if not card:
+        return ""
+    if CARD_MODE == "lazy":
+        return render_pointer(card)
+    return "【状态卡】\n" + "\n".join(card)
 
 
 def render_b(history) -> str:
@@ -1806,6 +1822,9 @@ def main():
     ap.add_argument("--cap", type=int, default=CAP_DEFAULT)
     ap.add_argument("--out", default="runs/smoke10")
     ap.add_argument("--provider", choices=list(PROVIDERS), default="mock")
+    ap.add_argument("--card-mode", choices=["inline", "lazy"], default="inline",
+                    help="状态卡注入方式：inline=每轮全量发（现状）；lazy=只发指针，内容靠 recall 取回。"
+                         "懒注入不要求卡内容静态，只要求按需可取回（450 轮冷回查已验证）。")
     ap.add_argument("--gsa", choices=["on", "off"], default="on",
                     help="§9 显式开关（harness 层）：off = 状态卡不注入尾部、不压缩，退化为纯 append-only。"
                          "默认 on 以保持既有测试与快照可比；**产品层（DSH 插件 UI）按 §9 原设计默认关**，"
@@ -1894,6 +1913,9 @@ def main():
     atexit.register(writer.release)
     st = load_state(a.out, phash, a.cap)              # 拿锁后才读 state：否则会用前一位写者提交前的旧状态 recover 回滚
     st["gsa_enabled"] = (a.gsa == "on")                 # §9 开关：每次 run 以命令行为准，续跑也覆盖
+    global CARD_MODE
+    CARD_MODE = a.card_mode
+    st["card_mode"] = a.card_mode
     recovered = writer.recover(st)
     run_epoch = int(st.get("run_epoch") or 0) + 1      # 每次进程启动 +1；只在该轮真提交后落盘
     if a.cap_hard_max:
@@ -2058,10 +2080,23 @@ def main():
             budget_tok = max(0, allowed - est(render_recall([])))
             parts = []
             for cid, fact in probe_targets:
-                if fact and any(fact in x for x in st["state_card"]):
+                if (CARD_MODE == "inline" and fact
+                        and any(fact in x for x in st["state_card"])):
                     recall["skipped_in_card"].append(cid)   # 已在状态卡里，不重复注入
                     continue
+                # lazy 模式：卡不进尾部，模型看不见 → 必须注入，不能因"在卡里"跳过
                 hits = cold.search(fact) if fact else []
+                if not hits and CARD_MODE == "lazy" and fact:
+                    # lazy 下卡不进尾部，但事实可能还没归档进冷日志（首次折叠前）。
+                    # 此时从状态卡取 —— 卡本来就是为"事实可取回"存在的。
+                    for line in st["state_card"]:
+                        if fact in line:
+                            # 形状必须与 Cold.append 的记录一致（下游读 pointer/text）
+                            lh = hashlib.sha256(line.encode("utf-8")).hexdigest()[:12]
+                            hits = [{"turn": st["turn_done"], "role": "state_card",
+                                     "text": line, "hash": lh,
+                                     "pointer": f"card://t{st['turn_done']}/{lh}"}]
+                            break
                 if not hits:
                     recall["missed"].append(cid)
                     continue
