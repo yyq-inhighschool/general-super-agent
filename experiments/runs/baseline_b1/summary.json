@@ -1,0 +1,11 @@
+{
+  "arm": "b1",
+  "turns": 50,
+  "model": "mimo-v2.6-flash",
+  "prompt_tokens": 82599,
+  "completion_tokens": 1768,
+  "total_tokens": 84367,
+  "cached_tokens": 67584,
+  "cache_hit_pct": 81.82,
+  "prefix_changed_turns": 0
+}
