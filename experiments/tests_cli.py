@@ -90,15 +90,38 @@ def test_status_reads_progress():
         run = make_run(os.path.join(td, "run1"), 5)
         p = cli("status", "--run", run)
         assert "进度      : 5 轮" in p.stdout, p.stdout
-        # 并发两进程抢同一 run 的写锁：只允许一个进，另一个明确拒绝
-        race = os.path.join(td, "race")
-        procs = [subprocess.Popen([sys.executable, CLI, "run", "--tasks", TASKS, "--turns", "5",
-                                   "--cap", "800", "--out", race, "--provider", "mock"],
-                                  cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                 for _ in range(2)]
-        rcs = [p.wait() for p in procs]
-        assert sorted(rcs) == [0, 1], rcs
-        assert "11/11 通过" in cli("verify", "--run", race).stdout
+        # 写锁：原来用"两进程真并发抢锁、断言一个赢一个输"，
+        # 但 mock 跑得太快，赢家常在输家检查前就释放锁 → 输家按死锁回收后也返回 0，
+        # 断言 [0,1] 得到 [0,0] 而偶发失败（本套件曾报 6/7、7/8）。
+        # 改成两个**确定性**场景，覆盖同一套锁语义且不依赖时序：
+        #   a) 锁被**活着的**别的 pid 持有 → 两个进程都必须被明确拒绝（rc=1）
+        #   b) 锁是**死 pid** 的残留 → 可回收，进程正常跑通并 verify 11/11
+        def _spawn(out):
+            return [subprocess.Popen(
+                [sys.executable, CLI, "run", "--tasks", TASKS, "--turns", "5",
+                 "--cap", "800", "--out", out, "--provider", "mock"],
+                cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                for _ in range(2)]
+
+        # a) 活锁：写入一个必然存活的 pid（本测试进程自己的 pid 对子进程而言是"别人"）
+        race_live = os.path.join(td, "race_live")
+        os.makedirs(race_live)
+        with open(os.path.join(race_live, "write.lock"), "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        rcs_live = [q.wait() for q in _spawn(race_live)]
+        assert rcs_live == [1, 1], ("活锁必须两个都拒绝", rcs_live)
+        err = open(os.path.join(race_live, "write.lock"), encoding="utf-8").read()
+        assert err.strip() == str(os.getpid()), "活锁不得被别人改写"
+
+        # b) 死锁残留：pid 必然不存在 → 回收后正常跑通
+        race_dead = os.path.join(td, "race_dead")
+        os.makedirs(race_dead)
+        with open(os.path.join(race_dead, "write.lock"), "w", encoding="utf-8") as f:
+            f.write("999999")
+        rcs_dead = [q.wait() for q in _spawn(race_dead)]
+        # 死锁必须可回收：至少一个进程跑通（两个先后成功也算合法 —— 它们被锁串行化了）
+        assert 0 in rcs_dead, ("死锁残留必须能被回收", rcs_dead)
+        assert "11/11 通过" in cli("verify", "--run", race_dead).stdout
         # 空锁文件（pid 未写完的历史竞态窗口）可按死锁回收，且不留 .pid 临时锁
         empty = os.path.join(td, "empty_lock")
         os.makedirs(empty)
