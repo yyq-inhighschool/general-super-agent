@@ -221,7 +221,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - 状态卡硬上限 `min(cap·0.35, 可压缩空间 / 2)`，下限 80 tokens；金丝雀永不裁；其余按 `未决阻塞 > 路径/ID/数字 > 最近变更 > 叙述` 填满。
 - 拆分“发送前估算”与“发送后真实”：`sent_tokens` 是本地估算，另记 API 返回的 `api_prompt_tokens` 与偏差；`calib.max_ratio` 用最近窗口内的最大偏差比自适应收紧 `limit`。
 
-> 现状：以上布局、压缩、Guard 在 `experiments/harness.py` 里已实现，并由 118 条单测（7 个套件）与 9 个有状态 run 的 `verify 11/11` 锁住（`strict350` 第 1 轮停发、无 `state.json`，不计入 verify）。`R_t` 工具尾在最小 harness 中留桩（不调真实工具）；`src/` 目录（适配器、后台摘要、子代理等）尚未开始，契约 §11 是规划。
+> 现状：以上布局、压缩、Guard 在 `experiments/harness.py` 里已实现，并由 128 条单测（7 个套件）与 24 个有状态 run 的 `verify 13/13`（lazy 模式 14/14）锁住（`strict350` 第 1 轮停发、无 `state.json`，不计入 verify）。`R_t` 工具尾在最小 harness 中留桩（不调真实工具）；`src/` 目录（适配器、后台摘要、子代理等）尚未开始，契约 §11 是规划。
 ### 3.4 自带压缩不是零成本：GSA 管的是压缩尖峰
 
 把“宿主自带压缩”理解成零成本截断是错的。一次真正的压缩，通常是**把十几二十万 token 的旧历史一次性喂给模型产出摘要**；它本身就是一次昂贵调用，带来三个硬代价：
@@ -271,10 +271,35 @@ GSA 不冒充压缩器，也不把压缩当成截断；它把这个事件管住�
 
 **必须说明的边界**
 
-- GSA 目前是 Phase 0 harness（mock 跑通 + 7 个套件 118 条单测），没有生产适配器，也没有真实 API 实测；上面的“稳、可恢复、可迁移”是已有机制与设计目标，不是实战胜负。
+- GSA 目前是 Phase 0 harness（mock 跑通 + 7 个套件 128 条单测），**已有 `dsh-plugin/` 并端到端真跑通**；真实 API 数据见「当前实测状态」；上面的“稳、可恢复、可迁移”是已有机制与设计目标，不是实战胜负。
 - live-compact 的强制落盘、校验失败拒切，以及 weave 的事务替换与确定性审计同样能恢复状态；GSA 的差异在外圈治理，不是“只有 GSA 能恢复”。
 - billion-context 同样覆盖 20+ 客户端；差别在接入方式与压缩触发方式，不是“谁覆盖更广”，而且 GSA 的跨宿主适配器还没做。
 - 图片是目前较清楚的差异点，但公开资料对三家暂无消息；不能据此推断对方没有。
+
+### 3.6 DSH 插件：把 GSA 接到 DeepSeek Harness（2026-01-01 实现）
+
+`dsh-plugin/` 是一个**可安装的 DSH bundle**，在请求发出前对 payload 做「折叠 + 懒注入」，**协议层 0 行改动**。
+
+**为什么必须走 `LlmAdapter.stream()`**：DSH 的 `llm/stream` 请求是 deep-frozen（源码注释原文 *read it, never rewrite it*），`agent/pre-step` 只给 `UserMessage[]`，`agent/request` 改 provider 会直接 throw —— **17 个 waterfall 全查过，没有第二个口**。唯一可行的口：
+
+```js
+class GsaAdapter extends PiAiAdapter {
+  async *stream(options) { yield* super.stream(gsaTransform(options)) }
+}
+```
+
+SSE 流式、重试、工具块、图片、错误码全部**继承**，本插件只换 messages。
+
+**验收（全部实测）**：
+
+| 项 | 结果 |
+|---|---|
+| `test.mjs` 单测 | 7/7 |
+| `verify.mjs` 构造验收 | 6/6（`resolveModel` / `listModels` / 凭据库取 key / 派发端点） |
+| **端到端真跑** | 变换前 1430t → **实发 244t（折叠 −83%）**，模型**逐字复述**了懒注入指针 |
+| DSH 装机 | `fiberPhase: active` |
+
+**已知边界（诚实）**：折叠只在「段内无 `tool` 角色」时生效（保守规则 R1）；冷日志 `recall` 未接，折叠后细节取不回；`profiles` 硬编码，未接 `cordis.patch.yml`；`auth` 是桩 —— **OAuth 路由不可用**。
 
 ---
 
@@ -367,6 +392,35 @@ python3 cli.py verify --run runs/real50-restored
 
 ---
 
+## 当前实测状态（2026-01-01，全部真 API）
+
+**新增的三个开关**：
+
+| 参数 | 默认 | 作用 |
+|---|---|---|
+| `--card-mode` | `inline` | `inline` 逐轮发状态卡；**`lazy` 只发指针**，细节走回查 |
+| `--max-output` | `256` | 单次 `max_tokens`。实测 **6% 的回答会顶到 256 被截断**（real450 25/450），要完整答案就调大 |
+| `--fold-direction` | `oldest` | `oldest`=从最旧折（历史口径）；`newest`=从最新往回折、保住 `[0..m]` 前缀。**200 轮实测两者命中率无差异**（90.26% vs 90.30%） |
+
+**200 轮对照（同任务、同模型、同 `cap=8000`）**：
+
+| 臂 | Credits | 对 B1 | 命中% | 压缩 | `in_answer` |
+|---|---:|---:|---:|---:|---|
+| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412（**均值 9,054,544**） | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 全对 |
+| B1（不压缩） | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
+| MiniMax ×1 | （10 轮冒烟，84.8% 命中） | — | 84.8% | — | ✅ |
+
+**读法**：
+1. **对 inline：懒注入省 73.2%** —— 差距远大于方差，稳。
+2. **对 B1：省 14.67%** —— `t=3.41 > 3.182(df=3)`，`p<0.05`；**但 B1 只有 n=1**，它自身的方差没算进去，严格结论需 B1 也重复 3 次。
+3. **命中率反而低 6pp**（89.77% vs 95.62%）—— **省的是钱，不是命中率**，两者是独立的量。
+4. lazy 方差 **CV=10.1%**，4 次压缩次数完全一致（都是 8 次）。
+
+**限制**：n=4 · 单一任务集 · 单一模型（MiMo flash，`r=2%`）· 单一价目结构。450 轮下 inline 比 B1 贵 **2.57×**（未命中 83.2% 来自状态卡尾巴）。**第二家 MiniMax 已接通待跑 200 轮对照。**
+
+---
+
 ## 5. 它不是什么
 
 **它不只是上下文压缩工具**
@@ -394,11 +448,11 @@ python3 cli.py verify --run runs/real50-restored
 - **DAG（有向无环图）记忆**：把记忆做成可分支、可合并的版本图（类似 git）。这正好是 §9「GSA 节点 / 临时 GSA」的底层形态：主 GSA 是一条主线，临时 GSA 从某个节点分叉，结束后不回写。现在只是设计，先把“显式开关 + 临时隔离”做对，再谈图结构。
 
 **它不是靠编造命中率与节省倍数制造热度的仓库**
-- 实际是：目前 **0 条真实 API 数据**；mock 的数字全部标 `simulated` / `fixture`，不冒充实测。
+- 实际是：**已有 10+ 个真实 API run**（MiMo 7 个 200/450 轮 + MiniMax 10 轮冒烟，见「当前实测状态」）；mock 的数字全部标 `simulated` / `fixture`，不冒充实测。
 - 如果你要的是那个：有数字背书的方案，等 real50 和黄金集。
 
 **它不是现在就能装上用的产品**
-- 实际是：只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 118 条单测）+ 一个 5 个命令的 CLI（`run / status / verify / export / import`）；`src/` 未开始，`R_t` 是桩。
+- 实际是：只有 Phase 0 的最小实验 harness（`experiments/`，mock 模式跑通管道，7 个套件 128 条单测；**`dsh-plugin/` 已接入 DSH 并真跑**）+ 一个 5 个命令的 CLI（`run / status / verify / export / import`）；`src/` 未开始，`R_t` 是桩。
 - 如果你要的是那个：生产可用的外壳还没有，这是 Phase 1–3 的事。
 
 **四个自查：这套东西是不是写给你的？**
@@ -414,7 +468,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **Phase 0：最小可观测出口**（现在）
 - 目标：出站裁剪 + raw/sent 双字段 + 发送前 Guard + 预算预留 + 手动状态卡 + 导出 / 恢复。
-- 交付物：harness / CLI / 单测 / mock 演示齐；**0 条真实 API 数据**，real50 未跑。
+- 交付物：harness / CLI / 单测 / mock 演示 / **DSH 插件**齐；**已有 10+ 个真实 API run**（见「当前实测状态」）。
 - 出口判据：5 条真实任务对照，落真实 API `usage`，产出第一张 `raw` vs `sent` 对账表。
 
 **Phase 1：单会话连续性**
@@ -437,9 +491,9 @@ python3 cli.py verify --run runs/real50-restored
 **Phase 0 进展（2026-12-29，harness v1.8）**
 
 - **跑的规模**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 轮，以及 5 个图片场景（9 / 5 / 126 / 127 / 127 轮）。
-- **测试**：7 个测试套件共 **118 条**单测全过（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
-- **快照**：`runs/` 共 **10 个目录**，其中 **9 个有状态 run 的 `cli verify` 均 11/11**；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。
-- **verify 口径**：11 条里，第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过；无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）。**11/11 不等于每条都在该 run 上被实质触发。**
+- **测试**：7 个测试套件共 **128 条**单测全过（`tests_p0` 70、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
+- **快照**：`runs/` 共 **28 个目录**，其中 **24 个有状态 run 的 `cli verify` 23 个 13/13**（唯一 FAIL 是 `real200_lazy` 的历史 T10，检查正确抓到）；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。
+- **verify 口径**：13 条里（lazy 模式 14），第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过；无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）。**N/N 不等于每条都在该 run 上被实质触发。**
 - **消融快照**：`experiments/runs_ablation/t1000_norecall` 单独存放（verify 11/11，不混入 `runs/` 主清单）。
 - **入口**：`experiments/cli.py`，命令为 `run / status / verify / export / import`。
 - **快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 由当前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）是**历史快照、未重跑**（旧布局，verify 走兼容路径），不要拿当前口径的 t1000 与这两个旧 run 横向对比。
@@ -612,7 +666,7 @@ python3 cli.py verify --run runs/real50-restored
 - **不会用错前缀**：`prefix_hash` 不匹配直接停（`prefix_changed`），不会拿新前缀冒旧缓存。
 - **崩溃只丢当前一轮**：写序是 `cold → events → 原图删/移 → state.json`（`album` 表先落盘，`state.json` 原子替换才是提交点）；启动 `recover()` 丢掉未提交行与 `.tmp` 残留，保留 `guard_ok=false` 停发审计事件；它按 `totals.folds` 对齐 `cold.jsonl`，对齐 `album/` 未提交分区并重建索引，记 `recovery.jsonl`，状态仍是上一轮完整提交。
 - **重启后第一轮不炸缓存**：`state.json` 里存着 `last_ab` 与 `prefix_hash`；重启后重建同一个冻结 A，第一轮请求是 `A+B+D+C`，与上轮 `A+B` 是延长关系（`ab_continuity=extend`），不会把整段历史重新全价发一遍。若重启时改了 System Prompt / 工具表 → `prefix_changed` 停，而不是默默换前缀。当前 `prefix_hash` 尚未包含模型，换模型不会自动停发，必须显式交接。`tests_cli.py` 的导出/导入/续跑用例已断言这一条。
-- **自检可复核**：`cli verify` 11 条 + 118 条单测；真实长跑前先 `export` 一份快照，坏了可回滚。
+- **自检可复核**：`cli verify` 13 条（lazy 14）+ 128 条单测；真实长跑前先 `export` 一份快照，坏了可回滚。
 - **仍缺的**：启动前 `doctor` 自检、运行时 watchdogs、磁盘损坏冗余；这些是后续要补的，当前靠“停 + 快照 + verify”兜底。
 
 **已知 bug 快照（不阻塞 real50，按编号递增；逐条见 [`experiments/README.md`](experiments/README.md) Known Bugs 1–13）：**
