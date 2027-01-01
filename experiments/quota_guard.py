@@ -9,7 +9,7 @@
     python3 quota_guard.py --model glm-5.4 --turns 200 --limit 1000000   # 显式额度
     python3 quota_guard.py --report                                      # 只看台账
 
-退出码：0 = 放行；1 = 拒绝（预计会超）；2 = 参数/数据错误
+退出码：0 = 放行；1 = 拒绝（预计会超 **或 额度未知**）；2 = 参数/数据错误
 
 估算口径：实测 200 轮 ≈ 54万~75万 tokens → 取 4,000 tok/轮 的保守系数。
         宁可拒得早，也不要再欠费。
@@ -76,8 +76,12 @@ def main():
     print(f"  ══ 闸门：{a.model} ══")
     print(f"    已用 {already:,}  +  本次预计 {plan:,} ({a.turns} 轮 × {TOK_PER_TURN})  =  {already+plan:,}")
     if lim is None:
-        print(f"    ⚠ 额度未知（不在内置表里）→ 放行，但请自己盯着")
-        return 0
+        # 2026-01-01 第二次欠费的教训：阿里「超了就锁全号」，
+        # 而 deepseek-v4.1-flash 根本没有 100 万免费额度，846K 就把 ¥1 烧穿了。
+        # **对会锁号的供应商，未知额度必须默认拒绝**，除非调用方显式给 --limit。
+        print(f"    ❌ 拒绝：额度未知（不在内置表里），且该供应商超额会锁全号")
+        print(f"       先去控制台查清剩余额度，再用 --limit <数字> 显式放行")
+        return 1
     print(f"    额度 {lim:,}  →  剩余 {lim-already:,}")
     if already >= lim:
         print(f"    ❌ 拒绝：已用尽（{already:,} ≥ {lim:,}）")
