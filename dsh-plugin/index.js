@@ -69,6 +69,41 @@ import { LlmError, resolveImageAttachmentAccess } from "@deepseek-ai/dsh-llm";
 import { credentialRef, resolveCredentialRef } from "@deepseek-ai/dsh-credentials";
 import { registerTsLoader } from "./tsLoader.js";
 import { gsaTransform } from "./gsaTransform.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { defineTool } from "@deepseek-ai/dsh-tools";
+
+/**
+ * 显式开关的持久状态（§9.1「点就生效」的最小实现）。
+ *
+ * 放在插件目录**之外** —— pnpm 会把包复制进 node_modules，包内写入下次安装即被覆盖。
+ * 路径可用 GSA_STATE_FILE 覆盖；默认 ~/.gsa-egress.json。
+ *
+ * 语义：**下一轮生效**（stream() 每轮读一次，改完不用重启宿主）。
+ * 不做确认对话框 —— 用户明确选了「点就生效」。
+ */
+const STATE_FILE = process.env.GSA_STATE_FILE
+  || path.join(os.homedir(), ".gsa-egress.json");
+
+function readState() {
+  try {
+    const j = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    return j && typeof j.enabled === "boolean" ? j : { enabled: true };
+  } catch {
+    return { enabled: true };            // 没有文件 = 默认开
+  }
+}
+
+function writeState(patch) {
+  const next = { ...readState(), ...patch, updated_at: new Date().toISOString() };
+  try {
+    fs.writeFileSync(STATE_FILE, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+    return { ok: true, state: next };
+  } catch (e) {
+    return { ok: false, state: next, error: String((e && e.message) || e) };
+  }
+}
 
 const ROUTE = "gsa-xiaomi-token-plan-cn";
 const CREDENTIAL_REF = "XIAOMI_TOKEN_PLAN_CN_API_KEY";
@@ -124,12 +159,19 @@ const resolvedProfiles = resolveProfiles({ [ROUTE]: buildProfileSpec() }, "defer
 
 /** 继承 PiAiAdapter，只重写 stream —— 抽象类其余方法全部继承 */
 class GsaAdapter extends PiAiAdapter {
-  constructor(opts, gsaCfg) {
+  constructor(opts, gsaCfg, hooks = {}) {
     super(opts);
     this.gsaCfg = gsaCfg;
+    this.gsaEnabled = hooks.isEnabled;   // 显式开关：每轮调一次，返回 false 就原样透传
   }
 
   async *stream(options) {
+    // 显式开关（§9.1）：关了就原样透传，一个字节不动 —— 「点就生效」的最小语义。
+    // 每轮读一次状态文件，所以工具改完**下一轮**就生效，不用重启宿主。
+    if (this.gsaEnabled && !this.gsaEnabled()) {
+      yield* super.stream(options);
+      return;
+    }
     // ★ 这就是 GSA 的出口：换一个 payload 对象，原 options 一个字节不动
     const next = gsaTransform(options, this.gsaCfg);
     yield* super.stream(next);
@@ -196,6 +238,7 @@ export function createGsaAdapter(ctx, gsaCfg) {
         logger?.debug?.(`gsa-egress: omitted stale thinking from ${count} assistant message(s) for route "${provider}/${model}"`),
     },
     gsaCfg,
+    { isEnabled: readState },
   );
 
   return adapter;
@@ -222,6 +265,55 @@ export default function apply(ctx) {
   }
   const handle = llm.registerAdapter([ROUTE], adapter);
   ctx.effect(() => handle());
+
+  // ── 显式开关工具（§9.1「点就生效」）────────────────────────
+  // 不带参数 = 查询；带 on = 切换。写状态文件，stream() 下一轮读到即生效。
+  if (ctx.tools && typeof ctx.tools.register === "function") {
+    try {
+      ctx.tools.register(defineTool({
+        name: "gsa_switch",
+        description:
+          "查询或切换 GSA 出口治理开关（§9.1 显式开关）。不带参数=查询当前状态；"
+          + "on=true 开、on=false 关。状态写入磁盘，**下一轮对话生效**，无需重启宿主。"
+          + "关闭后本插件对 payload 原样透传（不折叠、不注入状态卡）。",
+        parameters: {
+          on: { type: "boolean", description: "要设置的目标状态；不传则只查询。" },
+        },
+        output: {
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              enabled: { type: "boolean", required: true, description: "当前（含本次修改后）的开关状态。" },
+              changed: { type: "boolean", required: true, description: "本次是否发生了状态变更。" },
+              path: { type: "string", required: true, description: "状态文件路径。" },
+              text: { type: "string", required: true, description: "人类可读摘要。" },
+            },
+          },
+          render: (_a, v) => [{ type: "text", text: v.text }],
+        },
+        execute: async (args) => {
+          const before = readState().enabled;
+          const want = args && typeof args.on === "boolean" ? args.on : before;
+          const changed = want !== before;
+          const r = changed ? writeState({ enabled: want, by: "gsa_switch" }) : { ok: true, state: readState() };
+          const now = r.state.enabled;
+          return {
+            enabled: now,
+            changed,
+            path: STATE_FILE,
+            text: changed
+              ? `GSA 已${now ? "开启" : "关闭"}（写入 ${STATE_FILE}），**下一轮生效**。`
+                + (now ? "" : " 关闭后 payload 原样透传：不折叠、不注入状态卡。")
+              : `GSA 当前${now ? "开启" : "关闭"}（未变更）。状态文件 ${STATE_FILE}`,
+          };
+        },
+      }));
+      logger?.info?.("gsa-egress: registered tool gsa_switch");
+    } catch (e) {
+      logger?.warn?.(`gsa-egress: gsa_switch 工具注册失败（不影响路由）: ${String((e && e.message) || e)}`);
+    }
+  }
 
   logger?.info?.(
     `gsa-egress: registered route "${ROUTE}" ` +
