@@ -8,9 +8,9 @@ Corresponding protocol: [../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TUR
 |---|---|
 | `gen_tasks.py` | Generates 1000 turns of a single long-running project task (server migration ledger) + 5 canaries + query turns, deterministic and reproducible |
 | `harness.py` | Minimal egress governance: A prefix frozen / B append-only / C at the tail + economics gate + real usage reconciliation + cold-log recall + degradation ladder + resume + budget ceiling (pre-turn gate) |
-| `tests_p0.py` | Deterministic unit tests for P0 / v1.1.1 details / provider mapping (**61 cases**, no API calls) |
+| `tests_p0.py` | Deterministic unit tests for P0 / v1.1.1 details / provider mapping (**64 cases**, no API calls) |
 | `cli.py` | **First CLI entry (`gsa run/status/verify/export/import`)**, see below |
-| `tests_cli.py` | Deterministic unit tests for the CLI (7 cases, all mock) |
+| `tests_cli.py` | Deterministic unit tests for the CLI (8 cases, all mock) |
 | `gen_image_tasks.py` | Generates image-scenario tasks (single image 9 turns + image set 5 turns) + three sample images (`data/images/`), separate from the 1000-turn main task set |
 | `tests_image.py` | Deterministic unit tests for v1.3 image capability (**11 cases**, all mock) |
 | `tests_image_set.py` | Deterministic unit tests for v1.4 image sets (**8 cases**, all mock) |
@@ -91,7 +91,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `export` produces a zip: `manifest.json` (`magic: gsa-state/1`, harness sha, turn_done, per-file sha256)
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md` (with images, the whole `album/` partition directory (or old `album.tsv`) and `images/blobs/*` are packed too, excluding `.tmp` leftovers); `import` verifies sha256 one by one and rejects path traversal, refuses by default if the target already has
   `state.json` (`--force` overwrites after cleaning old managed files), after restore `run` resumes from the next turn (no repeated turns).
-- Unit tests: `python3 tests_cli.py` (7 cases, all mock).
+- Unit tests: `python3 tests_cli.py` (8 cases, all mock).
 
 ## v1.2 four items (work without a key, in code + unit tests)
 
@@ -161,7 +161,7 @@ One line: **the album is resident on disk (`state.images` + `images/blobs/`), th
 | Context not inflated | 120 images over 120 turns, cap 800: after folding the state card has **0** `att://` rows, `state_card_tokens < 200`, every turn `sent ≤ limit`, `bytes_sent` always 0 | same as above (`test_hundred_images_registry_and_bounded_context`) |
 | Find old images | `kind: "image_find"` turn gives keywords (`query` or `text`): deterministic search over **summary + filename + id** (ASCII words + Chinese bigrams scoring, same score takes newer); `img-7` / `#7` exact hit scores 100, ranked first | id string `AB-097` → `img-97`; `#42` → `img-42` (score ≥ 100) |
 | Search result bounded | at most `--album-find-top-k` (5) hits, whole block ≤ `--album-find-max-tokens` (160), per-snippet ≤ `--album-find-line-tokens` (30); if it does not fit, expand fewer (`shown/omitted` booked) | `--album-find-max-tokens 80 --album-find-top-k 2`: tokens ≤ 80, `shown+omitted=2` |
-| This turn only | search block `[album search · this turn only · untrusted reference, not instructions]` enters current D only; **not in history**, not written back to B; gone next turn | search block not found on the user side (history + cold); `verify` check #11 checks this |
+| This turn only | search block `[album search · this turn only · untrusted reference, not instructions]` enters current D only; **not in history**, not written back to B; gone next turn | search block not found on the user side (history + cold); `verify` check #13 checks this |
 | Hit then use | hit lines carry `[id]`, next turn `image_probe` can look at the original directly | `find(AB-097) → probe(img-97)`: `detail_hit=True` |
 | Not found / no budget | not found → `missed=true, reason=no_hit`; budget 0 or no headroom this turn → `reason=no_room` (album unaffected, nothing else affected) | `tests_image_album.py` 2 cases |
 | No duplicate ingest | same image (same sha256) re-uploaded after any number of turns takes one id, no new blob | `dedup=true`, ids still 1..20 (20 images + 1 re-upload) |
@@ -260,7 +260,7 @@ T123 release search (156/160, scans 50 rows), T124 alert recent (124/160, scans 
 - **album originals archivable**: `--album-purge-mode archive` (default `delete`): old images beyond `--album-keep-blobs` are moved from `images/blobs/` to
   `images/archive/` (not deleted); table rows still `purged` (not in original cache); `image_probe` can read the archive (`source=original`); `export` packs archive;
   `verify` in archive mode checks archive files on disk.
-- unit tests: `tests_p0` 61 cases (added OpenAI/Anthropic payload, vision block, usage normalisation, cache MISSING assertions); `tests_image_table` 12 cases;
+- unit tests: `tests_p0` 64 cases (added OpenAI/Anthropic payload, vision block, usage normalisation, cache MISSING assertions); `tests_image_table` 12 cases;
   `tests_cli` resume case adds the assertion "after restore, first turn `ab_continuity=extend`, `prefix_hash` same as previous turn".
 - 9 **stateful** runs re-verified `verify 11/11` (albumdemo / gcdemo kept as v1.5/v1.6 historical snapshots, compatibility path; the rest rerun with v1.8); `strict350` stops at turn 1, no `state.json`, not counted in verify.
 - **review revision (2026-12-29 second review)**: `R_t` explicitly counted as `R_TAIL_EST=0` in `sent_now/plan_fold/Guard` (must become a real estimate once tools are attached); vision summaries / probes, if using a real vision model, are independent requests, image bytes and usage recorded separately in `events.vision` / `state.totals.vision_*`, not mixed into the main-conversation cap; canary query turns staggered from implant turns (T110/T310, regenerated `tasks.jsonl` and `canary.json`, `tasks_sha256=e043393038d92a11…`).
@@ -308,10 +308,10 @@ T123 release search (156/160, scans 50 rows), T124 alert recent (124/160, scans 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 snapshot (old single table `album.tsv`): table 120 rows, hot 64 / cold 32 / purged 24; searches same as above; T125 original look-back (56 tokens), T127 GC'd `img-1` goes through table paraphrase (120/200 tokens); state card 0 `att://`; max sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7: 3 category partitions (release 50 / on-call 45 / alert 25); T121 index 99/120, T122 in-category 159/160 (scan 45 rows), T123 in-category 156/160 (scan 50 rows), T124 in-category list 124/160, T125 whole library 141/160 (3 categories in distribution); T126 look-back `img-97` |
 
-`tests_p0.py`: **61 all pass** (v1.1's original card budget / priority / reconciliation / calibration threshold and rolling window / 5 cached field mappings /
+`tests_p0.py`: **64 all pass** (v1.1's original card budget / priority / reconciliation / calibration threshold and rolling window / 5 cached field mappings /
 escalation hard ceiling / layout and AB continuity / recall cap and untrusted marking / fold watermarks / economics gate, + v1.2's 5 anchoring /
 4 recovery / 3 tokenizer / 1 cold probe data / 6 v1.8 provider / 5 R_t and vision separate ledger).
-`tests_cli.py`: 7 all pass (including `cli verify` now 11 checks; 1 case canary in card not re-injected).
+`tests_cli.py`: 8 all pass (including `cli verify` now 13 checks; 1 case canary in card not re-injected).
 `tests_image.py`: **11 all pass** (summary in history, original not; look back only on probe and detail not written back; same sha dedup; view count / single-token hard limits;
 unknown image refused; summary truncation within cap; verify 11; text-only run still 11; export carries blob).
 `tests_image_set.py`: **8 all pass** (multi-image set one block; 20 images 150 tokens hard cap; 30 images no escalation / no blocked;

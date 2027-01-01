@@ -1,0 +1,5 @@
+# GSA 出口治理插件。只把自己注册成一个 Loader 条目，不发布 service。
+# 真正的行为在 lib 的 apply 里：注册 gsa-* 路由的 LlmAdapter。
+- insert:
+    - id: '@local/gsa-egress'
+      name: '@local/gsa-egress'

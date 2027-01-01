@@ -1,0 +1,27 @@
+{
+  "name": "@local/gsa-egress",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GSA 出口治理插件：注册 gsa-* provider 路由，继承 PiAiAdapter，在 stream() 里对 payload 做 A→B→D→C 重排、折叠裁剪与状态卡懒注入。协议层与映射层全部复用 @deepseek-ai/dsh-llm-pi-ai，本包只写 transform。",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "gsaTransform.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-llm-pi-ai": "file:/opt/dshapp/runtime/node_modules/@deepseek-ai/dsh-llm-pi-ai"
+  }
+}

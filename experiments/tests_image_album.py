@@ -238,7 +238,7 @@ def test_verify_flags_album_tampering():
 
 
 def test_export_import_keeps_album_and_blobs():
-    """状态包导出/导入后：图库编号、摘要、原图 blob、检索事件都还在，verify 11/11。"""
+    """状态包导出/导入后：图库编号、摘要、原图 blob、检索事件都还在，verify 13/13。"""
     with tempfile.TemporaryDirectory() as td:
         extra = [{"kind": "image_find", "query": "AB-010", "text": "找 AB-010。"}]
         tp, imgs, n = make_album(td, 12, extra)

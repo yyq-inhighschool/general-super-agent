@@ -8,9 +8,9 @@
 |---|---|
 | `gen_tasks.py` | 1000ターン単一長期プロジェクトタスク（サーバ移行台帳）+ カナリア 5 本 + 問い合わせターンを決定的・再現可能に生成 |
 | `harness.py` | 最小出口治理：A プレフィックス凍結 / B 追記のみ / C を末尾 + 経済ゲート + 実 usage 照合 + コールドログ回顧 + 降格階段 + 断点再開 + 予算上限（ターン前ゲート） |
-| `tests_p0.py` | P0 / v1.1.1 細目 / provider マッピングの決定的単体テスト（**61 条**、API 呼び出しなし） |
+| `tests_p0.py` | P0 / v1.1.1 細目 / provider マッピングの決定的単体テスト（**64 条**、API 呼び出しなし） |
 | `cli.py` | **第 1 版 CLI 入口（`gsa run/status/verify/export/import`）**、次節参照 |
-| `tests_cli.py` | CLI の決定的単体テスト（7 条、すべて mock） |
+| `tests_cli.py` | CLI の決定的単体テスト（8 条、すべて mock） |
 | `gen_image_tasks.py` | 画像シーンタスク（単画像 9 ターン + 画像セット 5 ターン）+ 3 枚の模式図（`data/images/`）を生成、1000ターン主タスク集とは別 |
 | `tests_image.py` | v1.3 画像能力の決定的単体テスト（**11 条**、すべて mock） |
 | `tests_image_set.py` | v1.4 画像セットの決定的単体テスト（**8 条**、すべて mock） |
@@ -91,7 +91,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `export` は zip を生成：`manifest.json`（`magic: gsa-state/1`、harness sha、turn_done、各ファイル sha256）
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`（画像があれば `album/` パーティションディレクトリ全体（または旧 `album.tsv`）と `images/blobs/*` を一緒に梱包、`.tmp` 残骸は除外）；`import` は sha256 を 1 つずつ検証しパストラバーサルを拒否、対象に既に
   `state.json` があれば既定で拒否（`--force` は旧管理ファイルを掃除して上書き）、復元後 `run` は次のターンから再開可能（実施済みターンを繰り返さない）。
-- 単体テスト：`python3 tests_cli.py`（7 条、すべて mock）。
+- 単体テスト：`python3 tests_cli.py`（8 条、すべて mock）。
 
 ## v1.2 の四つ（key なしでも実装可能、コード + 単体テスト済み）
 
@@ -260,7 +260,7 @@ T123 リリース検索（156/160、50 行走査）、T124 アラート最近（
 - **アルバム原図をアーカイブ可能**：`--album-purge-mode archive`（既定 `delete`）：`--album-keep-blobs` を超えた旧図を `images/blobs/` から
   `images/archive/` に移動（削除しない）；表行は `purged` のまま（原図キャッシュ外）；`image_probe` はアーカイブを読める（`source=original`）；`export` は archive を梱包；
   `verify` は archive モードでアーカイブファイルがディスクにあるか確認。
-- 単体テスト：`tests_p0` 61 条（OpenAI/Anthropic payload、vision block、usage 正規化、cache MISSING アサーション追加）；`tests_image_table` 12 条；
+- 単体テスト：`tests_p0` 64 条（OpenAI/Anthropic payload、vision block、usage 正規化、cache MISSING アサーション追加）；`tests_image_table` 12 条；
   `tests_cli` 再開ケースに「復元後初ターン `ab_continuity=extend`、`prefix_hash` が前ターンと一致」アサーション追加。
 - 9 個の**状態付き** run を再検証 `verify 11/11`（albumdemo / gcdemo は v1.5/v1.6 歴史スナップショットとして保持、互換経路；他は v1.8 で再実行）；`strict350` は第 1 ターン即停止、`state.json` なし、verify に計上しない。
 - **レビュー改訂（2026-12-29 二次レビュー）**：`R_t` を `R_TAIL_EST=0` で明示的に `sent_now/plan_fold/Guard` に計上（ツール接続後は実推定に変更必須）；視覚要約 / probe が実視覚モデルを通る場合は独立リクエストで、画像バイトと usage は別記 `events.vision` / `state.totals.vision_*`、メイン対話 cap に混ぜない；カナリア問い合わせターンを埋め込みターンからずらす（T110/T310、`tasks.jsonl` と `canary.json` 再生成、`tasks_sha256=e043393038d92a11…`）。
@@ -308,10 +308,10 @@ T123 リリース検索（156/160、50 行走査）、T124 アラート最近（
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 スナップショット（旧単一表 `album.tsv`）：表 120 行、ホット 64 / コールド 32 / purged 24；検索同上；T125 原図回顧（56 tokens）、T127 GC 済み `img-1` は表転述（120/200 tokens）；カード `att://` 0 条；最大 sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7：3 分類パーティション（リリース 50 / 当直 45 / アラート 25）；T121 目録 99/120、T122 分類内 159/160（45 行走査）、T123 分類内 156/160（50 行走査）、T124 分類内リスト 124/160、T125 全庫 141/160（分布 3 分類）；T126 `img-97` 回顧 |
 
-`tests_p0.py`：**61 条すべて通過**（v1.1 の既存カード予算 / 優先度 / 照合 / 校正閾値とローリング窓 / キャッシュフィールド 5 種マッピング /
+`tests_p0.py`：**64 条すべて通過**（v1.1 の既存カード予算 / 優先度 / 照合 / 校正閾値とローリング窓 / キャッシュフィールド 5 種マッピング /
 昇格ハードトップ / layout と AB 連続性 / 回顧上限と untrusted 表示 / 折り水位 / 経済ゲート、+ v1.2 アンカー 5 条 /
 復旧 4 条 / トークナイザ 3 条 / コールド probe データ 1 条 / v1.8 provider 6 条 / R_t と視覚独立勘定 5 条）。
-`tests_cli.py`：7 条すべて通過（`cli verify` の 11 条検査を含む；カナリアが既にカード内なら再注入しない 1 条）。
+`tests_cli.py`：8 条すべて通過（`cli verify` の 13 条検査を含む；カナリアが既にカード内なら再注入しない 1 条）。
 `tests_image.py`：**11 条すべて通過**（要約が history に、原図は入らない；probe のみ回顧し精読は書き戻さない；同 sha 重複排除；回顧回数/1 回 token ハード制限；
 未知画像拒否；要約切り詰め上限内；verify 11 条；純テキスト run も 11 条；エクスポートが blob を持つ）。
 `tests_image_set.py`：**8 条すべて通過**（複数画像を 1 ブロックに；20 枚 150 tokens ハード上限；30 枚で昇格/blocked なし；

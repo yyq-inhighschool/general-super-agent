@@ -188,6 +188,7 @@ CACHED_PATHS = [
     ("cached_tokens", ("cached_tokens",)),
 ]
 PROVIDERS = ("mock", "openai", "anthropic")
+MAX_OUTPUT = 256              # 由 --max-output 覆盖；默认与历史快照一致
 OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-4-5"
 ANTHROPIC_VERSION = "2023-06-01"
@@ -424,6 +425,18 @@ class Cold:
         return bool(self.search(fact))
 
 
+_MD_NOISE = re.compile(r"[`*_~\[\]()（）【】\s]+")
+
+def _strip_md(s):
+    """比对前去掉 markdown 格式符与空白。
+
+    实测假阴性（2026-01-01 体检 P1）：fact="备份根目录 /srv/backup-2026Q4"，
+    模型答 "备份根目录 `/srv/backup-2026Q4`（T1 约定）" —— 一个反引号就让
+    `fact in reply` 变 False，导致 real450 T110/T310 全部记成没答对。
+    """
+    return _MD_NOISE.sub("", s or "")
+
+
 def priority(line):
     """状态卡裁剪优先级：1 未决阻塞 > 2 路径/ID/数字 > 3 最近变更 > 4 叙述。"""
     if re.search(r"阻塞|未决|待办|TODO|blocker", line):
@@ -480,7 +493,7 @@ def render_pointer(card) -> str:
     # ⚠️ 不要写"用 recall 取回" —— harness 没有 recall 工具，
     # 回查是 probe 轮**自动**注入的。指使模型去调工具会得到 unknown tool。
     return (f"【状态卡·懒注入】已归档 {len(card)} 条事实（hash={h}），本轮不随附。"
-            f"被问到具体条目而未随附时，直接答「未随附」，不要臆造。")
+            f"已随附或已回查的内容按其作答；确实没有的才答「未随附」，不要臆造。")
 
 def render_card(card) -> str:
     if not card:
@@ -1274,14 +1287,16 @@ def openai_compat_overrides(payload):
     return payload
 
 
-def anthropic_payload(model, system_prompt, history, user_tail, max_tokens=256):
+def anthropic_payload(model, system_prompt, history, user_tail, max_tokens=None):
     """Anthropic Messages API 请求体：system 单列（不放进 messages）；history 逐条转 content block；
     单条 user 尾部消息放 D + C；temperature=0；max_tokens 必填。"""
     msgs = []
     for m in history:
         msgs.append({"role": m["role"], "content": [{"type": "text", "text": m["text"]}]})
     msgs.append({"role": "user", "content": [{"type": "text", "text": user_tail}]})
-    return {"model": model, "max_tokens": max_tokens, "temperature": 0,
+    return {"model": model,
+            "max_tokens": MAX_OUTPUT if max_tokens is None else max_tokens,
+            "temperature": 0,
             "system": [{"type": "text", "text": system_prompt}], "messages": msgs}
 
 
@@ -1436,9 +1451,10 @@ def call_mock(user_text, sent_tokens, kind, probe_ids=None, injected=None, known
             "cached_field": None, "cache_fields_seen": [], "usage_keys": []}
 
 
-def openai_payload(model, msgs, max_tokens=256):
+def openai_payload(model, msgs, max_tokens=None):
     """OpenAI Chat Completions 请求体（平台差异用 openai_compat_overrides 的环境变量调）。"""
-    return {"model": model, "messages": msgs, "temperature": 0, "max_tokens": max_tokens}
+    return {"model": model, "messages": msgs, "temperature": 0,
+            "max_tokens": MAX_OUTPUT if max_tokens is None else max_tokens}
 
 
 def call_llm(user_text, system_prompt, history, card, max_retries=2, provider="openai"):
@@ -1822,6 +1838,10 @@ def main():
     ap.add_argument("--cap", type=int, default=CAP_DEFAULT)
     ap.add_argument("--out", default="runs/smoke10")
     ap.add_argument("--provider", choices=list(PROVIDERS), default="mock")
+    ap.add_argument("--max-output", type=int, default=256,
+                    help="单次请求 max_tokens。默认 256（与历史快照可比）。"
+                         "实测约 6% 的回答会顶到上限被截断（real450 25/450、lazy4 13/200），"
+                         "需要完整答案时调大（如 1024）。")
     ap.add_argument("--card-mode", choices=["inline", "lazy"], default="inline",
                     help="状态卡注入方式：inline=每轮全量发（现状）；lazy=只发指针，内容靠 recall 取回。"
                          "懒注入不要求卡内容静态，只要求按需可取回（450 轮冷回查已验证）。")
@@ -1916,6 +1936,9 @@ def main():
     global CARD_MODE
     CARD_MODE = a.card_mode
     st["card_mode"] = a.card_mode
+    global MAX_OUTPUT
+    MAX_OUTPUT = a.max_output
+    st["max_output"] = a.max_output
     recovered = writer.recover(st)
     run_epoch = int(st.get("run_epoch") or 0) + 1      # 每次进程启动 +1；只在该轮真提交后落盘
     if a.cap_hard_max:
@@ -2432,7 +2455,7 @@ def main():
                     "in_cold": cold.has_fact(fact),
                     "recalled": rec is not None,
                     "recall_pointer": rec["pointer"] if rec else None,
-                    "in_answer": bool(fact and fact in reply),
+                    "in_answer": bool(fact and _strip_md(fact) in _strip_md(reply)),
                 }
 
         if img_ev.get("album"):

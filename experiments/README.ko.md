@@ -8,9 +8,9 @@
 |---|---|
 | `gen_tasks.py` | 1000턴 단일 장기 프로젝트 작업(서버 마이그레이션 대장) + 카나리아 5개 + 조회 턴을 결정적·재현 가능하게 생성 |
 | `harness.py` | 최소 출구 관리: A 프리픽스 동결 / B 추가만 / C를 꼬리 + 경제 게이트 + 실제 usage 대조 + 콜드 로그 회고 + 강등 계단 + 중단점 재개 + 예산 상한(턴 전 게이트) |
-| `tests_p0.py` | P0 / v1.1.1 세부 / provider 매핑의 결정적 단위 테스트(**61조**, API 호출 없음) |
+| `tests_p0.py` | P0 / v1.1.1 세부 / provider 매핑의 결정적 단위 테스트(**64조**, API 호출 없음) |
 | `cli.py` | **제1판 CLI 진입점(`gsa run/status/verify/export/import`)**, 아래 절 참조 |
-| `tests_cli.py` | CLI의 결정적 단위 테스트(7조, 모두 mock) |
+| `tests_cli.py` | CLI의 결정적 단위 테스트(8조, 모두 mock) |
 | `gen_image_tasks.py` | 이미지 시나리오 작업(단일 이미지 9턴 + 이미지 세트 5턴) + 3장의 모식도(`data/images/`) 생성, 1000턴 주 작업 세트와 분리 |
 | `tests_image.py` | v1.3 이미지 능력의 결정적 단위 테스트(**11조**, 모두 mock) |
 | `tests_image_set.py` | v1.4 이미지 세트의 결정적 단위 테스트(**8조**, 모두 mock) |
@@ -91,7 +91,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `export`는 zip 생성: `manifest.json`(`magic: gsa-state/1`, harness sha, turn_done, 각 파일 sha256)
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md`(이미지 있으면 `album/` 파티션 디렉터리 전체(또는 구 `album.tsv`)와 `images/blobs/*` 함께 패키징, `.tmp` 잔여물 제외); `import`는 sha256을 하나씩 검증하고 경로 탐색을 거부, 대상에 이미
   `state.json`이 있으면 기본 거부(`--force`는 기존 관리 파일을 정리한 뒤 덮어씀), 복구 후 `run`은 다음 턴부터 재개 가능(이미 한 턴 반복 안 함).
-- 단위 테스트: `python3 tests_cli.py`(7조, 모두 mock).
+- 단위 테스트: `python3 tests_cli.py`(8조, 모두 mock).
 
 ## v1.2 네 가지(key 없이도 구현 가능, 코드 + 단위 테스트 완료)
 
@@ -260,7 +260,7 @@ T123 릴리스 검색(156/160, 50행 스캔), T124 알림 최근(124/160, 25행 
 - **앨범 원본 아카이브 가능**: `--album-purge-mode archive`(기본 `delete`): `--album-keep-blobs`를 넘은 오래된 이미지를 `images/blobs/`에서
   `images/archive/`로 이동(삭제 안 함); 표 행은 `purged` 유지(원본 캐시 밖); `image_probe`가 아카이브 읽기 가능(`source=original`); `export`가 archive 패키징;
   `verify`는 archive 모드에서 아카이브 파일 디스크 존재 확인.
-- 단위 테스트: `tests_p0` 61조(OpenAI/Anthropic payload, vision block, usage 정규화, cache MISSING 단언 추가); `tests_image_table` 12조;
+- 단위 테스트: `tests_p0` 64조(OpenAI/Anthropic payload, vision block, usage 정규화, cache MISSING 단언 추가); `tests_image_table` 12조;
   `tests_cli` 재개 케이스에 「복구 후 첫 턴 `ab_continuity=extend`, `prefix_hash`가 전 턴과 일치」 단언 추가.
 - 상태가 있는 run 9개 재검증 `verify 11/11`(albumdemo / gcdemo는 v1.5/v1.6 역사 스냅샷으로 보존, 호환 경로; 나머지는 v1.8로 재실행); `strict350`은 제1턴 즉시 정지, `state.json` 없음, verify 미포함.
 - **리뷰 개정(2026-12-29 2차 리뷰)**: `R_t`를 `R_TAIL_EST=0`으로 명시적으로 `sent_now/plan_fold/Guard`에 계상(도구 연결 후 실제 추정으로 변경 필수); 시각 요약 / probe가 실제 시각 모델을 통하면 독립 요청으로 이미지 바이트와 usage를 별도 기록 `events.vision` / `state.totals.vision_*`, 메인 대화 cap에 안 섞음; 카나리아 조회 턴을 심기 턴에서 어긋나게(T110/T310, `tasks.jsonl`과 `canary.json` 재생성, `tasks_sha256=e043393038d92a11…`).
@@ -308,10 +308,10 @@ T123 릴리스 검색(156/160, 50행 스캔), T124 알림 최근(124/160, 25행 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 스냅샷(구 단일 표 `album.tsv`): 표 120행, 핫 64 / 콜드 32 / purged 24; 검색 동일; T125 원본 회고(56 tokens), T127 GC 완료 `img-1`은 표 전달(120/200 tokens); 카드 `att://` 0조; 최대 sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7: 3분류 파티션(릴리스 50 / 당직 45 / 알림 25); T121 목록 99/120, T122 분류 내 159/160(45행 스캔), T123 분류 내 156/160(50행 스캔), T124 분류 내 목록 124/160, T125 전체 141/160(분포 3분류); T126 `img-97` 회고 |
 
-`tests_p0.py`: **61조 모두 통과**(v1.1 기존 카드 예산 / 우선순위 / 대조 / 보정 임계값과 롤링 창 / 캐시 필드 5종 매핑 /
+`tests_p0.py`: **64조 모두 통과**(v1.1 기존 카드 예산 / 우선순위 / 대조 / 보정 임계값과 롤링 창 / 캐시 필드 5종 매핑 /
 승격 하드톱 / layout과 AB 연속성 / 회고 상한과 untrusted 표시 / 접기 수위 / 경제 게이트, + v1.2 고정 5조 /
 복구 4조 / 토크나이저 3조 / 콜드 probe 데이터 1조 / v1.8 provider 6조 / R_t와 시각 독립 장부 5조).
-`tests_cli.py`: 7조 모두 통과(`cli verify` 11조 검사 포함; 카나리아가 이미 카드 내면 재주입 안 함 1조).
+`tests_cli.py`: 8조 모두 통과(`cli verify` 13조 검사 포함; 카나리아가 이미 카드 내면 재주입 안 함 1조).
 `tests_image.py`: **11조 모두 통과**(요약 history 진입, 원본 미진입; probe만 회고하고 정독 미기록; 동 sha 중복 제거; 회고 횟수/1회 token 하드 제한;
 미지 이미지 거부; 요약 절단 상한 이내; verify 11조; 순수 텍스트 run도 11조; 내보내기 blob 포함).
 `tests_image_set.py`: **8조 모두 통과**(다중 이미지 한 블록; 20장 150 tokens 하드 상한; 30장 승격/blocked 없음;

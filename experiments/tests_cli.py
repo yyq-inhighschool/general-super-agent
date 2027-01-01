@@ -52,14 +52,14 @@ def _assert_block_and_injection_budget():
         evs = [json.loads(l) for l in open(os.path.join(run, "events.jsonl"), encoding="utf-8")]
         assert st["turn_done"] == 1 and sum(1 for e in evs if H.is_block_event(e)) == 1
         assert H.is_block_event(evs[-1]) and evs[-1]["conversation_id"] and evs[-1]["provider"] == "mock"
-        assert "11/11 通过" in cli("verify", "--run", run).stdout
+        assert "13/13 通过" in cli("verify", "--run", run).stdout
         cli("run", "--tasks", os.path.join(tdir, "tasks.jsonl"), "--turns", "2",
             "--cap", "1000", "--cap-hard-max", "8000", "--degrade", "trim_card,escalate_cap",
             "--out", run, "--provider", "mock")
         st = json.load(open(os.path.join(run, "state.json"), encoding="utf-8"))
         evs = [json.loads(l) for l in open(os.path.join(run, "events.jsonl"), encoding="utf-8")]
         assert st["turn_done"] == 2 and sum(1 for e in evs if H.is_block_event(e)) == 1
-        assert "11/11 通过" in cli("verify", "--run", run).stdout
+        assert "13/13 通过" in cli("verify", "--run", run).stdout
     with tempfile.TemporaryDirectory() as td:
         run = os.path.join(td, "run")
         cli("run", "--tasks", os.path.join(HERE, "data", "image_tasks.jsonl"), "--turns", "7",
@@ -75,12 +75,13 @@ def test_verify_passes_on_fresh_mock_run():
     with tempfile.TemporaryDirectory() as td:
         run = make_run(os.path.join(td, "run1"), 6)
         p = cli("verify", "--run", run)
-        assert "11/11 通过" in p.stdout, p.stdout
+        assert "13/13 通过" in p.stdout, p.stdout
         # cold.jsonl 多出未提交行必须被 verify 抓住
         with open(os.path.join(run, "cold.jsonl"), "a", encoding="utf-8") as f:
             f.write('{"turn": 6, "ghost": true}\n')
         p = cli("verify", "--run", run, check=False)
-        assert "10/11 通过" in p.stdout and "cold=" in p.stdout, p.stdout
+        # 加 ghost 行后：13 条里挂 1 条 → 12/13（原为 10/11，随检查项 11→13 同步）
+        assert "12/13 通过" in p.stdout and "cold=" in p.stdout, p.stdout
     _assert_block_and_injection_budget()
 
 
@@ -121,7 +122,7 @@ def test_status_reads_progress():
         rcs_dead = [q.wait() for q in _spawn(race_dead)]
         # 死锁必须可回收：至少一个进程跑通（两个先后成功也算合法 —— 它们被锁串行化了）
         assert 0 in rcs_dead, ("死锁残留必须能被回收", rcs_dead)
-        assert "11/11 通过" in cli("verify", "--run", race_dead).stdout
+        assert "13/13 通过" in cli("verify", "--run", race_dead).stdout
         # 空锁文件（pid 未写完的历史竞态窗口）可按死锁回收，且不留 .pid 临时锁
         empty = os.path.join(td, "empty_lock")
         os.makedirs(empty)
@@ -191,7 +192,7 @@ def test_import_refuses_overwrite_without_force():
         assert "已恢复" in p.stdout, p.stdout
         assert not os.path.exists(os.path.join(r1, "album", "告警.tsv"))
         assert not os.path.exists(os.path.join(r1, "images", "blobs", "ghost.png"))
-        assert "11/11 通过" in cli("verify", "--run", r1).stdout
+        assert "13/13 通过" in cli("verify", "--run", r1).stdout
 
         # 状态包拒绝 manifest 路径穿越
         evil = os.path.join(td, "evil.zip")
@@ -293,14 +294,14 @@ def test_gsa_switch_off():
         assert len(st["history"]) == 2 * st["turn_done"], \
             ("纯 append-only 应无折叠", len(st["history"]), st["turn_done"])
         p_off = cli("verify", "--run", off, check=False)
-        assert p_off.returncode == 0 and "11/11" in p_off.stdout, p_off.stdout
+        assert p_off.returncode == 0 and "13/13" in p_off.stdout, p_off.stdout
 
         on = os.path.join(td, "on")
         cli(*common, "--out", on)                      # 默认 --gsa on
         st2 = json.load(open(os.path.join(on, "state.json"), encoding="utf-8"))
         assert st2["gsa_enabled"] is True, "默认必须 on，否则既有快照全不可比"
         p_on = cli("verify", "--run", on, check=False)
-        assert p_on.returncode == 0 and "11/11" in p_on.stdout, p_on.stdout
+        assert p_on.returncode == 0 and "13/13" in p_on.stdout, p_on.stdout
 
 
 if __name__ == "__main__":

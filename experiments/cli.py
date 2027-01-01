@@ -263,6 +263,28 @@ def cmd_verify(ns):
        and all(e.get("conversation_id") and e.get("provider") and e.get("reason") for e in blocks),
        "events=%d turn_done=%s cold=%d folds=%d blocks=%d bad_blocks=%s" % (
            len(evs), st.get("turn_done"), ncold, nfolds, len(blocks), bad_blocks[:5]))
+    # ── 补盲区（2026-01-01 外部体检 P0-2）：card_mode / 指针 / 回落 ──
+    cm = st.get("card_mode") or "inline"          # 老快照无此字段，按 inline 兼容
+    ck("card_mode 落盘且取值合法（缺失按 inline 兼容）",
+       cm in ("inline", "lazy"), "card_mode=%s" % cm)
+    try:
+        ptr = _H.render_pointer(["CANARY-A: 占位"])
+        ck("懒注入指针不与 recall 打架（须含「已随附或已回查」）",
+           "已随附或已回查" in ptr, ptr[:60])
+    except Exception as ex:                                    # noqa: BLE001
+        ck("懒注入指针不与 recall 打架（须含「已随附或已回查」）", False, str(ex))
+    if cm == "lazy":
+        bad_miss = []
+        for e in evs:
+            rc = e.get("recall") or {}
+            if not rc.get("called"):
+                continue
+            pr = e.get("probe") or {}
+            for cid in (rc.get("missed") or []):
+                if pr.get(cid, {}).get("in_state_card"):
+                    bad_miss.append((e.get("turn"), cid))
+        ck("lazy：卡里已有的事实不得 missed（回落到状态卡生效）",
+           not bad_miss, str(bad_miss[:5]))
     ck("turn 连续不重复", turns == list(range(1, len(turns) + 1)),
        "首尾 %s..%s" % (turns[:1], turns[-1:]))
     ck("每轮含 conversation_id 且一致",

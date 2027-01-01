@@ -1,2 +1,8 @@
 __pycache__/
 *.pyc
+
+# ── 可再生的原始实验流（跑一次就重新生成，不进仓库）──
+experiments/runs/*/events.jsonl
+experiments/runs/*/cold.jsonl
+experiments/runs_ablation/*/events.jsonl
+experiments/runs_ablation/*/cold.jsonl

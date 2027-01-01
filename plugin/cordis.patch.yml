@@ -1,0 +1,5 @@
+# GSA 出口探针（只读）。形态与 @local/mobile-pilot 的 cordis.patch.yml 一致：
+# 只把自己注册成一个 Loader 条目，不发布自己的 service。
+- insert:
+    - id: '@local/gsa-probe'
+      name: '@local/gsa-probe'

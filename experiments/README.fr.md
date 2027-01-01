@@ -8,9 +8,9 @@ Protocole correspondant : [../docs/THOUSAND_TURN_PROTOCOL.fr.md](../docs/THOUSAN
 |---|---|
 | `gen_tasks.py` | Génère 1000 tours de tâches d'un seul projet long terme (registre de migration de serveurs) + 5 canaris + tours de requête, déterministe et reproductible |
 | `harness.py` | Gouvernance minimale de sortie : gel du préfixe A / B en ajout seul / C en queue + porte économique + réconciliation de l'usage réel + rappel du journal froid + échelle de dégradation + reprise après coupure + plafond budgétaire (vanne pré-tour) |
-| `tests_p0.py` | Tests unitaires déterministes P0 / détails v1.1.1 / mapping provider (**61 tests**, sans appel API) |
+| `tests_p0.py` | Tests unitaires déterministes P0 / détails v1.1.1 / mapping provider (**64 tests**, sans appel API) |
 | `cli.py` | **Première version de l'entrée CLI (`gsa run/status/verify/export/import`)**, voir section suivante |
-| `tests_cli.py` | Tests unitaires déterministes du CLI (7 tests, tout en mock) |
+| `tests_cli.py` | Tests unitaires déterministes du CLI (8 tests, tout en mock) |
 | `gen_image_tasks.py` | Génère les tâches de scénario image (9 tours image unique + 5 tours ensemble d'images) + trois images schématiques (`data/images/`), séparées du jeu principal de 1000 tours |
 | `tests_image.py` | Tests unitaires déterministes de la capacité image v1.3 (**11 tests**, tout en mock) |
 | `tests_image_set.py` | Tests unitaires déterministes de l'ensemble d'images v1.4 (**8 tests**, tout en mock) |
@@ -81,7 +81,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 ```
 
 - Les paramètres de `run` sont identiques à ceux de `harness.py` (transmis tels quels), valables en mock comme en provider réel.
-- `verify` fait 11 contrôles de cohérence sur `events.jsonl` + `state.json` : nombre d'events = turn_done, lignes cold = folds, événements de blocage complets avec conversation/tour cohérents, tours continus,
+- `verify` fait 13 contrôles de cohérence sur `events.jsonl` + `state.json` : nombre d'events = turn_done, lignes cold = folds, événements de blocage complets avec conversation/tour cohérents, tours continus,
   conversation_id identique, `sent_tokens ≤ limit`, `rebuild` seulement aux tours de compaction, `cap_exceeded_by_real_usage=0`,
   `cached_tokens` non MISSING pour un provider réel, comptabilité AB complète (y compris le premier tour après redémarrage/import : extend et prefix_hash cohérent), ancrage de la carte d'état, images (résumé comptabilisé / original pas dans history / tokens de l'ensemble ≤ plafond et membres comptabilisés),
   galerie (numéros continus / chaque ligne a un cat / zone chaude ⊆ table et numéros cohérents / originaux hot+cold sur disque, originaux purged absents / zone chaude et originaux sous le plafond /
@@ -91,7 +91,7 @@ python3 cli.py import --from state.zip --to runs/me2                            
 - `export` produit un zip : `manifest.json` (`magic: gsa-state/1`, sha du harness, turn_done, sha256 de chaque fichier)
   + `state.json` / `cold.jsonl` / `events.jsonl` / `report.md` (s'il y a des images, tout le répertoire de partition `album/` (ou l'ancien `album.tsv`) et `images/blobs/*` sont empaquetés ensemble, en excluant les résidus `.tmp`) ; `import` vérifie chaque sha256 et rejette toute traversée de chemin, si la cible a déjà
   `state.json` il refuse par défaut (`--force` écrase après nettoyage des anciens fichiers gérés), après restauration `run` peut reprendre au tour suivant (sans refaire les tours déjà faits).
-- Tests unitaires : `python3 tests_cli.py` (7 tests, tout en mock).
+- Tests unitaires : `python3 tests_cli.py` (8 tests, tout en mock).
 
 ## Les quatre éléments v1.2 (réalisables même sans clé, déjà dans le code + tests)
 
@@ -308,10 +308,10 @@ T123 recherche publication (156/160, balaie 50 lignes), T124 récents alerte (12
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | instantané v1.6 (ancienne table unique `album.tsv`) : table 120 lignes, zone chaude 64 / froid 32 / purged 24 ; recherches idem ; T125 consultation original (56 tokens), T127 `img-1` déjà GC par transcription de table (120/200 tokens) ; carte 0 `att://` ; sent max 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7 : 3 partitions (publication 50 / garde 45 / alerte 25) ; T121 catalogue 99/120, T122 intra-classe 159/160 (balaie 45 lignes), T123 intra-classe 156/160 (balaie 50 lignes), T124 liste intra-classe 124/160, T125 globale 141/160 (distribution 3 classes) ; T126 consultation `img-97` |
 
-`tests_p0.py` : **61 tous passés** (budget de carte / priorité / réconciliation / seuil de calibrage et fenêtre glissante / 5 mappings de champ cache /
+`tests_p0.py` : **64 tous passés** (budget de carte / priorité / réconciliation / seuil de calibrage et fenêtre glissante / 5 mappings de champ cache /
 plafond dur de montée / disposition et continuité AB / plafond de rappel et marquage untrusted / niveau de pliage / porte économique, + v1.2 ancrage 5 /
 récupération 4 / tokenizer 3 / données probe froid 1 / v1.8 provider 6 / R_t et compte visuel indépendant 5).
-`tests_cli.py` : 7 tous passés (dont `cli verify` 11 contrôles maintenant ; 1 test canari déjà dans la carte non réinjecté).
+`tests_cli.py` : 8 tous passés (dont `cli verify` 13 contrôles maintenant ; 1 test canari déjà dans la carte non réinjecté).
 `tests_image.py` : **11 tous passés** (résumé dans history, original pas dedans ; consultation seulement en probe et lecture fine non réécrite ; déduplication par sha ; plafonds durs consultations/token par appel ;
 image inconnue refusée ; troncature du résumé sous plafond ; verify 11 points ; run texte pur toujours 11 points ; export avec blob).
 `tests_image_set.py` : **8 tous passés** (plusieurs images en un bloc ; 20 images plafond dur 150 tokens ; 30 images sans montée/sans blocked ;
