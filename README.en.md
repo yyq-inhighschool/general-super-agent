@@ -34,6 +34,7 @@ Externally, the user sees one continuous session; internally, every request sent
 | Formal definitions of egress layout, invariants, memory tiers, Fail-Closed | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.en.md) |
 | How the thousand-turn experiment is verified, what each version changed (Appendix A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.en.md) |
 | The runnable harness, unit tests, demo runs, parameters | [experiments/](experiments/) |
+| External benchmark adapter (LongMemEval, the 1500-question set benchmarked against billion-context) | [benchmarks/](benchmarks/) |
 | The image line (summary / image set / album / category partitions) | the "Where did your images go?" section below + protocol A.10–A.14 |
 | Point-by-point review comments and responses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.en.md) |
 | real50 pre-registered validation plan (external reference, three arms, pass gates) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.en.md) |
@@ -221,7 +222,7 @@ otherwise                                    → below_gate  (do not compact)
 - State card hard cap `min(cap·0.35, compactable space / 2)`, floor 80 tokens; the canary is never trimmed; the rest is filled in priority order `open blockers > paths/ids/numbers > recent changes > narrative`.
 - "Pre-send estimate" and "post-send truth" are split: `sent_tokens` is a local estimate, and `api_prompt_tokens` plus deviation from the API are recorded separately; `calib.max_ratio` adaptively tightens `limit` from the max deviation ratio in the recent window.
 
-> Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 132 unit tests (7 suites) and `verify 13/13` (lazy mode 14/14) on 24 stateful runs (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
+> Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 132 unit tests (7 suites) and `verify` passing on 34 of the 35 stateful runs (the 1 FAIL is a historical T10 defect in `real200_lazy`, which the check caught correctly) (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
 ### 3.4 Built-in compaction is not free: GSA manages the compaction spike
 
 Treating host built-in compaction as zero-cost truncation is wrong. A real compaction usually **feeds 100k–200k tokens of old history to a model in one shot to produce a summary**; the call itself is expensive and has three hard costs:
@@ -275,6 +276,7 @@ Information on adjacent implementations comes from their public docs and author-
 - live-compact's forced spill and refusal to switch on verification failure, and weave's transactional replacement with deterministic audit, also recover state; GSA's difference lies in outer-ring governance, not in being the only one able to recover.
 - billion-context also covers 20+ clients; the difference is integration method and compaction trigger, not breadth of coverage, and GSA's cross-host adapters are not built yet.
 - Images are currently the clearest differentiator, but no public information is available for the other three; do not infer that they lack it.
+- **There are closer external relatives out there (not implemented in this repository)**: CMV (arXiv:2602.22402, immutable JSONL snapshot DAG + Branch/Tree + three-phase pruning, self-reported 20% average reduction across 76 sessions), episodag (Git for AI Memory on SQLite+MCP), Memoria (MatrixOne CoW zero-copy snapshots). **"Snapshot nodes + temporary branches" is already a common pattern in 2026, not a design unique to GSA**; this repository's value lies only in writing the contract and the invariants clearly — the implementation is still zero. See [`provenance/2026-01-01-同类对照-节点与临时记忆.md`](provenance/2026-01-01-同类对照-节点与临时记忆.md).
 
 ### 3.6 The DSH plugin: connecting GSA to DeepSeek Harness (implemented 2026-01-01)
 
@@ -423,7 +425,50 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
    hit rate **93.5% vs 74.4%** — the mechanism is a **4× gap in miss volume** (44,768 vs 182,251), while a miss costs 50× a hit.
    **Both price structures point the same way.**
 
+**Gate before running**: `experiments/quota_guard.py` — scans `runs/*/events.jsonl` to accumulate per-model tokens and compares against known free quotas; **an unknown quota is always rejected** (explicit `--limit` required to pass).
+Origin: ran Bailian's `glm-5.4` 1M free quota up to 113%; the overage had no payment method → account judged in arrears → all models locked.
+
 **Limits**: lazy n=4, B1 n=3 · single task set · **price structure ×2** (MiMo + MiniMax, same direction) · **models ×3** (MiMo / MiniMax / glm-5.4). Over 450 turns inline is **2.57×** more expensive than B1 (83.2% of the non-hits come from the state-card tail). **OpenRouter's free model is connected ($0), but the free tier is rate-limited (HTTP 429, daily request cap) and cannot sustain 200 turns; cross-price conclusions rest on the two structures MiMo + MiniMax.**
+
+**External benchmark (LongMemEval, the 1500-question set benchmarked against billion-context)** — details in [`benchmarks/longmemeval/`](benchmarks/longmemeval/) (the data is not committed, 15 MB, **HuggingFace direct access fails; download via the mirror `hf-mirror.com`**, commands are in that directory's README):
+
+| Phase | Scale | Result | Cost |
+|---|---|---|---|
+| ① pipeline smoke | 3 questions × 2 arms | 6/6 answered, −89% compaction; **GSA arm wrong on 2** | ¥0.12 |
+| ② three-arm comparison | 50 questions × 3 arms | **base 76% / gsa@12000 62% (−44% tok) / gsa@4000 52% (−85% tok)** | ≈¥1.7 |
+| ③ oracle full run | 500 questions | not run yet | ≈¥8.7 |
+| ④ standard `s` variant | 500 questions (115K tok each) | not run yet, **can be compared against external numbers** | ≈¥47 |
+
+> **Phase ② verdict: budget too tight + structural problem — both hold** (`4000→12000` accuracy +10pp;
+> `12000→base` still 14pp short). **The curve itself is the evidence**: compaction rate↑ → tokens↓ → accuracy↓.
+> ⚠️ Scoring is **coarse** (normalised substring + keywords ≥50%), the official `evaluate_qa.py` uses a GPT-4 judge,
+> **so these numbers cannot be compared side by side with billion-context's**.
+
+**Evidence and conclusion index** (detailed records beyond this README, all in [`provenance/`](provenance/)):
+
+| File | Contents |
+|---|---|
+| [`当前结论.md`](provenance/2026-01-01-当前结论.md) | measured-results master table · external wording · **two quota incidents** (§7 gate / §8 second incident, 846K burning through ¥1) |
+| [`价目表与成本口径.md`](provenance/2026-01-01-价目表与成本口径.md) | `100/2/200` unit prices · CNY conversion · recomputation script · 5 cost-metric gaps |
+| [`方差与测量修复.md`](provenance/2026-01-01-方差与测量修复.md) | same-configuration variance · **includes one "4× variance" correction** · three measurement fixes |
+| [`机制评估-内核未交付.md`](provenance/2026-01-01-机制评估-内核未交付.md) | **four structural problems pinned to line numbers** (an external review record, not this repository's conclusion) |
+| [`同类对照-节点与临时记忆.md`](provenance/2026-01-01-同类对照-节点与临时记忆.md) | CMV / episodag / Memoria — snapshot nodes + branches are already a common pattern |
+| [`harness哈希链补录.md`](provenance/2026-01-01-harness哈希链补录.md) | file hash ↔ git commit mapping |
+| [`README缺口清单-给WorkBuddy.md`](provenance/2026-01-01-README缺口清单-给WorkBuddy.md) | list of this README's gaps and contradictions |
+
+**Network reachability (affects reproduction)**:
+```
+CN reachable        DeepSeek · Tongyi/DashScope · Zhipu · Kimi · Doubao · Baichuan · StepFun · MiniMax · MiMo
+Abroad reachable    Anthropic · OpenRouter · Groq · Together
+Abroad unreachable  OpenAI · Google Gemini · Mistral · HuggingFace (worse still when EdgeVPN is down)
+```
+
+**Quota incidents (two, both caused by the AI overrunning)**:
+```
+#1    planning missed 326K of history → glm-5.4 ran to 1,125,922/1,000,000 (113%) → judged unpaid → all models locked out
+#2    the gate reported "quota unknown → allow" yet execution proceeded → deepseek-v4.1 had no free quota, 846K burned through the user's top-up ¥1 → locked out again
+fix   quota_guard.py: an unknown quota is always rejected, an explicit --limit is required; see the "gate before you run" paragraph above
+```
 
 ---
 
@@ -650,6 +695,8 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 
 **Implementation progress**
 - Boundary: the code is currently only the harness and CLI in `experiments/`; `src/` adapters, background summarisation, sub-agent protocol and golden set have not started; the tool tail `R_t` is a stub (`R_TAIL_EST=0`); `prefix_hash` hashes only SYSTEM + the tool table, not yet `model_profile` / `adapter_version`, so changing model does not trigger `prefix_changed`.
+- **The state card is a regex truncation, not a summary**: `fold_line` extracts "id XXX" patterns and, when it finds none, **truncates the original to its first 32 characters**. On highly regular **synthetic ledgers** of the `gen_tasks.py` kind ("id / path / port / numbers") this works; on real conversation — decisions, reasons, constraints, relationships — **a 32-character truncation cannot retain usable facts**. And all 132 unit tests plus the 1000 turns rest on **the same task generator** — **the evidence base for memory validity is far narrower than those numbers suggest**.
+- **The economics gate depends on a quantity that does not exist in reality**: `remaining = max(1, a.turns - turn)` takes the **total number of turns preset by the experiment**. Yet GSA's goal is "one session that lasts a lifetime" — **real use has no known end point, so this gate cannot be computed in production**. Also `--cache-discount` default `0.1` and the measured price-list `r = 2/100 = 0.02` are not the same metric; `R_TAIL_EST = 0` means the tool tail is still a stub, and once it is wired in the budget chain has to be recomputed.
 - How it is handled now: contract §11 / §12 keep plan and status separate; `verify` only checks ledger consistency of existing runs, not feature completeness.
 
 **External coexistence**

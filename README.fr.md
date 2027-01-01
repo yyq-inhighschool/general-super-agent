@@ -34,6 +34,7 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 | Définition formelle de la sortie, des invariants, des niveaux de mémoire, du Fail-Closed | [docs/V1_CONTRACT.fr.md](docs/V1_CONTRACT.fr.md) |
 | Comment l'expérience des mille tours est vérifiée, ce que chaque version a changé (annexe A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.fr.md](docs/THOUSAND_TURN_PROTOCOL.fr.md) |
 | Harnais exécutable, tests unitaires, runs de démonstration, paramètres | [experiments/](experiments/) |
+| Adaptateurs de benchmark externe (LongMemEval, 1500 questions de référence face à billion-context) | [benchmarks/](benchmarks/) |
 | La ligne images (résumé / ensemble d'images / album / partitions par catégorie) | la section « Où sont passées vos images ? » ci-dessous + protocole A.10–A.14 |
 | Commentaires de relecture point par point et réponses (2026-12-29) | [docs/REVIEW-2026-12-29.fr.md](docs/REVIEW-2026-12-29.fr.md) |
 | Plan de validation pré-enregistré real50 (cas externe, trois bras, seuils) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.fr.md) |
@@ -221,7 +222,7 @@ sinon                                        → below_gate  (pas de compaction)
 - Plafond dur de la carte d'état : `min(cap·0.35, espace compactable / 2)`, plancher 80 tokens ; le canari n'est jamais tronqué ; le reste est rempli dans l'ordre de priorité `blocages ouverts > chemins/identifiants/nombres > changements récents > récit`.
 - « Estimation avant envoi » et « vérité après envoi » sont séparées : `sent_tokens` est une estimation locale, et `api_prompt_tokens` plus l'écart de l'API sont consignés à part ; `calib.max_ratio` resserre `limit` de façon adaptative selon le ratio d'écart maximal de la fenêtre récente.
 
-> État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 132 tests unitaires (7 suites) et `verify 13/13` (mode lazy 14/14) sur 24 runs avec état (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
+> État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 132 tests unitaires (7 suites) et `verify 34 réussis sur 35 runs avec état` (le seul FAIL est le défaut T10 historique de `real200_lazy`, correctement attrapé par le contrôle) (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
 ### 3.4 La compaction intégrée n'est pas gratuite : GSA gère le pic de compaction
 
 Traiter la compaction intégrée de l'hôte comme une troncature gratuite est faux. Une vraie compaction **envoie généralement 100k–200k tokens d'historique à un modèle en une fois pour produire un résumé** ; l'appel lui-même est coûteux et a trois coûts durs :
@@ -275,6 +276,7 @@ Les informations sur les implémentations voisines proviennent de leur documenta
 - L'écriture forcée sur disque et le refus de basculer de live-compact, ainsi que le remplacement transactionnel et l'audit déterministe de weave, permettent eux aussi de récupérer l'état ; la différence de GSA tient à la gouvernance de l'anneau extérieur, non au fait d'être le seul à pouvoir récupérer.
 - billion-context couvre également 20+ clients ; l'écart tient au mode de branchement et au déclenchement de la compaction, non à l'étendue de la couverture, et les adaptateurs multi-hôtes de GSA ne sont pas encore faits.
 - Les images sont aujourd'hui le point de différenciation le plus clair, mais aucune information publique n'est disponible pour les trois autres ; on ne peut pas en déduire qu'ils n'ont rien de comparable.
+- **Il existe des voisins encore plus proches (non implémentés dans ce dépôt)** : CMV (arXiv:2602.22402, DAG de snapshots JSONL immutables + Branch/Tree + élagage en trois phases, auto-mention de 76 sessions en −20% en moyenne), episodag (Git for AI Memory en SQLite+MCP), Memoria (snapshots copy-on-write sans copie chez MatrixOne). **« nœud de snapshot + branche temporaire » est en 2026 un motif commun, pas une conception propre à GSA** ; la valeur de ce dépôt est d'écrire clairement le contrat et les invariants, l'implémentation reste à zéro. Voir [`provenance/2026-01-01-同类对照-节点与临时记忆.md`](provenance/2026-01-01-同类对照-节点与临时记忆.md).
 
 ### 3.6 Plugin DSH : brancher GSA sur DeepSeek Harness (implémenté le 2026-01-01)
 
@@ -423,7 +425,50 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
    taux de touche **93.5% vs 74.4%** — le mécanisme, c'est un **écart de 4× sur le volume de manques** (44,768 vs 182,251), et un manque coûte 50× un touché.
    **Les deux structures tarifaires vont dans le même sens.**
 
+**Barrière avant exécution** : `experiments/quota_guard.py` — parcourt `runs/*/events.jsonl` pour accumuler les tokens par modèle et les compare aux quotas gratuits connus ; **un quota inconnu est toujours refusé** (passage explicite requis via `--limit`).
+Origine : le quota gratuit de 1 M de `glm-5.4` sur Bailian a été poussé à 113 % ; le dépassement sans moyen de paiement → compte en arriéré → tous les modèles verrouillés.
+
 **Restriction** : lazy n=4, B1 n=3 · jeu de tâches unique · **structure tarifaire ×2** (MiMo + MiniMax, même sens) · **modèles ×3** (MiMo / MiniMax / glm-5.4). Sur 450 tours, inline coûte **2.57×** plus cher que B1 (83.2% du surcoût vient de la queue de carte). **Le modèle gratuit d'OpenRouter est connecté ($0), mais la gratuité est limitée (HTTP 429, quota de requêtes quotidien) et ne tient pas 200 tours ; les conclusions cross-price reposent sur les deux structures MiMo + MiniMax.**
+
+**Benchmark externe (LongMemEval, 1500 questions de référence face à billion-context)** —— voir [`benchmarks/longmemeval/`](benchmarks/longmemeval/) (les données ne sont pas dans le dépôt, 15 MB, **HuggingFace en direct inaccessible, utiliser le miroir `hf-mirror.com` pour télécharger**, les commandes sont dans le README de ce répertoire) :
+
+| Phase | Échelle | Résultat | Coût |
+|---|---|---|---|
+| ① fumée du pipeline | 3 questions × 2 bras | 6/6 avec réponse, compaction −89% ; **le bras GSA se trompe 2 fois** | ¥0.12 |
+| ② comparaison à trois bras | 50 questions × 3 bras | **base 76% / gsa@12000 62% (−44% tok) / gsa@4000 52% (−85% tok)** | ≈¥1.7 |
+| ③ oracle complet | 500 questions | à lancer | ≈¥8.7 |
+| ④ variante standard `s` | 500 questions (115K tok par question) | à lancer, **comparable à l'extérieur** | ≈¥47 |
+
+> **Verdict de la phase ② : budget trop serré + problème structurel, les deux tiennent** (`4000→12000` +10pp de bonnes réponses ;
+> `12000→base` reste à 14pp). **La courbe elle-même est une preuve** : taux de compaction ↑ → tokens↓ → bonnes réponses ↓.
+> ⚠️ Le scoring est **grossier** (sous-chaîne normalisée + mots-clés≥50%), l'officiel `evaluate_qa.py` utilise un juge GPT-4,
+> **on ne peut pas comparer les chiffres avec billion-context**.
+
+**Index des preuves et des conclusions** (documentation détaillée hors README, tout dans [`provenance/`](provenance/)) :
+
+| Fichier | Contenu |
+|---|---|
+| [`当前结论.md`](provenance/2026-01-01-当前结论.md) | Tableau des mesures · ligne officielle · **deux incidents de quota** (la porte §7 / le 2e dépassement §8, 846K a cramé ¥1) |
+| [`价目表与成本口径.md`](provenance/2026-01-01-价目表与成本口径.md) | Prix unitaires `100/2/200` · conversion en yuan · script de recalcul · 5 lacunes de calibre de coût |
+| [`方差与测量修复.md`](provenance/2026-01-01-方差与测量修复.md) | Variances à configuration identique · **avec une correction d'une « variance ×4 »** · trois corrections de mesure |
+| [`机制评估-内核未交付.md`](provenance/2026-01-01-机制评估-内核未交付.md) | **quatre problèmes structurels pointés jusqu'au numéro de ligne** (revue externe archivée, pas la conclusion de ce dépôt) |
+| [`同类对照-节点与临时记忆.md`](provenance/2026-01-01-同类对照-节点与临时记忆.md) | CMV / episodag / Memoria —— nœud de snapshot + branche est déjà un motif commun |
+| [`harness哈希链补录.md`](provenance/2026-01-01-harness哈希链补录.md) | correspondance empreinte de fichier ↔ commit git |
+| [`README缺口清单-给WorkBuddy.md`](provenance/2026-01-01-README缺口清单-给WorkBuddy.md) | liste des lacunes et contradictions de ce README |
+
+**Accessibilité réseau (impacte la reproductibilité)** :
+```
+Depuis la Chine  DeepSeek · Tongyi/DashScope · Zhipu · Kimi · Doubao · Baichuan · StepFun · MiniMax · MiMo
+Étranger OK      Anthropic · OpenRouter · Groq · Together
+Étranger KO      OpenAI · Google Gemini · Mistral · HuggingFace (en plus : pire quand EdgeVPN tombe en panne)
+```
+
+**Incidents de quota (deux, tous dus à un dépassement par l'IA)** :
+```
+N° 1  le plan avait omis l'historique 326K → glm-5.4 est monté à 1,125,922/1,000,000 (113%) → compte déclaré impayé → tous les modèles bloqués
+N° 2  la porte a annoncé « quota inconnu → laisser passer » et a pourtant exécuté → deepseek-v4.1 sans quota gratuit, 846K a cramé les ¥1 versés par l'utilisateur → re-blocage
+Correctif  quota_guard.py : quota inconnu toujours refusé, --limit explicite requis ; voir « la porte avant de lancer » ci-dessus
+```
 
 ---
 
@@ -650,6 +695,13 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 
 **Avancement de l'implémentation**
 - Frontière : le code n'est actuellement que le harnais et la CLI dans `experiments/` ; les adaptateurs `src/`, le résumé en arrière-plan, le protocole de sous-agents et le jeu d'or n'ont pas commencé ; la queue d'outils `R_t` est un talon (`R_TAIL_EST=0`) ; `prefix_hash` ne hache que SYSTEM + la table d'outils, pas encore `model_profile` / `adapter_version`, donc changer de modèle ne déclenche pas `prefix_changed`.
+- **La carte d'état est une troncature par expression régulière, pas un résumé** : `fold_line` extrait « n° XXX », et à défaut **tronque les 32 premiers caractères du texte source**.
+  Ça marche sur les **registres synthétiques** très réguliers de `gen_tasks.py` (numéros / chemins / ports / chiffres) ;
+  sur les décisions, raisons, contraintes et relations d'une vraie conversation, **une troncature à 32 caractères ne conserve rien d'exploitable**.
+  Or 132 tests unitaires et 1000 tours reposent tous sur **le même générateur de tâches** —— **le champ de preuve de la validité mémoire est bien plus étroit que les chiffres**.
+- **La porte économique dépend d'une grandeur qui n'existe pas dans la réalité** : `remaining = max(1, a.turns - turn)` vaut
+  **le nombre total de tours fixé par l'expérience**. Or l'objectif de GSA est « une session qui dure toute la vie » —— **l'usage réel n'a pas de fin connue,
+  cette porte ne se calcule pas en production**. Par ailleurs `--cache-discount` par défaut `0.1` et le relevé du tarif `r = 2/100 = 0.02` ne sont pas la même mesure ; la queue d'outils `R_TAIL_EST = 0` reste un talon, la chaîne de budget devra être recalculée une fois branchée.
 - Traitement actuel : contrat §11 / §12 séparent plan et état ; `verify` ne vérifie que la cohérence de registre des runs existants, pas la complétude fonctionnelle.
 
 **Coexistence externe**
