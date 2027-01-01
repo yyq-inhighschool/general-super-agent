@@ -193,7 +193,9 @@ CACHED_PATHS = [
 OPENAI_COMPAT = {
     "mimo": ("XIAOMI_TOKEN_PLAN_CN_API_KEY",
              "https://token-plan-cn.xiaomimimo.com/v1", "mimo-v2.6-flash"),
-    "minimax": ("MINIMAX_API_KEY", "https://api.minimaxi.com/v1", ""),
+    # 2027-01-01 实测：GET /v1/models → 200（12 个模型）；POST chat → 402 余额不足
+    # 默认取 flash 档（成本敏感）；**价格未核**，充余额后用 --max-output 10 轮冒烟确认
+    "minimax": ("MINIMAX_API_KEY", "https://api.minimaxi.com/v1", "MiniMax-M3.1-Flash"),
 }
 PROVIDERS = ("mock", "openai", "anthropic", *sorted(OPENAI_COMPAT))
 MAX_OUTPUT = 256              # 由 --max-output 覆盖；默认与历史快照一致
