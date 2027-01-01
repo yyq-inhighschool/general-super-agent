@@ -404,20 +404,22 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Comparaison sur 200 tours (même tâche, même modèle, même `cap=8000`)** :
 
-| Groupe | Credits | vs B1 | Cache hit % | Compaction | `in_answer` |
-|---|---:|---:|---:|---:|---|
-| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
-| **G lazy ×4** | 8,325,784 ~ 10,242,412 (**moyenne 9,054,544**) | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 corrects |
-| B1 (sans compaction) | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
-| MiniMax ×1 | (10 tours de fumée, 84.8% de touche) | — | 84.8% | — | ✅ |
+| Groupe | Credits | Cache hit % | Compaction | `in_answer` | Coefficient de variation |
+|---|---:|---:|---:|---|---:|
+| G inline ×1 | 33,774,556 | 54.78% | 8 | — | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412 (**moyenne 9,054,544**) | 88.4~91.6% | 8 | ✅ 4/4 corrects | **10.1%** |
+| **B1 sans compaction ×3** | 10,611,028 / 35,290,896 / 35,760,788 (**moyenne 27,220,904**) | 54.6~95.6% | 0 | ✅ | **52.9%** |
+| MiniMax ×1 (fumée) | — | 84.8% | — | ✅ | — |
+| DashScope `glm-5.4` ×1 (fumée) | — | 38.6% | — | ✅ | — |
 
 **Lecture des résultats** :
 1. **Sur inline, l'injection paresseuse économise 73.2%** — l'écart est bien plus grand que la variance, c'est stable.
-2. **Sur B1, économie de 14.67%** — `t=3.41 > 3.182(df=3)`, `p<0.05` ; **mais B1 n'a que n=1**, sa propre variance n'est pas intégrée ; une conclusion stricte exigerait aussi 3 répétitions de B1.
-3. **Le taux de touche est au contraire plus bas de 6pp** (89.77% vs 95.62%) — **ce qu'on économise, c'est de l'argent, pas le taux de touche** ; les deux sont des grandeurs indépendantes.
-4. La variance de lazy **CV=10.1%**, le nombre de compactions est strictement identique sur les 4 runs (8 dans tous les cas).
+2. **La conclusion la plus solide est « la compaction rend le coût prévisible »** : le coefficient de variation de lazy est de **10.1%**, celui de B1 de **52.9%** — B1 est totalement à la merci du cache (dès que le taux de touche tombe à 55%, le coût passe de 10.6M à 35.8M, **soit un bond de 3.4×**), alors que lazy est plafonné par son volume envoyé (`sent` du dernier tour figé à ~5,042), stable autour de 9M.
+3. **66.7% moins cher que la moyenne de B1** (9.05M vs 27.22M), **mais `t=2.18, df=2` n'est pas significatif** — B1 n'a que 3 points et un CV de 52.9%, l'échantillon ne permet pas la conclusion.
+4. **Le taux de touche n'est pas la source de l'économie** (lazy 89% vs B1 au plus 95.6%) — ce qu'on économise, c'est le **volume envoyé** ; les deux sont indépendants.
+5. Les 95.6% de touche du B1 d'origine sont **peut-être un artefact du cache chaud** (run du 12-31, juste après un autre run) ; aujourd'hui, deux relances indépendantes sont retombées à 55%.
 
-**Restriction** : n=4 · jeu de tâches unique · modèle unique (MiMo flash, `r=2%`) · structure tarifaire unique. Sur 450 tours, inline coûte **2.57×** plus cher que B1 (83.2% du surcoût vient de la queue de carte). **Le second fournisseur MiniMax est déjà connecté, en attente des 200 tours de comparaison.**
+**Restriction** : lazy n=4, B1 n=3 · jeu de tâches unique · modèle unique (MiMo flash, `r=2%`) · structure tarifaire unique. Sur 450 tours, inline coûte **2.57×** plus cher que B1 (83.2% du surcoût vient de la queue de carte). **MiniMax / DashScope sont déjà connectés et ont chacun fait 10 tours de fumée ; la comparaison sur 200 tours à prix variable est en attente.**
 
 ---
 

@@ -404,20 +404,22 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **200-turn comparison (same task, same model, same `cap=8000`)**:
 
-| Arm | Credits | vs B1 | Hit % | Compactions | `in_answer` |
-|---|---:|---:|---:|---:|---|
-| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
-| **G lazy ×4** | 8,325,784 ~ 10,242,412 (**mean 9,054,544**) | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 all correct |
-| B1 (no compaction) | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
-| MiniMax ×1 | (10-turn smoke run, 84.8% hit) | — | 84.8% | — | ✅ |
+| Arm | Credits | Hit % | Compactions | `in_answer` | Coefficient of variation |
+|---|---:|---:|---:|---|---:|
+| G inline ×1 | 33,774,556 | 54.78% | 8 | — | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412 (**mean 9,054,544**) | 88.4~91.6% | 8 | ✅ 4/4 all correct | **10.1%** |
+| **B1, no compaction ×3** | 10,611,028 / 35,290,896 / 35,760,788 (**mean 27,220,904**) | 54.6~95.6% | 0 | ✅ | **52.9%** |
+| MiniMax ×1 (smoke) | — | 84.8% | — | ✅ | — |
+| DashScope `glm-5.4` ×1 (smoke) | — | 38.6% | — | ✅ | — |
 
 **How to read it**:
 1. **Against inline: lazy injection saves 73.2%** — the gap is far larger than the variance, stable.
-2. **Against B1: saves 14.67%** — `t=3.41 > 3.182(df=3)`, `p<0.05`; **but B1 only has n=1**, its own variance is not counted in, so a strict conclusion needs B1 repeated 3 times as well.
-3. **Hit rate is in fact 6pp lower** (89.77% vs 95.62%) — **what is saved is money, not hit rate**; the two are independent quantities.
-4. lazy variance **CV=10.1%**, and the compaction count was identical across all 4 runs (8 each).
+2. **The hardest conclusion is "compaction makes cost predictable"**: lazy's coefficient of variation is **10.1%**, B1's is **52.9%** — B1 is entirely at the mercy of the cache (once the hit rate drops to 55%, the cost goes from 10.6M to 35.8M, **a 3.4× swing**), while lazy is capped by its sent volume (last-turn `sent` constant at ~5,042), holding steady around 9M.
+3. **66.7% cheaper than the B1 mean** (9.05M vs 27.22M), **but `t=2.18, df=2` is not significant** — B1 only has 3 points and a CV of 52.9%, the sample cannot support the conclusion.
+4. **Hit rate is not where the savings come from** (lazy 89% vs B1 at best 95.6%) — what is saved is **sent volume**; the two are independent.
+5. The original B1's 95.6% hit **may be an artifact of a hot cache** (run on 12-31, right after another run had just run); today, two independent reruns both dropped to 55%.
 
-**Limits**: n=4 · single task set · single model (MiMo flash, `r=2%`) · single price structure. Over 450 turns inline is **2.57×** more expensive than B1 (83.2% of the non-hits come from the state-card tail). **The second vendor, MiniMax, is connected and waiting to run the 200-turn comparison.**
+**Limits**: lazy n=4, B1 n=3 · single task set · single model (MiMo flash, `r=2%`) · single price structure. Over 450 turns inline is **2.57×** more expensive than B1 (83.2% of the non-hits come from the state-card tail). **MiniMax / DashScope are both connected and each has run a 10-turn smoke test; the 200-turn cross-price comparison is pending.**
 
 ---
 
