@@ -34,6 +34,7 @@
 | 出口布局、不变量、记忆分层、Fail-Closed 的正式口径 | [docs/V1_CONTRACT.md](docs/V1_CONTRACT.md) |
 | 千轮实验怎么验、每个版本改了什么（附录 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
 | 可运行的 harness、单测、演示 run、参数 | [experiments/](experiments/) |
+| 外部基准适配器（LongMemEval，对标 billion-context 的 1500 题） | [benchmarks/](benchmarks/) |
 | 图片这条线（摘要 / 图片集 / 图库 / 分类分区） | 本文件「你的图片去了哪里？」一节 + 协议 A.10–A.14 |
 | 逐条审阅意见与回应（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
 | real50 预注册验证方案（外部参考案例、三组对照、通过门槛） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md) |
@@ -221,7 +222,7 @@ sent >= soft 且 (H−L)·d·R_剩余 > H·coeff    → econ_gate   （划算才
 - 状态卡硬上限 `min(cap·0.35, 可压缩空间 / 2)`，下限 80 tokens；金丝雀永不裁；其余按 `未决阻塞 > 路径/ID/数字 > 最近变更 > 叙述` 填满。
 - 拆分“发送前估算”与“发送后真实”：`sent_tokens` 是本地估算，另记 API 返回的 `api_prompt_tokens` 与偏差；`calib.max_ratio` 用最近窗口内的最大偏差比自适应收紧 `limit`。
 
-> 现状：以上布局、压缩、Guard 在 `experiments/harness.py` 里已实现，并由 132 条单测（7 个套件）与 24 个有状态 run 的 `verify 13/13`（lazy 模式 14/14）锁住（`strict350` 第 1 轮停发、无 `state.json`，不计入 verify）。`R_t` 工具尾在最小 harness 中留桩（不调真实工具）；`src/` 目录（适配器、后台摘要、子代理等）尚未开始，契约 §11 是规划。
+> 现状：以上布局、压缩、Guard 在 `experiments/harness.py` 里已实现，并由 132 条单测（7 个套件）与 35 个有状态 run 的 `verify 34 个通过`（1 个 FAIL 是 `real200_lazy` 的历史 T10 缺陷，检查正确抓到）（`strict350` 第 1 轮停发、无 `state.json`，不计入 verify）。`R_t` 工具尾在最小 harness 中留桩（不调真实工具）；`src/` 目录（适配器、后台摘要、子代理等）尚未开始，契约 §11 是规划。
 ### 3.4 自带压缩不是零成本：GSA 管的是压缩尖峰
 
 把“宿主自带压缩”理解成零成本截断是错的。一次真正的压缩，通常是**把十几二十万 token 的旧历史一次性喂给模型产出摘要**；它本身就是一次昂贵调用，带来三个硬代价：
@@ -275,6 +276,7 @@ GSA 不冒充压缩器，也不把压缩当成截断；它把这个事件管住�
 - live-compact 的强制落盘、校验失败拒切，以及 weave 的事务替换与确定性审计同样能恢复状态；GSA 的差异在外圈治理，不是“只有 GSA 能恢复”。
 - billion-context 同样覆盖 20+ 客户端；差别在接入方式与压缩触发方式，不是“谁覆盖更广”，而且 GSA 的**跨宿主适配器系统**还没做（已有单宿主的 `dsh-plugin/`）。
 - 图片是目前较清楚的差异点，但公开资料对三家暂无消息；不能据此推断对方没有。
+- **外部还有更贴的同类（本仓库未实现）**：CMV（arXiv:2602.22402，不可变 JSONL 快照 DAG + Branch/Tree + 三阶段修剪，自报 76 会话平均减 20%）、episodag（SQLite+MCP 的 Git for AI Memory）、Memoria（MatrixOne CoW 零拷贝快照）。**「快照节点 + 临时分支」在 2026 已是公共模式，不是 GSA 的独有设计**；本仓库的价值只在把契约与不变量写清，实现仍是零。详见 [`provenance/2026-01-01-同类对照-节点与临时记忆.md`](provenance/2026-01-01-同类对照-节点与临时记忆.md)。
 
 ### 3.6 DSH 插件：把 GSA 接到 DeepSeek Harness（2026-01-01 实现）
 
@@ -428,6 +430,46 @@ python3 cli.py verify --run runs/real50-restored
 起因：把阿里百炼 `glm-5.4` 的 100 万免费额度跑到 113%，超出部分无支付方式 → 账号判欠费 → 全模型锁死。
 
 **限制**：lazy n=4、B1 n=3 · 单一任务集 · **价目结构 ×2**（MiMo + MiniMax，方向一致）· 模型 ×3（MiMo / MiniMax / glm-5.4）。450 轮下 inline 比 B1 贵 **2.57×**（未命中 83.2% 来自状态卡尾巴）。**OpenRouter 免费模型已接通（$0），但免费层限流（HTTP 429，每日请求有上限），撑不住 200 轮；跨价目以 MiMo + MiniMax 两个结构为准。**
+
+**外部基准（LongMemEval，对标 billion-context 的 1500 题）** —— 详见 [`benchmarks/longmemeval/`](benchmarks/longmemeval/)（数据不入仓，15 MB，**HuggingFace 直连不通，用镜像 `hf-mirror.com` 下载**，命令在该目录 README）：
+
+| 阶段 | 规模 | 结果 | 花费 |
+|---|---|---|---|
+| ① 管道冒烟 | 3 题 × 2 臂 | 6/6 有答案、压缩 −89%；**GSA 臂错 2** | ¥0.12 |
+| ② 三臂对照 | 50 题 × 3 臂 | **base 76% / gsa@12000 62%（−44% tok）/ gsa@4000 52%（−85% tok）** | ≈¥1.7 |
+| ③ oracle 全量 | 500 题 | 待跑 | ≈¥8.7 |
+| ④ 标准 `s` 变体 | 500 题（每题 115K tok） | 待跑，**能对外横比** | ≈¥47 |
+
+> **阶段②判定：预算太紧 + 结构问题，两者都成立**（`4000→12000` 答对 +10pp；
+> `12000→base` 仍差 14pp）。**曲线本身是证据**：压缩率↑ → tokens↓ → 答对↓。
+> ⚠️ 打分是**粗口径**（归一化子串 + 关键词≥50%），官方 `evaluate_qa.py` 用 GPT-4 judge，
+> **不能与 billion-context 的数字横比**。
+
+**证据与结论索引**（README 之外的详细留档，均在 [`provenance/`](provenance/)）：
+
+| 文件 | 内容 |
+|---|---|
+| [`当前结论.md`](provenance/2026-01-01-当前结论.md) | 实测总表 · 对外口径 · **两次额度事故**（§7 闸门 / §8 第二次欠费 846K 烧穿 ¥1） |
+| [`价目表与成本口径.md`](provenance/2026-01-01-价目表与成本口径.md) | `100/2/200` 单价 · 元换算 · 复算脚本 · 5 个成本口径缺口 |
+| [`方差与测量修复.md`](provenance/2026-01-01-方差与测量修复.md) | 同配置方差 · **含一次「4 倍方差」的更正** · 三处测量修复 |
+| [`机制评估-内核未交付.md`](provenance/2026-01-01-机制评估-内核未交付.md) | **四条结构性问题钉到行号**（外部评审留档，非本仓库结论） |
+| [`同类对照-节点与临时记忆.md`](provenance/2026-01-01-同类对照-节点与临时记忆.md) | CMV / episodag / Memoria —— 快照节点+分支已是公共模式 |
+| [`harness哈希链补录.md`](provenance/2026-01-01-harness哈希链补录.md) | 文件哈希↔git 提交映射 |
+| [`README缺口清单-给WorkBuddy.md`](provenance/2026-01-01-README缺口清单-给WorkBuddy.md) | 本 README 的缺口与矛盾清单 |
+
+**网络可达性（影响复现）**：
+```
+国内通  DeepSeek · 通义/DashScope · 智谱 · Kimi · 豆包 · 百川 · 阶跃 · MiniMax · MiMo
+国外通  Anthropic · OpenRouter · Groq · Together
+国外不通 OpenAI · Google Gemini · Mistral · HuggingFace（另：EdgeVPN 故障时更差）
+```
+
+**额度事故（两次，均为 AI 跑超）**：
+```
+第 1 次  排计划漏算历史 326K → glm-5.4 跑到 1,125,922/1,000,000（113%）→ 判欠费 → 全模型锁死
+第 2 次  闸门报「额度未知→放行」仍执行 → deepseek-v4.1 无免费额度，846K 烧穿用户补的 ¥1 → 再锁死
+修复    quota_guard.py：额度未知一律拒绝，需显式 --limit；见 §上方「跑之前的闸门」
+```
 
 ---
 
@@ -654,6 +696,14 @@ python3 cli.py verify --run runs/real50-restored
 
 **实现进度**
 - 边界：代码目前是 `experiments/` 的 harness 与 CLI **加 `dsh-plugin/`（DSH 单宿主插件，已装机 active）**；`src/` 的**跨宿主**适配器、后台摘要、子代理协议、黄金集都还没开始；工具尾 `R_t` 是桩（`R_TAIL_EST=0`）；`prefix_hash` 只哈希 SYSTEM + 工具表，尚未并入 `model_profile` / `adapter_version`，换模型不会触发 `prefix_changed`。
+- **状态卡是正则截断，不是摘要**：`fold_line` 抽「编号 XXX」，抽不到就**截原文前 32 字**。
+  这在 `gen_tasks.py` 那种「编号 / 路径 / 端口 / 数字」高度规整的**合成台账**上能跑，
+  换成真实对话里的决定、理由、约束、人物关系，**32 字截断留不住可用事实**。
+  而 132 条单测与 1000 轮全部压在**同一个任务生成器**上 —— **记忆有效性的证据面比数字窄得多**。
+- **经济学门禁依赖一个现实里不存在的量**：`remaining = max(1, a.turns - turn)` 取的是
+  **实验预设的总轮数**。而 GSA 的目标是「一个会话聊一辈子」—— **真实使用没有已知终点，
+  这个门禁在生产里算不出来**。另 `--cache-discount` 默认 `0.1` 与价目表实测
+  `r = 2/100 = 0.02` 不是同一口径；`R_TAIL_EST = 0` 工具尾仍是桩，接上后预算链要重算。
 - 现在怎么处理：契约 §11 / §12 的规划与现状分开写；`verify` 只查已有 run 的账本一致性，不代表功能完备。
 
 **外部共存**
