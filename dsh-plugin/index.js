@@ -20,27 +20,80 @@
  *   继承 PiAiAdapter：SSE 流式、重试、工具块、图片、错误码、DSH↔pi-ai 映射
  *   全部继承。本文件只写 transform 的调用。
  *
+ * ───────────────────────────────────────────────────────────────
+ * 【2027-01-01 修：手搓 profile 会本地必崩，改成用官方 resolveProfiles】
+ * ───────────────────────────────────────────────────────────────
+ *
+ * Bug 1 —— `PiAiAdapter.modelOf`（lib/index.js:2203）第一行就是
+ *   ```js
+ *   const failure = profile.modelErrors.get(model) ?? (profile.piProvider === void 0 ? … : …)
+ *   ```
+ *   旧版 `buildProfile()` 手写了一个"看起来像"的扁平对象，没有
+ *   `modelErrors` / `configuredMaxTokens` 两个 Map，也没有 `retryPolicy`
+ *   默认值 ⇒ `TypeError: Cannot read properties of undefined (reading 'get')`，
+ *   `resolveModel` / `prepareCall` 全部复现，请求根本发不出去。
+ *   更要命的是 `profile.piProvider` 缺失：`current()` 里
+ *   `if (profile.piProvider !== undefined) models.setProvider(...)` 直接跳过，
+ *   集合里一个模型都没有 ⇒ `getModel` 必 undefined ⇒ `UNKNOWN_MODEL`。
+ *
+ *   **修法**：不再自己拼，改用包官方的
+ *   `resolveProfiles({ [route]: spec }, 'deferred')`
+ *   （`src/config.ts:495`，编译进 lib 但未导出）。包的 exports map 写死了
+ *   `"./src/*": "./src/*"`，等于官方把这条路敞开；Node 不给 node_modules 下的
+ *   `.ts` 剥类型，`tsLoader.js` 的 `registerHooks` 补上这一步。
+ *   于是 profile 的每个字段 —— `modelErrors`、`configuredMaxTokens`、
+ *   `retryPolicy`、图片预算、`streamIdleTimeoutMs`、`piProvider` —— 都由官方
+ *   默认逻辑产出，和 `llm-pi-ai` 那条链一模一样。
+ *
+ * Bug 2 —— 旧版 `resolveApiKey` 读 `process.env.XIAOMI_TOKEN_PLAN_CN_API_KEY`，
+ *   但 host 进程 environ 里根本没有这个变量；真 key 存在 DSH 凭据库
+ *   （`$DSH_HOME/.credentials.yaml` 的 `refs:` 段）。于是 `listModels` 抛
+ *   「环境变量未设置」。
+ *
+ *   **修法**：走官方凭据 seam —— `resolveCredentialRef(ctx, credentialRef(ref))`
+ *   （`@deepseek-ai/dsh-credentials` 导出），它先问 `ctx.get('credentials')`，
+ *   没有 service 才回落 launch environment。命中失败时抛官方的
+ *   `LlmError(..., 'MISSING_CREDENTIAL')`，这样 `listModels` 按 seam 契约
+ *   返回 `[]` 而不是把异常甩给调用方。**key 从不进日志、从不进错误文案。**
+ *
  * 【已知边界 —— 留给人类，不在这版解决】
- *   B1 MVP 的 profiles 是**硬编码**（指向与 xiaomi-token-plan-cn 同端点），
- *      没接 Config 服务。正式版应从 cordis.patch.yml 的 providers 读。
- *   B2 auth 是**桩**（`{credentials:{},authContext:{}}`）——
- *      apiKeyEnv 路由不走 OAuth 登录所以能跑；**OAuth 路由不可用**。
+ *   B1 MVP 的 profile 仍是硬编码 spec（指向与 xiaomi-token-plan-cn 同端点），
+ *      没接 Config 服务；正式版应从 cordis.patch.yml 的 providers 读。
+ *   B2 OAuth 登录流（`registerPiAiFlows`）没接 —— 本插件不注册 login 流程，
+ *      apiKeyEnv 路由不受影响。
  *   B3 折叠只在"段内无 tool 角色"时生效（gsaTransform R1）。
  *   B4 冷日志 recall 没接 —— 折叠后细节取不回，只能靠模型"答未随附"。
  */
 import { PiAiAdapter } from "@deepseek-ai/dsh-llm-pi-ai";
+import { LlmError, resolveImageAttachmentAccess } from "@deepseek-ai/dsh-llm";
+import { credentialRef, resolveCredentialRef } from "@deepseek-ai/dsh-credentials";
+import { registerTsLoader } from "./tsLoader.js";
 import { gsaTransform } from "./gsaTransform.js";
 
 const ROUTE = "gsa-xiaomi-token-plan-cn";
+const CREDENTIAL_REF = "XIAOMI_TOKEN_PLAN_CN_API_KEY";
 
-/** 硬编码 profile（B1）：与 cordis.patch.yml 里 xiaomi-token-plan-cn 同端点同模型 */
-function buildProfile() {
+// ── 拿到官方 profile 解析器（必须先注册钩子，再动态 import）──
+// ESM 的静态 import 会被提升到模块顶部，所以这里只能用动态 import。
+registerTsLoader();
+const { resolveProfiles } = await import("@deepseek-ai/dsh-llm-pi-ai/src/config.ts");
+// 同一个钩子顺带把官方的 auth 桥也放开：credentialStoreFrom / authContextFrom
+// 让 pi-ai 的 ambient 发现与凭据记录走 DSH 凭据 seam，而不是空桩。
+const { authContextFrom, credentialStoreFrom } = await import("@deepseek-ai/dsh-llm-pi-ai/src/auth.ts");
+
+/**
+ * 交给 `resolveProfiles` 的**原始** profile（`PiAiProviderProfile`）。
+ *
+ * 注意：**不能**带 `provider` 键 —— `rejectRemovedFields()` 会因为
+ * "provider moved to the providers dict key" 直接把它拒掉；route key 是
+ * `resolveProfiles` 的字典键，不是 profile 的字段。
+ */
+function buildProfileSpec() {
   return {
-    provider: ROUTE,
     displayName: "GSA MiMo (xiaomi-token-plan-cn)",
     api: "openai-completions",
     baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
-    apiKeyEnv: "XIAOMI_TOKEN_PLAN_CN_API_KEY",
+    apiKeyEnv: CREDENTIAL_REF,
     models: [
       {
         id: "mimo-v2.6-flash",
@@ -50,7 +103,8 @@ function buildProfile() {
         input: ["text", "image"],
       },
     ],
-    // ResolvedPiAiProviderProfile 要求这些字段（"after defaulting" 意味着要自己给）
+    // 下面这些是显式值，不写也会由官方默认逻辑补上；写出来是为了让
+    // GSA 的阈值语义可读（`deferred` 校验下 catalog 报错只留诊断、不抛）。
     streamIdleTimeoutMs: 30000,
     maxRequestImageBytes: 20 * 1024 * 1024,
     maxRequestImages: 20,
@@ -59,6 +113,14 @@ function buildProfile() {
     requestImagePixelBudget: 4194304,
   };
 }
+
+/**
+ * 官方解析出的 profile 快照。**整个插件实例共用一份**：
+ * `PiAiAdapter.current()` 靠 `profiles()` 返回值的身份做 memo，
+ * 每次返回同一个 Map 才不会每步重建 `Models` 集合。
+ * @type {ReadonlyMap<string, import("@deepseek-ai/dsh-llm-pi-ai").ResolvedPiAiProviderProfile>}
+ */
+const resolvedProfiles = resolveProfiles({ [ROUTE]: buildProfileSpec() }, "deferred");
 
 /** 继承 PiAiAdapter，只重写 stream —— 抽象类其余方法全部继承 */
 class GsaAdapter extends PiAiAdapter {
@@ -74,44 +136,98 @@ class GsaAdapter extends PiAiAdapter {
   }
 }
 
-export default function apply(ctx) {
-  const profile = buildProfile();
-  const profiles = new Map([[ROUTE, profile]]);
+/**
+ * 按官方口径构造一个 `GsaAdapter`。`apply()` 和验收脚本走的是**同一条**构造路径，
+ * 所以验收通过就等于线上这条构造路径通过。
+ * @param {object} ctx cordis context（`resolveApiKey` / auth 桥都从它读 seam）
+ * @param {object} gsaCfg gsaTransform 的配置
+ * @returns {GsaAdapter}
+ */
+export function createGsaAdapter(ctx, gsaCfg) {
+  const get = typeof ctx.get === "function" ? ctx.get.bind(ctx) : undefined;
+  const logger = ctx.logger;
+
+  /**
+   * 从 **DSH 凭据库**取 key（Bug 2）。
+   *
+   * `resolveCredentialRef` 的顺序就是官方 `llm-pi-ai` 的顺序：
+   * ① `ctx.get('credentials')`（LocalCredentialProvider 读 `$DSH_HOME/.credentials.yaml`）
+   * ② 没有 service 才回落 launch environment。
+   * 旧版只做 ② 且只读 `process.env`，而 host 进程里没有这个变量。
+   *
+   * 未命中抛 `MISSING_CREDENTIAL`：这是 seam 的契约，`listModels` 会据此
+   * 返回 `[]`（"key 还没存，先别展示模型"），而不是把原始异常抛给调用方。
+   * 错误文案只出现 **ref 名**，绝不出现 key 的值。
+   */
+  const resolveApiKey = async (_provider, profile) => {
+    const configured = profile?.apiKeyEnv;
+    const ref = typeof configured === "string" && configured.length > 0 ? configured : CREDENTIAL_REF;
+    const value = await resolveCredentialRef(ctx, credentialRef(ref));
+    if (value === undefined || value.length === 0) {
+      throw new LlmError(
+        `gsa-egress: no credential for provider route "${ROUTE}"; store ${ref} through the credentials`
+          + " service (the web Models page writes it) or export it in the launching environment",
+        "MISSING_CREDENTIAL",
+      );
+    }
+    return value;
+  };
 
   const adapter = new GsaAdapter(
     {
-      profiles: () => profiles,
-      resolveApiKey: async (_provider, prof) => {
-        const ref = prof?.apiKeyEnv ?? "XIAOMI_TOKEN_PLAN_CN_API_KEY";
-        const v = process.env[ref];
-        if (!v) throw new Error(`gsa-egress: 环境变量 ${ref} 未设置`);
-        return v;
-      },
-      // 桩：apiKeyEnv 路由不走 OAuth（见 B2）
-      auth: { credentials: {}, authContext: {} },
+      profiles: () => resolvedProfiles,
+      resolveApiKey,
+      // 官方 auth 桥：pi-ai 的 ambient 发现读 DSH 凭据 seam，记录读写同理。
+      auth: { credentials: credentialStoreFrom(ctx), authContext: authContextFrom(ctx) },
+      // 与官方 apply 对齐的三条可选通路；mock/无该 seam 时自动退化为省略。
+      prepareHeaders:
+        typeof ctx.waterfall === "function"
+          ? (request, headers) => ctx.waterfall("llm-pi-ai/request-headers", request, headers, () => headers)
+          : undefined,
+      resolveAttachments: () => get?.("attachments"),
+      resolveImageAccess: (attachments, ref) =>
+        resolveImageAttachmentAccess(attachments, (hostPath) => get?.("fs")?.processPathFromHostPath(hostPath), ref),
+      onReplayDegrade: ({ provider, model, reason }) =>
+        logger?.warn?.(
+          `gsa-egress: unusable replay state on assistant history for route "${provider}/${model}";`
+            + ` sending that message as provider-neutral content (${reason})`,
+        ),
+      onThinkingOmitted: ({ provider, model, count }) =>
+        logger?.debug?.(`gsa-egress: omitted stale thinking from ${count} assistant message(s) for route "${provider}/${model}"`),
     },
-    {
-      // gsaTransform 的配置（对应 harness 的 --card-mode / cap）
-      thresholdTokens: Number(process.env.GSA_THRESHOLD ?? 6000),
-      keepRecent: Number(process.env.GSA_KEEP_RECENT ?? 24),
-      enabled: process.env.GSA_ENABLED !== "0",
-    },
+    gsaCfg,
   );
+
+  return adapter;
+}
+
+export default function apply(ctx) {
+  const get = typeof ctx.get === "function" ? ctx.get.bind(ctx) : undefined;
+  const logger = ctx.logger;
+
+  const adapter = createGsaAdapter(ctx, {
+    // gsaTransform 的配置（对应 harness 的 --card-mode / cap）
+    thresholdTokens: Number(process.env.GSA_THRESHOLD ?? 6000),
+    keepRecent: Number(process.env.GSA_KEEP_RECENT ?? 24),
+    enabled: process.env.GSA_ENABLED !== "0",
+  });
 
   // 用 ctx.get('llm') 而不是 ctx.llm —— 后者要求在 cordis 里声明 inject: ['llm']，
   // 本插件的 cordis.patch.yml 只注册 Loader 条目、不发布 service，声明不了注入。
   // （DSH 官方口径：optional 用 ctx.get(...)，hardDependency 才用 ctx.xxx）
-  const llm = typeof ctx.get === "function" ? ctx.get("llm") : undefined;
+  const llm = get?.("llm");
   if (!llm || typeof llm.registerAdapter !== "function") {
-    ctx.logger?.warn?.("gsa-egress: ctx.llm 不可用，跳过路由注册");
+    logger?.warn?.("gsa-egress: ctx.llm 不可用，跳过路由注册");
     return;
   }
   const handle = llm.registerAdapter([ROUTE], adapter);
   ctx.effect(() => handle());
 
-  ctx.logger?.info?.(
+  logger?.info?.(
     `gsa-egress: registered route "${ROUTE}" ` +
       `(threshold=${process.env.GSA_THRESHOLD ?? 6000}, keep=${process.env.GSA_KEEP_RECENT ?? 24}, ` +
       `enabled=${process.env.GSA_ENABLED !== "0"})`,
   );
 }
+
+export { GsaAdapter, ROUTE, resolvedProfiles };

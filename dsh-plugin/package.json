@@ -9,6 +9,7 @@
   },
   "files": [
     "index.js",
+    "tsLoader.js",
     "gsaTransform.js",
     "cordis.patch.yml",
     "README.md"
