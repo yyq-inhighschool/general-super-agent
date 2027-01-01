@@ -205,7 +205,7 @@ check("tokenizer_back_to_char", H.tokenizer_name() == "char")
 
 # ---- v1.2 冷日志专属 probe 已生成 ----
 import json as _j
-_can = _j.load(open("data/canary.json", encoding="utf-8"))
+_can = _j.load(open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "data", "canary.json"), encoding="utf-8"))
 check("cold_probes_generated",
       len(_can.get("cold_probes", [])) == 4 and _can["cold_probes"][0]["needle"] == "ngx-33",
       _can.get("cold_probes"))
@@ -426,5 +426,35 @@ check("fold_direction_newest_keeps_head_prefix",
       (f_new, h_new[0]["turn"] if h_new else None, [m["turn"] for m in a_new[:3]]))
 check("fold_direction_newest_respects_keep_recent",
       len(h_new) >= 12, len(h_new))
+
+# ── quota_guard（2026-01-01 新增，体检 #5）──
+# 起因：把阿里 glm-5.4 的 100 万免费额度跑到 113% → 判欠费 → 全模型锁死。
+# 闸门必须：① 额度未知一律拒 ② 超了拒 ③ 够放行 ④ 显式 --limit 能放行。
+import subprocess as _sp
+import sys as _sys
+_QG = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "quota_guard.py")
+_QG_ENV = dict(_os.environ)
+_QG_ENV["PYTHONPATH"] = _os.pathsep.join(
+    [_os.environ.get("PYTHONPATH", ""), _os.path.dirname(_os.path.abspath(__file__))]).strip(_os.pathsep)
+
+
+def _qg(*args):
+    return _sp.run([_sys.executable, _QG, *args],
+                   capture_output=True, text=True, env=_QG_ENV).returncode
+
+
+check("quota_guard_未知额度默认拒绝",
+      _qg("--model", "some-unknown-model", "--turns", "200") == 1, "未知 → exit 1")
+check("quota_guard_显式limit放行",
+      _qg("--model", "some-unknown-model", "--turns", "200", "--limit", "2000000") == 0,
+      "--limit → exit 0")
+check("quota_guard_已知超额拒绝",
+      _qg("--model", "glm-5.4", "--turns", "200") == 1, "glm-5.4 已超 113% → exit 1")
+import importlib as _il
+_qg_mod = _il.import_module("quota_guard")
+check("quota_guard_额度表与保守系数",
+      all(m in _qg_mod.FREE_QUOTA for m in ("mimo-v2.6-flash", "glm-5.4", "qwen-mt-flash"))
+      and _qg_mod.TOK_PER_TURN >= 3000,
+      (list(_qg_mod.FREE_QUOTA), _qg_mod.TOK_PER_TURN))
 
 print(f"\nALL {ok} CHECKS PASSED")
