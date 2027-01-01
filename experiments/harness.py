@@ -531,7 +531,9 @@ def prefold_summarize(msgs, provider=None):
     return sum(1 for d, _ in todo if d in _FOLD_CACHE)
 
 
+RUN_PROVIDER = "openai"      # 本次 run 的 provider；摘要调用必须跟它走，否则换 anthropic 就静默失效
 FOLD_SUMMARIZE = "off"     # "off"=现状（截 32 字） / "model"=正则失败时调模型摘要
+_SUM_WARNED = False          # 「拿不到 key」只告警一次，不刷屏
 _FOLD_CACHE = {}           # sha256(text)[:16] → 一句事实
 
 
@@ -548,8 +550,17 @@ def _summarize_batch(texts, provider=None):
     """
     if not texts:
         return {}
-    key, base, model = provider_env(provider or "openai")
+    key, base, model = provider_env(provider or RUN_PROVIDER)
     if not key:
+        # ❗ 静默回落是本轮核审点名的问题：model 模式下"看起来开了、其实没生效"。
+        global _SUM_WARNED
+        if not _SUM_WARNED:
+            _SUM_WARNED = True
+            import sys as _sys
+            print(f"[gsa] ⚠ --fold-summarize=model 需要 {provider or RUN_PROVIDER} 的凭据，"
+                  f"拿不到 → 本 run 回落「截 32 字」。"
+                  f"若你以为在用模型摘要，这是静默失效，请先检查端点/密钥。",
+                  file=_sys.stderr)
         return {}
     idx = list(range(len(texts)))
     lines = [f"{i}. {t}" for i, t in zip(idx, texts)]
@@ -1546,9 +1557,14 @@ def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=
     card2 = list(card)
     archived, folds = [], 0
     overflow = False
-    # --fold-summarize model：进循环前把「正则抽不到的」批量压成一句事实。
-    # _FOLD_CACHE 按内容哈希去重，econ 估算与实际执行两次调用只付一次 API。
-    prefold_summarize(hist)
+    # --fold-summarize model：**只有本轮真会折叠时**才发摘要调用。
+    # 核审点名：原先无条件调，即使 sent ≤ target 根本不折，也会对新消息发一次 API ——
+    # 那是没人预期的隐性开销，成本归因里也没有它。
+    # 判据与下面的 sent 计算同式；此时 card2 还是旧卡，估的是「现在会不会超」。
+    if FOLD_SUMMARIZE == "model" and (
+        prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est > target
+    ):
+        prefold_summarize(hist)
     while hist:
         sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est
         if sent <= target:
@@ -2093,9 +2109,10 @@ def main():
     global CARD_MODE
     CARD_MODE = a.card_mode
     st["card_mode"] = a.card_mode
-    global MAX_OUTPUT, FOLD_SUMMARIZE
+    global MAX_OUTPUT, FOLD_SUMMARIZE, RUN_PROVIDER
     MAX_OUTPUT = a.max_output
     FOLD_SUMMARIZE = a.fold_summarize
+    RUN_PROVIDER = a.provider            # 摘要调用跟本次 run 走，别硬编码 openai
     st["max_output"] = a.max_output
     st["fold_direction"] = a.fold_direction
     recovered = writer.recover(st)
