@@ -221,7 +221,7 @@ sinon                                        → below_gate  (pas de compaction)
 - Plafond dur de la carte d'état : `min(cap·0.35, espace compactable / 2)`, plancher 80 tokens ; le canari n'est jamais tronqué ; le reste est rempli dans l'ordre de priorité `blocages ouverts > chemins/identifiants/nombres > changements récents > récit`.
 - « Estimation avant envoi » et « vérité après envoi » sont séparées : `sent_tokens` est une estimation locale, et `api_prompt_tokens` plus l'écart de l'API sont consignés à part ; `calib.max_ratio` resserre `limit` de façon adaptative selon le ratio d'écart maximal de la fenêtre récente.
 
-> État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 128 tests unitaires (7 suites) et `verify 13/13` (mode lazy 14/14) sur 24 runs avec état (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
+> État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 132 tests unitaires (7 suites) et `verify 13/13` (mode lazy 14/14) sur 24 runs avec état (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
 ### 3.4 La compaction intégrée n'est pas gratuite : GSA gère le pic de compaction
 
 Traiter la compaction intégrée de l'hôte comme une troncature gratuite est faux. Une vraie compaction **envoie généralement 100k–200k tokens d'historique à un modèle en une fois pour produire un résumé** ; l'appel lui-même est coûteux et a trois coûts durs :
@@ -271,7 +271,7 @@ Les informations sur les implémentations voisines proviennent de leur documenta
 
 **Limites à énoncer**
 
-- GSA est encore un harnais de Phase 0 (mock validé + 128 tests unitaires sur 7 suites), **`dsh-plugin/` existe et a été exécuté de bout en bout en vrai** ; les données d'API réelles sont dans « État des mesures actuelles » ; « stable, récupérable, portable » ci-dessus désigne des mécanismes existants et des objectifs de conception, pas des résultats en production.
+- GSA est encore un harnais de Phase 0 (mock validé + 132 tests unitaires sur 7 suites), **`dsh-plugin/` existe et a été exécuté de bout en bout en vrai** ; les données d'API réelles sont dans « État des mesures actuelles » ; « stable, récupérable, portable » ci-dessus désigne des mécanismes existants et des objectifs de conception, pas des résultats en production.
 - L'écriture forcée sur disque et le refus de basculer de live-compact, ainsi que le remplacement transactionnel et l'audit déterministe de weave, permettent eux aussi de récupérer l'état ; la différence de GSA tient à la gouvernance de l'anneau extérieur, non au fait d'être le seul à pouvoir récupérer.
 - billion-context couvre également 20+ clients ; l'écart tient au mode de branchement et au déclenchement de la compaction, non à l'étendue de la couverture, et les adaptateurs multi-hôtes de GSA ne sont pas encore faits.
 - Les images sont aujourd'hui le point de différenciation le plus clair, mais aucune information publique n'est disponible pour les trois autres ; on ne peut pas en déduire qu'ils n'ont rien de comparable.
@@ -458,7 +458,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 - Si c'est ce que vous cherchez : une solution adossée à des chiffres — attendez real50 et le jeu d'or.
 
 **Ce n'est pas un produit installable et utilisable tout de suite**
-- Ce que c'est vraiment : seulement le harnais d'expérimentation minimal de la phase 0 (`experiments/`, pipeline en mode mock, 7 suites / 128 tests unitaires ; **`dsh-plugin/` est branché sur DSH et tourne en vrai**) + une CLI à cinq commandes (`run / status / verify / export / import`) ; `src/` n'a pas commencé, `R_t` est un talon.
+- Ce que c'est vraiment : seulement le harnais d'expérimentation minimal de la phase 0 (`experiments/`, pipeline en mode mock, 7 suites / 132 tests unitaires ; **`dsh-plugin/` est branché sur DSH et tourne en vrai**) + une CLI à cinq commandes (`run / status / verify / export / import`) ; `src/` n'a pas commencé, `R_t` est un talon.
 - Si c'est ce que vous cherchez : une coquille prête pour la production n'existe pas encore — c'est la phase 1–3.
 
 **Quatre auto-contrôles pour voir si c'est écrit pour vous :**
@@ -497,7 +497,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 **Progrès de la phase 0 (2026-12-29, harnais v1.8)**
 
 - **Échelle exécutée** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours).
-- **Tests** : 7 suites de tests, **128** tests unitaires, tous verts (`tests_p0` 70, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **Tests** : 7 suites de tests, **132** tests unitaires, tous verts (`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
 - **Instantanés** : `runs/` contient **28 répertoires**, dont **24 runs avec état : `cli verify` passe 13/13 sur 23 d'entre eux** (le seul FAIL est le T10 historique de `real200_lazy`, correctement attrapé par le contrôle) ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**.
 - **Portée de verify** : sur les 13 vérifications (14 en mode lazy), #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`). **N/N ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run.**
 - **Instantané d'ablation** : `experiments/runs_ablation/t1000_norecall` est conservé à part (verify 11/11, hors liste principale `runs/`).
@@ -672,7 +672,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 - **Pas de mauvais préfixe** : un `prefix_hash` qui ne correspond pas arrête net (`prefix_changed`), jamais d'usage d'un nouveau préfixe comme si c'était l'ancien cache.
 - **Un crash ne perd que le tour courant** : l'ordre d'écriture est `cold → events → suppression/déplacement des origines → state.json` (la table `album` est d'abord vidée sur disque ; le remplacement atomique de `state.json` est le point de validation) ; au démarrage `recover()` jette les lignes non validées et les résidus `.tmp`, conserve les événements d'audit de blocage `guard_ok=false`, aligne `cold.jsonl` sur `totals.folds` et les lignes de partition `album/` non validées (en reconstruisant l'index), consigne dans `recovery.jsonl`, et l'état reste le dernier tour pleinement validé.
 - **Le premier tour après redémarrage ne casse pas le cache** : `state.json` garde `last_ab` et `prefix_hash` ; après redémarrage le même A figé est reconstruit, la première requête est `A+B+D+C`, un prolongement du `A+B` précédent (`ab_continuity=extend`), donc tout l'historique n'est pas renvoyé au prix plein. Si le System Prompt / la table d'outils a changé au redémarrage → `prefix_changed` arrêt, plutôt que de changer silencieusement de préfixe. `prefix_hash` n'inclut pas encore le modèle : changer de modèle n'arrête pas automatiquement et exige une passation explicite. Le cas export/import/reprise dans `tests_cli.py` l'affirme.
-- **L'auto-contrôle est rejouable** : `cli verify` 13 vérifications (14 en mode lazy) + 128 tests unitaires ; `export` un instantané avant un long run réel pour pouvoir revenir en arrière.
+- **L'auto-contrôle est rejouable** : `cli verify` 13 vérifications (14 en mode lazy) + 132 tests unitaires ; `export` un instantané avant un long run réel pour pouvoir revenir en arrière.
 - **Ce qui manque encore** : un auto-contrôle `doctor` avant démarrage, des watchdogs à l'exécution, une redondance contre la corruption disque ; à ajouter plus tard — pour l'instant « arrêt + instantané + verify » sert de filet.
 
 **Instantané des bugs connus (ne bloque pas real50, numéroté par ordre croissant ; détail dans [`experiments/README.fr.md`](experiments/README.fr.md) Known Bugs 1–13) :**

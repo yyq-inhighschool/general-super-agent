@@ -221,7 +221,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - 状態カードのハード上限は `min(cap·0.35, 圧縮可能空間 / 2)`、下限 80 トークン；カナリアは絶対に削らない；残りは `未解決ブロッカー > パス/ID/数字 > 最近の変更 > 叙述` の順で埋める。
 - 「送信前の推定」と「送信後の真値」を分ける：`sent_tokens` はローカル推定、別に API が返す `api_prompt_tokens` と偏差を記録；`calib.max_ratio` は直近窓の最大偏差比で `limit` を適応的に締める。
 
-> 現状：以上のレイアウト・圧縮・Guard は `experiments/harness.py` に実装され、128 条の単体テスト（7 スイート）と 24 の状態付き run の `verify 13/13`（lazy モード 14/14）で固定されている（`strict350` は 1 ターン目で送信停止、`state.json` なし、verify 対象外）。`R_t` ツール尾は最小 harness ではスタブ（実ツールは呼ばない）；`src/`（アダプタ・バックグラウンド要約・サブエージェント等）は未着手、契約 §11 が計画。
+> 現状：以上のレイアウト・圧縮・Guard は `experiments/harness.py` に実装され、132 条の単体テスト（7 スイート）と 24 の状態付き run の `verify 13/13`（lazy モード 14/14）で固定されている（`strict350` は 1 ターン目で送信停止、`state.json` なし、verify 対象外）。`R_t` ツール尾は最小 harness ではスタブ（実ツールは呼ばない）；`src/`（アダプタ・バックグラウンド要約・サブエージェント等）は未着手、契約 §11 が計画。
 ### 3.4 内蔵圧縮は無料ではない：GSA が管理するのは圧縮スパイク
 
 ホスト内蔵圧縮を「ゼロコストの切り詰め」と見なすのは誤り。実際の圧縮は通常、**10 万〜20 万トークンの旧履歴を一度にモデルへ渡して要約を作る**；この呼び出し自体が高価で、三つの硬いコストがある：
@@ -271,7 +271,7 @@ GSA をネイティブ圧縮、billion-context、live-compact、weave と並べ�
 
 **明記すべき境界**
 
-- GSA は依然 Phase 0 のハーネス（mock 通過＋7 スイート 128 件の単体テスト）で、**`dsh-plugin/` を持ち、エンドツーエンドで実走行している**。実 API データは「現在の実測状況」参照；上記の「安定・復旧可能・可搬」は既存の仕組みと設計目標であり、実戦での勝敗ではない。
+- GSA は依然 Phase 0 のハーネス（mock 通過＋7 スイート 132 件の単体テスト）で、**`dsh-plugin/` を持ち、エンドツーエンドで実走行している**。実 API データは「現在の実測状況」参照；上記の「安定・復旧可能・可搬」は既存の仕組みと設計目標であり、実戦での勝敗ではない。
 - live-compact の強制書き出しと検証失敗時の切替拒否、weave のトランザクション置換と決定論的監査も、同様に状態を復旧できる。GSA の差は外側の統治にあり、「復旧できるのは GSA だけ」ではない。
 - billion-context も 20+ クライアントをカバーする。差は接続方式と圧縮の発火条件であり、カバー範囲の広さではない。GSA のクロスホスト・アダプタはまだ作っていない。
 - 画像は現在いちばん明確な差異点だが、他の三者については公開情報なし。相手に同等設計がないと推断してはならない。
@@ -458,7 +458,7 @@ python3 cli.py verify --run runs/real50-restored
 - それが欲しいなら：数字の裏付けがある方案は real50 と黄金セットを待て。
 
 **今すぐインストールして使える製品ではない**
-- 実際は：Phase 0 の最小実験 harness（`experiments/`、mock モードでパイプラインが通る、7 スイート 128 条の単体テスト；**`dsh-plugin/` は DSH に接続し実走行**）+ 5 コマンドの CLI（`run / status / verify / export / import`）のみ；`src/` は未着手、`R_t` はスタブ。
+- 実際は：Phase 0 の最小実験 harness（`experiments/`、mock モードでパイプラインが通る、7 スイート 132 条の単体テスト；**`dsh-plugin/` は DSH に接続し実走行**）+ 5 コマンドの CLI（`run / status / verify / export / import`）のみ；`src/` は未着手、`R_t` はスタブ。
 - それが欲しいなら：本番可用的なシェルはまだない、これは Phase 1–3 の話。
 
 **四つの自己チェック、これがあなた向けに書かれているか：**
@@ -497,7 +497,7 @@ python3 cli.py verify --run runs/real50-restored
 **Phase 0 の進捗（2026-12-29、harness v1.8）**
 
 - **実施規模**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた。
-- **テスト**：7 テストスイート計 **128 条**の単体テストが全通過（`tests_p0` 70、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
+- **テスト**：7 テストスイート計 **132 条**の単体テストが全通過（`tests_p0` 74、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
 - **スナップショット**：`runs/` は **28 ディレクトリ**、うち**状態付き 24 run の `cli verify` は 23 が 13/13**（唯一の FAIL は `real200_lazy` の歴史 T10、検査が正しく検出）；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。
 - **verify の口径**：13 条（lazy モードは 14）のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）。**N/N は各条がその run で実質的に発火したことを意味しない。**
 - **アブレーションスナップショット**：`experiments/runs_ablation/t1000_norecall` は別置き（verify 11/11、`runs/` 主一覧には混ぜない）。
@@ -672,7 +672,7 @@ python3 cli.py verify --run runs/real50-restored
 - **誤ったプレフィックスを使わない**：`prefix_hash` 不一致で即停止（`prefix_changed`）、新しいプレフィックスを旧キャッシュのふりに使わない。
 - **クラッシュで失うのは当ターンのみ**：書き込み順は `cold → events → 原図の削除/移動 → state.json`（`album` 表を先にディスクへ書き、`state.json` のアトミック置換がコミット点）；起動時 `recover()` が未コミット行と `.tmp` 残骸を捨て、`guard_ok=false` の停発監査イベントを保持し、`cold.jsonl` を `totals.folds` に、`album/` の未コミット分区行に揃えて（索引を再構築）`recovery.jsonl` に記録、状態は前ターンの完全コミットのまま。
 - **再起動後の初ターンでキャッシュを壊さない**：`state.json` に `last_ab` と `prefix_hash` が残る；再起動後は同じ固定 A を再構築し、初リクエストは `A+B+D+C` で、前ターンの `A+B` の延長関係（`ab_continuity=extend`）、履歴全体を満額で送り直すことはない。再起動時に System Prompt / ツール表を変えたなら → `prefix_changed` 停止、黙ってプレフィックスを替えない。`prefix_hash` はまだモデルを含まないため、モデル変更では自動停止せず、明示的な引き継ぎが必要。`tests_cli.py` のエクスポート/インポート/再開ケースがこれを断言している。
-- **自己点検は再確認可能**：`cli verify` 13 条（lazy 14）+ 128 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
+- **自己点検は再確認可能**：`cli verify` 13 条（lazy 14）+ 132 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
 - **まだ欠けている**：起動前 `doctor` 自己点検、実行時 watchdogs、ディスク破損冗長化；これらは後で足す、今は「停止 + スナップショット + verify」で兜底する。
 
 **既知バグのスナップショット（real50 を塞がない、番号昇順；各条は [`experiments/README.ja.md`](experiments/README.ja.md) Known Bugs 1–13）：**
