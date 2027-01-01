@@ -23,7 +23,7 @@
 ![Scope](https://img.shields.io/badge/scope-local%20control%20plane-blue)
 
 > **Status: Design Manifesto / WIP Placeholder.**
-> 本仓库当前处于架构收敛与 MVP 前阶段，尚无生产可用的成品（可运行的是 `experiments/` 里的最小 harness）；不声明任何性能、省钱、缓存命中或记忆准确率数字。
+> 本仓库当前处于架构收敛与 MVP 前阶段，尚无生产可用的成品（可运行的是 `experiments/` 里的最小 harness）；**数字只在「当前实测状态」一节给出**，且必须同时给 `r`/`r*`/`Δ` 符号与轮次、标明 n 与价目结构，**不外推、不宣称超出实测范围的省钱或命中率**（口径见该节「限制」）。
 > 未来所有指标必须来自真实 API `usage`、原始日志与可复现脚本；不编数据、不滑窗挑样本、不混模型口径、不手改日志。
 
 **这份 README 怎么看**
@@ -339,7 +339,7 @@ python3 cli.py verify --run runs/real50-restored
 - 当前是 Phase 0 Python harness 的文件级导出 / 恢复，还不是接入 DSH 的宿主级插件；真实 API 数据仍待 `real50`。
 
 最小恢复演练（发布前至少做一次，mock 即可，不耗 API 额度）：
-`export` → 删除或换目录 → `import` → 续跑下一轮 → 检查 `ab_continuity=extend`、`prefix_hash` 一致、金丝雀还在、`cli verify 11/11`。
+`export` → 删除或换目录 → `import` → 续跑下一轮 → 检查 `ab_continuity=extend`、`prefix_hash` 一致、金丝雀还在、`cli verify 13/13`。
 
 ---
 
@@ -423,6 +423,10 @@ python3 cli.py verify --run runs/real50-restored
    命中率 **93.5% vs 74.4%** —— 机制是**未命中量差 4 倍**（44,768 vs 182,251），而未命中单价是命中的 50 倍。
    **两个价目结构方向一致。**
 
+**跑之前的闸门**：`experiments/quota_guard.py` —— 扫 `runs/*/events.jsonl` 累计每模型 token，
+与已知免费额度比对；**额度未知一律拒绝**（需显式 `--limit` 才放行）。
+起因：把阿里百炼 `glm-5.4` 的 100 万免费额度跑到 113%，超出部分无支付方式 → 账号判欠费 → 全模型锁死。
+
 **限制**：lazy n=4、B1 n=3 · 单一任务集 · **价目结构 ×2**（MiMo + MiniMax，方向一致）· 模型 ×3（MiMo / MiniMax / glm-5.4）。450 轮下 inline 比 B1 贵 **2.57×**（未命中 83.2% 来自状态卡尾巴）。**OpenRouter 免费模型已接通（$0），但免费层限流（HTTP 429，每日请求有上限），撑不住 200 轮；跨价目以 MiMo + MiniMax 两个结构为准。**
 
 ---
@@ -500,7 +504,7 @@ python3 cli.py verify --run runs/real50-restored
 - **测试**：7 个测试套件共 **128 条**单测全过（`tests_p0` 70、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
 - **快照**：`runs/` 共 **28 个目录**，其中 **24 个有状态 run 的 `cli verify` 23 个 13/13**（唯一 FAIL 是 `real200_lazy` 的历史 T10，检查正确抓到）；`strict350` 第 1 轮停发、**没有 `state.json`，不计入 verify**。
 - **verify 口径**：13 条里（lazy 模式 14），第 7 条（真实 provider 的 `cached_tokens` 非 MISSING）在 mock 下为空过；无图 run 的第 10/11 条、无 `rebuild` 轮 run 的第 5 条也为空过（口径见 `experiments/README.md`）。**N/N 不等于每条都在该 run 上被实质触发。**
-- **消融快照**：`experiments/runs_ablation/t1000_norecall` 单独存放（verify 11/11，不混入 `runs/` 主清单）。
+- **消融快照**：`experiments/runs_ablation/t1000_norecall` 单独存放（verify 13/13，不混入 `runs/` 主清单）。
 - **入口**：`experiments/cli.py`，命令为 `run / status / verify / export / import`。
 - **快照口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 与 `runs_ablation/t1000_norecall` 由当前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）与 `gcdemo`（v1.6）是**历史快照、未重跑**（旧布局，verify 走兼容路径），不要拿当前口径的 t1000 与这两个旧 run 横向对比。
 
@@ -519,7 +523,7 @@ python3 cli.py verify --run runs/real50-restored
 3. **验**：每题都落 `events.jsonl`（逐轮 `raw/sent/limit/folds/ab_continuity/recall/probe`）与 `state.json`；`cli verify` 11 条检查是否超限、是否只在压缩轮 rebuild、金丝雀是否锚定、图片/图库账本是否一致。
 4. **对照**：`t1000` 1000 轮里：**折叠 1994 条、379 次压缩事件**；`extend` **620** 次、`rebuild` **375** 次（另有 1 次 first、4 次 same）；最大 `sent` **694/727**；冷日志 probe 开启注入 4/4 命中、`--recall-max-tokens 0` 时 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**这些全是模拟数字，不是真实 API 证据。**
 
-**下一步是 real50**：在此之前本仓库没有任何真实 API 数字，`cached` 与 `api_prompt_tokens` 一律记 MISSING。对照、指标与通过门槛已预注册在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md)（写于跑真实 key 之前，外部截图只作参考案例、不得当 GSA 成绩）。
+**real50 已完成**；此后累计 20+ 个真实 API run（MiMo / MiniMax / DashScope / OpenRouter），详见「当前实测状态」。本段保留为历史记录：跑 real50 之前 `cached` 与 `api_prompt_tokens` 一律记 MISSING。对照、指标与通过门槛已预注册在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md)（写于跑真实 key 之前，外部截图只作参考案例、不得当 GSA 成绩）。
 
 ---
 
@@ -587,7 +591,7 @@ python3 cli.py verify --run runs/real50-restored
 - 数值：值班 / 告警 / 发布 / 监控 / 其他。
 - 效果：先 `mode=cats` 看目录（每类一行），再 `cat=<类>` **只打开那一个分区文件**；`rows_scanned` 只计该类。
 
-旧版本 run 兼容：v1.6 的单表 `album.tsv` 续跑时自动迁成分区（旧文件留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的旧 run 也自动迁表；无表的旧快照 `verify` 仍 11/11。
+旧版本 run 兼容：v1.6 的单表 `album.tsv` 续跑时自动迁成分区（旧文件留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的旧 run 也自动迁表；无表的旧快照 `verify` 仍 13/13。
 
 ### 示例：三张图（mock fixture）
 
@@ -637,7 +641,7 @@ python3 cli.py verify --run runs/real50-restored
 - 现在怎么处理：状态卡只收带证据的硬事实（证据锚定），缺的靠冷日志按需回查兜底；摘要只抽硬事实、模型只润色；不承诺零失误，后续靠黄金集与长跑持续测。
 
 **数据口径**
-- 边界：目前**没有任何真实 API 数字**。mock 的 `usage` 是估算（`usage_source=simulated`），`cached_tokens` 与 `api_prompt_tokens` 一律 `MISSING`——所以“省不省钱、缓存命中多少”现在都不能说。
+- 边界：**mock run 仍无真实数字** —— 其 `usage` 是估算（`usage_source=simulated`），`cached_tokens` 与 `api_prompt_tokens` 一律 `MISSING`。**真实数字只存在于「当前实测状态」列出的那 20+ 个 run**，mock 与真实不得混引。
 - 现在怎么处理：报告和文档里 mock 数字一律标 `simulated` / `fixture`；真实结论只认 `api_usage`；算不出的字段（如 `deviation_pct`）留空，不填 0。
 
 **实验规模**
@@ -657,7 +661,7 @@ python3 cli.py verify --run runs/real50-restored
 - 现在怎么处理：契约 §2.4 写死“模式二选一”；[RELATED_WORK.md](docs/RELATED_WORK.md) 只记 2026-12-28 快照的公开事实。
 
 **自检范围**
-- 边界：`cli verify` 的 11 条查的是账本一致性（超限、前缀、锚定、图片、图库等），不证明回答正确，也不替代真实任务评测；mock 下第 7 条、无图或无 `rebuild` 轮的部分条目仍为空过（11/11 ≠ 每条都被实质触发）。
+- 边界：`cli verify` 的 13 条（lazy 模式 14）查的是账本一致性（超限、前缀、锚定、图片、图库等），不证明回答正确，也不替代真实任务评测；mock 下第 7 条、无图或无 `rebuild` 轮的部分条目仍为空过（N/N ≠ 每条都被实质触发）。
 - 现在怎么处理：真实 `usage` 的 real50 与后续黄金集才算验收；probe 的 `in_answer` 只查事实串是否出现，仍需人工看 `answer_excerpt`。
 
 **依赖与运行**
@@ -714,7 +718,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **记忆、裁剪、状态、恢复、审计必须是系统**
 - 落点：摘录、回查、索引、导出、恢复都是 harness 的显式步骤，不靠“模型自己记住”。
-- 怎么查：`export → import` 往返后 `verify` 仍 11/11。
+- 怎么查：`export → import` 往返后 `verify` 仍 13/13。
 
 **一个会话聊到底**
 - 落点：单一 `conversation_id`；压缩、冷热切换都在内部发生。
