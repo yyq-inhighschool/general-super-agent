@@ -409,8 +409,9 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 | G inline ×1 | 33,774,556 | 54.78% | 8 | — | — |
 | **G lazy ×4** | 8,325,784 ~ 10,242,412 (**mean 9,054,544**) | 88.4~91.6% | 8 | ✅ 4/4 all correct | **10.1%** |
 | **B1, no compaction ×3** | 10,611,028 / 35,290,896 / 35,760,788 (**mean 27,220,904**) | 54.6~95.6% | 0 | ✅ | **52.9%** |
-| MiniMax ×1 (smoke) | — | 84.8% | — | ✅ | — |
+| **MiniMax ×2 (cross-price)** | lazy 13,601,402 / B1 27,676,948 | **93.5% / 74.4%** | 4 / 4 | ✅ | — |
 | DashScope `glm-5.4` ×1 (smoke) | — | 38.6% | — | ✅ | — |
+| OpenRouter `z-ai/glm-5.3:free` (smoke) | — | 30.3% | — | ✅ | **$0** |
 
 **How to read it**:
 1. **Against inline: lazy injection saves 73.2%** — the gap is far larger than the variance, stable.
@@ -418,8 +419,11 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 3. **66.7% cheaper than the B1 mean** (9.05M vs 27.22M), **but `t=2.18, df=2` is not significant** — B1 only has 3 points and a CV of 52.9%, the sample cannot support the conclusion.
 4. **Hit rate is not where the savings come from** (lazy 89% vs B1 at best 95.6%) — what is saved is **sent volume**; the two are independent.
 5. The original B1's 95.6% hit **may be an artifact of a hot cache** (run on 12-31, right after another run had just run); today, two independent reruns both dropped to 55%.
+6. **Cross-price holds**: switching to MiniMax (another set of unit prices), lazy is still **50.9% cheaper** than B1 (13,601,402 vs 27,676,948),
+   hit rate **93.5% vs 74.4%** — the mechanism is a **4× gap in miss volume** (44,768 vs 182,251), while a miss costs 50× a hit.
+   **Both price structures point the same way.**
 
-**Limits**: lazy n=4, B1 n=3 · single task set · single model (MiMo flash, `r=2%`) · single price structure. Over 450 turns inline is **2.57×** more expensive than B1 (83.2% of the non-hits come from the state-card tail). **MiniMax / DashScope are both connected and each has run a 10-turn smoke test; the 200-turn cross-price comparison is pending.**
+**Limits**: lazy n=4, B1 n=3 · single task set · **price structure ×2** (MiMo + MiniMax, same direction) · **models ×3** (MiMo / MiniMax / glm-5.4). Over 450 turns inline is **2.57×** more expensive than B1 (83.2% of the non-hits come from the state-card tail). **OpenRouter's free model is connected ($0), but the free tier is rate-limited (HTTP 429, daily request cap) and cannot sustain 200 turns; cross-price conclusions rest on the two structures MiMo + MiniMax.**
 
 ---
 

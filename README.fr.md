@@ -409,8 +409,9 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 | G inline ×1 | 33,774,556 | 54.78% | 8 | — | — |
 | **G lazy ×4** | 8,325,784 ~ 10,242,412 (**moyenne 9,054,544**) | 88.4~91.6% | 8 | ✅ 4/4 corrects | **10.1%** |
 | **B1 sans compaction ×3** | 10,611,028 / 35,290,896 / 35,760,788 (**moyenne 27,220,904**) | 54.6~95.6% | 0 | ✅ | **52.9%** |
-| MiniMax ×1 (fumée) | — | 84.8% | — | ✅ | — |
+| **MiniMax ×2 (prix variable)** | lazy 13,601,402 / B1 27,676,948 | **93.5% / 74.4%** | 4 / 4 | ✅ | — |
 | DashScope `glm-5.4` ×1 (fumée) | — | 38.6% | — | ✅ | — |
+| OpenRouter `z-ai/glm-5.3:free` (fumée) | — | 30.3% | — | ✅ | **$0** |
 
 **Lecture des résultats** :
 1. **Sur inline, l'injection paresseuse économise 73.2%** — l'écart est bien plus grand que la variance, c'est stable.
@@ -418,8 +419,11 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 3. **66.7% moins cher que la moyenne de B1** (9.05M vs 27.22M), **mais `t=2.18, df=2` n'est pas significatif** — B1 n'a que 3 points et un CV de 52.9%, l'échantillon ne permet pas la conclusion.
 4. **Le taux de touche n'est pas la source de l'économie** (lazy 89% vs B1 au plus 95.6%) — ce qu'on économise, c'est le **volume envoyé** ; les deux sont indépendants.
 5. Les 95.6% de touche du B1 d'origine sont **peut-être un artefact du cache chaud** (run du 12-31, juste après un autre run) ; aujourd'hui, deux relances indépendantes sont retombées à 55%.
+6. **Valable d'un barème à l'autre** : passé sur MiniMax (une autre grille de prix), lazy reste **50.9% moins cher** que B1 (13,601,402 vs 27,676,948),
+   taux de touche **93.5% vs 74.4%** — le mécanisme, c'est un **écart de 4× sur le volume de manques** (44,768 vs 182,251), et un manque coûte 50× un touché.
+   **Les deux structures tarifaires vont dans le même sens.**
 
-**Restriction** : lazy n=4, B1 n=3 · jeu de tâches unique · modèle unique (MiMo flash, `r=2%`) · structure tarifaire unique. Sur 450 tours, inline coûte **2.57×** plus cher que B1 (83.2% du surcoût vient de la queue de carte). **MiniMax / DashScope sont déjà connectés et ont chacun fait 10 tours de fumée ; la comparaison sur 200 tours à prix variable est en attente.**
+**Restriction** : lazy n=4, B1 n=3 · jeu de tâches unique · **structure tarifaire ×2** (MiMo + MiniMax, même sens) · **modèles ×3** (MiMo / MiniMax / glm-5.4). Sur 450 tours, inline coûte **2.57×** plus cher que B1 (83.2% du surcoût vient de la queue de carte). **Le modèle gratuit d'OpenRouter est connecté ($0), mais la gratuité est limitée (HTTP 429, quota de requêtes quotidien) et ne tient pas 200 tours ; les conclusions cross-price reposent sur les deux structures MiMo + MiniMax.**
 
 ---
 
