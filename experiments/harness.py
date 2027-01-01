@@ -506,13 +506,96 @@ def compact_card(card, card_cap):
     return out, overflow
 
 
+def prefold_summarize(msgs, provider=None):
+    """在折叠前**批量**把正则抽不到的原文压成一句事实，填进 _FOLD_CACHE。
+
+    调用方在进入 fold_line 循环前调一次 —— 避免逐条 0.5s 的延迟
+    （几百条串行要多花两三分钟）。
+    """
+    if FOLD_SUMMARIZE != "model":
+        return 0
+    todo = []
+    for m in msgs:
+        t = m.get("text") or ""
+        if not t or re.search(r"编号\s*([A-Za-z0-9\-]+)", t):
+            continue
+        d = _fold_digest(t)
+        if d not in _FOLD_CACHE:
+            todo.append((d, t))
+    if not todo:
+        return 0
+    got = _summarize_batch([t for _, t in todo], provider)
+    for d, _t in todo:
+        if d in got:
+            _FOLD_CACHE[d] = got[d]
+    return sum(1 for d, _ in todo if d in _FOLD_CACHE)
+
+
+FOLD_SUMMARIZE = "off"     # "off"=现状（截 32 字） / "model"=正则失败时调模型摘要
+_FOLD_CACHE = {}           # sha256(text)[:16] → 一句事实
+
+
+def _fold_digest(t):
+    return hashlib.sha256(t.encode("utf-8")).hexdigest()[:16]
+
+
+def _summarize_batch(texts, provider=None):
+    """把一批原文压成「一句事实」。一次调用，按序号回填。
+
+    起因：`fold_line` 正则抽不到就截前 32 字 —— 在合成台账上够用，
+    换成真实对话的决定/理由/关系就留不住（《机制评估》问题 2）。
+    逐条调太慢（几百条 × 0.5s），所以批量。
+    """
+    if not texts:
+        return {}
+    key, base, model = provider_env(provider or "openai")
+    if not key:
+        return {}
+    idx = list(range(len(texts)))
+    lines = [f"{i}. {t}" for i, t in zip(idx, texts)]
+    prompt = (
+        "把下面每条对话历史压成**一句事实**，保留「谁、什么、决定、理由、数字、时间」，"
+        "不超过 40 字。只输出 `序号. 事实`，每行一条，不要解释。\n\n"
+        + "\n".join(lines)
+    )
+    import requests
+    payload = openai_payload(model, [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+                             max_tokens=max(256, 60 * len(texts)))
+    try:
+        r = requests.post(base.rstrip("/") + "/chat/completions", timeout=180,
+                          headers={"Authorization": "Bearer " + key}, json=payload)
+        r.raise_for_status()
+        content = (r.json()["choices"][0]["message"].get("content") or "")
+    except Exception:                                 # noqa: BLE001
+        return {}
+    out = {}
+    for line in content.splitlines():
+        m = re.match(r"\s*(\d+)\.\s*(.+)", line)
+        if m:
+            i = int(m.group(1))
+            if 0 <= i < len(texts):
+                out[_fold_digest(texts[i])] = m.group(2).strip()[:80]
+    return out
+
+
 def fold_line(m, ptr):
-    """确定性抽取：优先抽编号，其次截断原文。"""
+    """确定性抽取：优先抽编号；正则失败时按 FOLD_SUMMARIZE 决定走模型还是截 32 字。"""
     t = m["text"]
     mm = re.search(r"编号\s*([A-Za-z0-9\-]+)", t)
     tag = f"（冷t{m['turn']}）"
     if mm:
         return f"T{m['turn']}: 编号 {mm.group(1)}{tag}"
+    d = _fold_digest(t)
+    if d in _FOLD_CACHE:
+        return f"T{m['turn']}: {_FOLD_CACHE[d]}{tag}"
+    if FOLD_SUMMARIZE != "model":
+        return f"T{m['turn']}: {t[:32]}{tag}"
+    # 走到这里说明还没批量预热 → 单条兜底（调用方应先调 prefold_summarize）
+    got = _summarize_batch([t])
+    fact = got.get(d)
+    if fact:
+        _FOLD_CACHE[d] = fact
+        return f"T{m['turn']}: {fact}{tag}"
     return f"T{m['turn']}: {t[:32]}{tag}"
 
 
@@ -1463,6 +1546,9 @@ def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=
     card2 = list(card)
     archived, folds = [], 0
     overflow = False
+    # --fold-summarize model：进循环前把「正则抽不到的」批量压成一句事实。
+    # _FOLD_CACHE 按内容哈希去重，econ 估算与实际执行两次调用只付一次 API。
+    prefold_summarize(hist)
     while hist:
         sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est
         if sent <= target:
@@ -1908,6 +1994,11 @@ def main():
                     help="单次请求 max_tokens。默认 256（与历史快照可比）。"
                          "实测约 6% 的回答会顶到上限被截断（real450 25/450、lazy4 13/200），"
                          "需要完整答案时调大（如 1024）。")
+    ap.add_argument("--fold-summarize", choices=["off", "model"], default="off",
+                    help="折叠时正则抽不到的原文怎么处理。off（默认）= 截前 32 字（现状，只在"
+                         "编号/路径/端口等规整台账上够用）；model = 批量调模型压成一句事实"
+                         "（保留谁/什么/决定/理由/数字/时间，≤80 字）。"
+                         "起因：《机制评估》问题 2 —— 32 字截断在真实对话上留不住可用事实。")
     ap.add_argument("--card-mode", choices=["inline", "lazy"], default="inline",
                     help="状态卡注入方式：inline=每轮全量发（现状）；lazy=只发指针，内容靠 recall 取回。"
                          "懒注入不要求卡内容静态，只要求按需可取回（450 轮冷回查已验证）。")
@@ -2002,8 +2093,9 @@ def main():
     global CARD_MODE
     CARD_MODE = a.card_mode
     st["card_mode"] = a.card_mode
-    global MAX_OUTPUT
+    global MAX_OUTPUT, FOLD_SUMMARIZE
     MAX_OUTPUT = a.max_output
+    FOLD_SUMMARIZE = a.fold_summarize
     st["max_output"] = a.max_output
     st["fold_direction"] = a.fold_direction
     recovered = writer.recover(st)
