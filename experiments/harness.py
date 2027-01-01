@@ -187,7 +187,15 @@ CACHED_PATHS = [
     ("cache_read_input_tokens", ("cache_read_input_tokens",)),
     ("cached_tokens", ("cached_tokens",)),
 ]
-PROVIDERS = ("mock", "openai", "anthropic")
+# OpenAI 兼容 provider 表：**新增一个 provider = 加一行**，不用改函数。
+#   字段：(API key 环境变量, base URL, 默认模型)
+#   模型名可用 `<NAME>_MODEL` 覆盖（如 MINIMAX_MODEL）。
+OPENAI_COMPAT = {
+    "mimo": ("XIAOMI_TOKEN_PLAN_CN_API_KEY",
+             "https://token-plan-cn.xiaomimimo.com/v1", "mimo-v2.6-flash"),
+    "minimax": ("MINIMAX_API_KEY", "https://api.minimaxi.com/v1", ""),
+}
+PROVIDERS = ("mock", "openai", "anthropic", *sorted(OPENAI_COMPAT))
 MAX_OUTPUT = 256              # 由 --max-output 覆盖；默认与历史快照一致
 OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
 ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-4-5"
@@ -1265,6 +1273,10 @@ def provider_env(provider):
         return (os.environ.get("ANTHROPIC_API_KEY"),
                 (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/"),
                 os.environ.get("ANTHROPIC_MODEL") or ANTHROPIC_DEFAULT_MODEL)
+    if provider in OPENAI_COMPAT:
+        env_key, base, default_model = OPENAI_COMPAT[provider]
+        return (os.environ.get(env_key), base.rstrip("/"),
+                os.environ.get(provider.upper() + "_MODEL") or default_model or None)
     return (os.environ.get("OPENAI_API_KEY"),
             (os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/"),
             os.environ.get("OPENAI_MODEL") or OPENAI_DEFAULT_MODEL)

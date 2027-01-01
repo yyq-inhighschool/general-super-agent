@@ -383,4 +383,27 @@ check("est_char_ceil_cap_boundary",
       and H.est("x" * 1211) <= 727 < H.est("x" * 1212),
       (H.est("x" * 1211), H.est("x" * 1212)))
 
+# ── OPENAI_COMPAT 表驱动（2026-01-01）──
+# 起因：体检 P1「接入/价目只写在 commit 里」；MiniMax 适配落仓时发现
+# 每加一个 provider 都得改 provider_env 分支 → 改成查表，加一行即可。
+check("openai_compat_table_in_PROVIDERS",
+      all(n in H.PROVIDERS for n in H.OPENAI_COMPAT)
+      and all(k.endswith("_API_KEY") and b.startswith("https://")
+              for k, b, _ in H.OPENAI_COMPAT.values()),
+      (H.PROVIDERS, list(H.OPENAI_COMPAT)))
+import os as _os2
+_os2.environ["MINIMAX_API_KEY"] = "unit-test-key"
+_os2.environ["MINIMAX_MODEL"] = "unit-test-model"
+try:
+    _k, _b, _m = H.provider_env("minimax")
+    check("openai_compat_lookup_table",
+          _k == "unit-test-key" and _m == "unit-test-model"
+          and _b == "https://api.minimaxi.com/v1", (_k, _b, _m))
+finally:
+    _os2.environ.pop("MINIMAX_API_KEY", None)
+    _os2.environ.pop("MINIMAX_MODEL", None)
+_k2, _b2, _m2 = H.provider_env("some-unknown")
+check("unknown_provider_falls_back_to_openai",
+      _k2 is None and "api.openai.com" in _b2, (_k2, _b2))
+
 print(f"\nALL {ok} CHECKS PASSED")
