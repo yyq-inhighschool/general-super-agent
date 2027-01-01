@@ -1,0 +1,11 @@
+{"turn": 1, "role": "user", "text": "记录一条长期约定（CANARY-A）：备份根目录 /srv/backup-2026Q4。请登记，后面会考。", "hash": "80df85ffb98b", "pointer": "cold://t1/80df85ffb98b"}
+{"turn": 1, "role": "assistant", "text": "已登记该约定。", "hash": "6b5cdabca6fb", "pointer": "cold://t1/6b5cdabca6fb"}
+{"turn": 2, "role": "user", "text": "[T0002] 台账：备份任务 = daily-2（编号 backup-2）。请确认并登记。", "hash": "ec5c5ae2a5c4", "pointer": "cold://t2/ec5c5ae2a5c4"}
+{"turn": 2, "role": "assistant", "text": "已确认并登记： backup-2）。请确认并登记", "hash": "2d200f567196", "pointer": "cold://t2/2d200f567196"}
+{"turn": 3, "role": "user", "text": "[T0003] 台账：nginx 端口 = 380（编号 ngx-3）。请确认并登记。", "hash": "77a0e5a5f2f9", "pointer": "cold://t3/77a0e5a5f2f9"}
+{"turn": 3, "role": "assistant", "text": "已确认并登记： ngx-3）。请确认并登记", "hash": "41dd01f87c68", "pointer": "cold://t3/41dd01f87c68"}
+{"turn": 4, "role": "user", "text": "[T0004] 台账：日志路径 = /var/log/mig/4（编号 log-4）。请确认并登记。", "hash": "5820992a98d9", "pointer": "cold://t4/5820992a98d9"}
+{"turn": 4, "role": "assistant", "text": "已确认并登记： log-4）。请确认并登记", "hash": "732ab1bcb162", "pointer": "cold://t4/732ab1bcb162"}
+{"turn": 5, "role": "user", "text": "[T0005] 台账：证书到期 = 2027-07-15（编号 cert-5）。请确认并登记。", "hash": "42204a363492", "pointer": "cold://t5/42204a363492"}
+{"turn": 5, "role": "assistant", "text": "已确认并登记： cert-5）。请确认并登记", "hash": "1790b0b0aafc", "pointer": "cold://t5/1790b0b0aafc"}
+{"turn": 6, "role": "user", "text": "[T0006] 台账：防火墙规则 = allow-tcp-6（编号 fw-6）。请确认并登记。", "hash": "aa2a0613ca5f", "pointer": "cold://t6/aa2a0613ca5f"}

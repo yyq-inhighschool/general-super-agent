@@ -21,6 +21,9 @@ RUNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
 TOK_PER_TURN = 4000
 # 已知免费额度（/模型）；没有的用 None 表示"未知，不拦"
 FREE_QUOTA = {
+    # MiMo 是年付 Token Plan（492 亿 Credits），不是按 token 计的免费额度，
+    # 这里用年度总额当上限，只防"跑飞"，不防"欠费"。
+    "mimo-v2.6-flash": 49_200_000_000,
     "glm-5.4": 1_000_000,
     "qwen-flash-2025-07-28": 1_000_000,
     "qwen-mt-flash": 1_000_000,
