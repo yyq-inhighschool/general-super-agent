@@ -1422,8 +1422,20 @@ def summarize_image(a, att, data, mime="image/png", acc=None):
         return "图片 {}：摘要失败（{}）".format(att.get("id"), str(e)[:60]), "placeholder"
 
 
-def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=0):
-    """在副本上折叠：从最旧一条开始进冷日志 + 状态卡，直到 sent <= target 或 B 空。"""
+def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=0,
+              direction="oldest", keep_recent=12):
+    """在副本上折叠，直到 sent <= target 或（newest 时）只剩最近 keep_recent 条。
+
+    direction：
+      oldest（默认，与历史快照可比）—— `hist.pop(0)`，从最旧开始折。
+        ⚠️ 代价：第 0 位就变 → **整条前缀打穿**（实测 450 轮命中率 47.37%）。
+      newest —— `hist.pop()`，从最新完成的一条往回折，**保住 [0..m] 前缀字节**。
+        依据外部 dsh-live-compact(★625) / dsh-compaction-weave(★181) 的
+        「压缩最新完成轮、就地压 → KV 前缀不失效」。
+        代价：折掉的是最新内容，细节进状态卡/冷日志，靠 recall 取回；
+              且 oldest 段永远留着 → **单靠本函数无法长期有界**，
+              需配合「缓存已冷时再折老内容」（TTL 对齐）才能永续。
+    """
     hist = [dict(m) for m in history]
     card2 = list(card)
     archived, folds = [], 0
@@ -1432,7 +1444,12 @@ def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=
         sent = prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est
         if sent <= target:
             break
-        m = hist.pop(0)
+        if direction == "newest":
+            if len(hist) <= keep_recent:      # 至少留最近 K 条，别把上下文折空
+                break
+            m = hist.pop()                    # ← 从最新往回折，保住 [0..m]
+        else:
+            m = hist.pop(0)                   # ← 从最旧开始（历史口径）
         archived.append(m)
         if m.get("turn") not in seed_turns:      # 金丝雀行已在卡里，不重复折叠
             card2.append(fold_line(m, ptr_for(m)))
@@ -1502,7 +1519,13 @@ def call_llm(user_text, system_prompt, history, card, max_retries=2, provider="o
                 failed += 1
                 time.sleep(2 * (attempt + 1))
                 continue
-            r.raise_for_status()
+            if r.status_code >= 400:
+                # 带上服务端的错误体 —— 否则只看到「400 Bad Request」。
+                # 实测踩过：漏设 OPENAI_MODEL 时服务端回
+                #   {"error":{"message":"Unsupported model gpt-4o-mini"}}
+                # 而我们只打印 "400 Client Error: Bad Request"，白排查一轮。
+                raise RuntimeError("HTTP %s | 服务端: %s" % (
+                    r.status_code, (r.text or "").strip()[:300]))
             d = r.json()
             if provider == "anthropic":
                 reply = anthropic_text(d)
@@ -1852,6 +1875,12 @@ def main():
     ap.add_argument("--cap", type=int, default=CAP_DEFAULT)
     ap.add_argument("--out", default="runs/smoke10")
     ap.add_argument("--provider", choices=list(PROVIDERS), default="mock")
+    ap.add_argument("--fold-direction", choices=["oldest", "newest"], default="oldest",
+                    help="折叠方向。oldest（默认，与历史快照可比）= 从最旧一条开始折；"
+                         "newest = 从最新完成的一条往回折，保住 [0..m] 前缀字节。"
+                         "依据：外部 dsh-live-compact / dsh-compaction-weave 的"
+                         "「压缩最新完成轮、就地压」—— 前缀不失效；"
+                         "而折最老会让第 0 位就变，整条前缀打穿（实测 450 轮命中率 47.37%）。")
     ap.add_argument("--max-output", type=int, default=256,
                     help="单次请求 max_tokens。默认 256（与历史快照可比）。"
                          "实测约 6% 的回答会顶到上限被截断（real450 25/450、lazy4 13/200），"
@@ -1953,6 +1982,7 @@ def main():
     global MAX_OUTPUT
     MAX_OUTPUT = a.max_output
     st["max_output"] = a.max_output
+    st["fold_direction"] = a.fold_direction
     recovered = writer.recover(st)
     run_epoch = int(st.get("run_epoch") or 0) + 1      # 每次进程启动 +1；只在该轮真提交后落盘
     if a.cap_hard_max:
@@ -2330,7 +2360,8 @@ def main():
             trigger = "cap_hard"
         elif sent_now >= soft:
             h2, c2, arch2, f2, s2, ov2 = plan_fold(st["history"], st["state_card"], est(prefix),
-                                                   D_eff, target, seed_turns, card_cap, R_TAIL_EST)
+                                                   D_eff, target, seed_turns, card_cap, R_TAIL_EST,
+                                                   direction=a.fold_direction)
             remaining = max(1, a.turns - turn)
             saving = max(0, sent_now - s2) * a.cache_discount
             if saving * remaining > sent_now * a.rebuild_coeff:
@@ -2342,7 +2373,8 @@ def main():
         overflow = False
         if trigger in ("cap_hard", "econ_gate"):
             h2, c2, arch, folds, s2, overflow = plan_fold(st["history"], st["state_card"], est(prefix),
-                                                          D_eff, target, seed_turns, card_cap, R_TAIL_EST)
+                                                          D_eff, target, seed_turns, card_cap, R_TAIL_EST,
+                                                          direction=a.fold_direction)
             old_card = list(st["state_card"])
             for m in arch:
                 cold.append(m["turn"], m["role"], m["text"])

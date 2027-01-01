@@ -406,4 +406,25 @@ _k2, _b2, _m2 = H.provider_env("some-unknown")
 check("unknown_provider_falls_back_to_openai",
       _k2 is None and "api.openai.com" in _b2, (_k2, _b2))
 
+# ── 折叠方向（2026-01-01 新增）──
+# oldest（默认）从最旧折 → 第 0 位就变、整条前缀打穿（实测 450 轮 47.37%）；
+# newest 从最新完成的一条往回折 → 保住 [0..m] 前缀字节（外部 live-compact/weave 同向）。
+_H = [{"turn": i, "role": "user" if i % 2 == 0 else "assistant",
+       "text": "x" * 40} for i in range(1, 41)]
+_C = []
+_T = 40                       # target 远小于实际，强制折叠
+_fold_args = (H.est("A" * 100), "D" * 20, _T, set(), 1000, 0)
+h_old, _, a_old, f_old, _, _ = H.plan_fold(_H, _C, *_fold_args, direction="oldest")
+h_new, _, a_new, f_new, _, _ = H.plan_fold(_H, _C, *_fold_args, direction="newest")
+check("fold_direction_oldest_pops_head",
+      f_old > 0 and a_old and a_old[0]["turn"] == 1,
+      (f_old, [m["turn"] for m in a_old[:3]]))
+# archived 按**折叠顺序**：newest 先折最新，故 a_new[0]==40、最后折的是最早那条
+check("fold_direction_newest_keeps_head_prefix",
+      f_new > 0 and a_new and a_new[0]["turn"] == 40
+      and h_new and h_new[0]["turn"] == 1,          # ← 前缀第 0 条还在（oldest 会把它折掉）
+      (f_new, h_new[0]["turn"] if h_new else None, [m["turn"] for m in a_new[:3]]))
+check("fold_direction_newest_respects_keep_recent",
+      len(h_new) >= 12, len(h_new))
+
 print(f"\nALL {ok} CHECKS PASSED")
