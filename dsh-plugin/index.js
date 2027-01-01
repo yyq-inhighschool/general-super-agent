@@ -98,7 +98,15 @@ export default function apply(ctx) {
     },
   );
 
-  const handle = ctx.llm.registerAdapter([ROUTE], adapter);
+  // 用 ctx.get('llm') 而不是 ctx.llm —— 后者要求在 cordis 里声明 inject: ['llm']，
+  // 本插件的 cordis.patch.yml 只注册 Loader 条目、不发布 service，声明不了注入。
+  // （DSH 官方口径：optional 用 ctx.get(...)，hardDependency 才用 ctx.xxx）
+  const llm = typeof ctx.get === "function" ? ctx.get("llm") : undefined;
+  if (!llm || typeof llm.registerAdapter !== "function") {
+    ctx.logger?.warn?.("gsa-egress: ctx.llm 不可用，跳过路由注册");
+    return;
+  }
+  const handle = llm.registerAdapter([ROUTE], adapter);
   ctx.effect(() => handle());
 
   ctx.logger?.info?.(
