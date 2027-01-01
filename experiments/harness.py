@@ -196,6 +196,10 @@ OPENAI_COMPAT = {
     # 2027-01-01 实测：GET /v1/models → 200（12 个模型）；POST chat → 402 余额不足
     # 默认取 flash 档（成本敏感）；**价格未核**，充余额后用 --max-output 10 轮冒烟确认
     "minimax": ("MINIMAX_API_KEY", "https://api.minimaxi.com/v1", "MiniMax-M3.1-Flash"),
+    # 2027-01-01 实测：GET /v1/models → 200（197 个模型）；10 轮真跑 verify 13/13
+    # 缓存行为差异大：glm-5.4 前 5 轮 cached=0，之后恒定 256（命中仅 38.6%）
+    # 换 qwen-flash-2025-07-28 则完全不报 cached_tokens，测不了命中率
+    "dashscope": ("DASHSCOPE_API_KEY", "https://dashscope.aliyuncs.com/compatible-mode/v1", "glm-5.4"),
 }
 PROVIDERS = ("mock", "openai", "anthropic", *sorted(OPENAI_COMPAT))
 MAX_OUTPUT = 256              # 由 --max-output 覆盖；默认与历史快照一致
