@@ -58,6 +58,18 @@ function msgText(m) {
   return "";
 }
 
+/**
+ * 造文本 content，**形状跟随样板消息**。
+ *
+ * DSH 的 `RequestMessage.content` 是 `ContentBlock[]`（`{type:'text',text}`），
+ * 本文件单测用纯字符串 —— 两种都得活。
+ * 实测踩过（2027-01-01 e2e）：写死字符串 → DSH 侧 `content.some is not a function`。
+ */
+function mkContent(like, text) {
+  const c = like && like.content;
+  return Array.isArray(c) ? [{ type: "text", text }] : text;
+}
+
 /** 折叠段里有没有 tool 角色 —— 有就不折（见 R1） */
 function hasToolRole(msgs) {
   return msgs.some((m) => m && m.role === "tool");
@@ -97,9 +109,9 @@ export function gsaTransform(options, cfg = {}) {
     if (!hasToolRole(oldSeg)) {                        // R1 保守：段内有 tool 就不折
       folded = {
         role: "user",
-        content:
+        content: mkContent(msgs[0],
           `[GSA 折叠] 上文 ${oldSeg.length} 条较早消息（约 ${estMessages(oldSeg)} token）` +
-          `已归档，本轮不随附。需要其中细节时直接追问，未追问前不要臆造。`,
+          `已归档，本轮不随附。需要其中细节时直接追问，未追问前不要臆造。`),
       };
     }
   }
@@ -113,9 +125,9 @@ export function gsaTransform(options, cfg = {}) {
         role: "user",
         // ⚠️ 不要写「答未随附」—— 同轮 recall 可能已经把事实注入了，
         // 指针若叫模型说"没有"，会和注入自相矛盾（实测 T10 因此答错）。
-        content:
+        content: mkContent(msgs[0],
           `[GSA 懒注入] 本轮未随附全部历史（当前随附约 ${estMessages(next)} token）。` +
-          `已随附或已回查的内容按其作答；确实没有的才答「未随附」，不要臆造。`,
+          `已随附或已回查的内容按其作答；确实没有的才答「未随附」，不要臆造。`),
       }
     : null;
 
