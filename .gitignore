@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 dsh-plugin/node_modules
+
+# benchmark 数据集（可从 hf-mirror 下载，见 benchmarks/longmemeval/README.md）
+benchmarks/**/data/*.json
