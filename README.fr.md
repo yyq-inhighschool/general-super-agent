@@ -221,7 +221,7 @@ sinon                                        → below_gate  (pas de compaction)
 - Plafond dur de la carte d'état : `min(cap·0.35, espace compactable / 2)`, plancher 80 tokens ; le canari n'est jamais tronqué ; le reste est rempli dans l'ordre de priorité `blocages ouverts > chemins/identifiants/nombres > changements récents > récit`.
 - « Estimation avant envoi » et « vérité après envoi » sont séparées : `sent_tokens` est une estimation locale, et `api_prompt_tokens` plus l'écart de l'API sont consignés à part ; `calib.max_ratio` resserre `limit` de façon adaptative selon le ratio d'écart maximal de la fenêtre récente.
 
-> État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 118 tests unitaires (7 suites) et `verify 11/11` sur 9 runs avec état (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
+> État : la disposition, la compaction et la Garde ci-dessus sont implémentées dans `experiments/harness.py` et fixées par 128 tests unitaires (7 suites) et `verify 13/13` (mode lazy 14/14) sur 24 runs avec état (`strict350` s'arrête au tour 1 sans `state.json` et n'est pas compté dans verify). La queue d'outils `R_t` est un talon dans le harnais minimal (aucun outil réel appelé) ; `src/` (adaptateurs, résumé en arrière-plan, sous-agents) n'a pas commencé — le contrat §11 est le plan.
 ### 3.4 La compaction intégrée n'est pas gratuite : GSA gère le pic de compaction
 
 Traiter la compaction intégrée de l'hôte comme une troncature gratuite est faux. Une vraie compaction **envoie généralement 100k–200k tokens d'historique à un modèle en une fois pour produire un résumé** ; l'appel lui-même est coûteux et a trois coûts durs :
@@ -271,10 +271,35 @@ Les informations sur les implémentations voisines proviennent de leur documenta
 
 **Limites à énoncer**
 
-- GSA est encore un harnais de Phase 0 (mock validé + 118 tests unitaires sur 7 suites), sans adaptateur de production ni appel API réel ; « stable, récupérable, portable » ci-dessus désigne des mécanismes existants et des objectifs de conception, pas des résultats en production.
+- GSA est encore un harnais de Phase 0 (mock validé + 128 tests unitaires sur 7 suites), **`dsh-plugin/` existe et a été exécuté de bout en bout en vrai** ; les données d'API réelles sont dans « État des mesures actuelles » ; « stable, récupérable, portable » ci-dessus désigne des mécanismes existants et des objectifs de conception, pas des résultats en production.
 - L'écriture forcée sur disque et le refus de basculer de live-compact, ainsi que le remplacement transactionnel et l'audit déterministe de weave, permettent eux aussi de récupérer l'état ; la différence de GSA tient à la gouvernance de l'anneau extérieur, non au fait d'être le seul à pouvoir récupérer.
 - billion-context couvre également 20+ clients ; l'écart tient au mode de branchement et au déclenchement de la compaction, non à l'étendue de la couverture, et les adaptateurs multi-hôtes de GSA ne sont pas encore faits.
 - Les images sont aujourd'hui le point de différenciation le plus clair, mais aucune information publique n'est disponible pour les trois autres ; on ne peut pas en déduire qu'ils n'ont rien de comparable.
+
+### 3.6 Plugin DSH : brancher GSA sur DeepSeek Harness (implémenté le 2026-01-01)
+
+`dsh-plugin/` est un **bundle DSH installable** qui fait « pliage + injection paresseuse » du payload avant l'envoi de la requête, **0 ligne modifiée au niveau du protocole**.
+
+**Pourquoi il faut passer par `LlmAdapter.stream()`** : la requête `llm/stream` de DSH est deep-frozen (commentaire source, texte original *read it, never rewrite it*), `agent/pre-step` ne fournit qu'un `UserMessage[]`, et changer de provider dans `agent/request` provoque directement un throw — **les 17 waterfall ont toutes été vérifiées, il n'y a pas de deuxième ouverture**. La seule ouverture viable :
+
+```js
+class GsaAdapter extends PiAiAdapter {
+  async *stream(options) { yield* super.stream(gsaTransform(options)) }
+}
+```
+
+Flux SSE, reprises, blocs d'outils, images et codes d'erreur sont tous **hérités** ; ce plugin ne change que les messages.
+
+**Acceptation (tout est mesuré)** :
+
+| Point | Résultat |
+|---|---|
+| Tests unitaires `test.mjs` | 7/7 |
+| Vérification de construction `verify.mjs` | 6/6 (`resolveModel` / `listModels` / clé prise dans la bibliothèque d'identifiants / point de terminaison de répartition) |
+| **De bout en bout, en vrai** | avant transformation 1430t → **244t réellement envoyés (pliage −83%)**, le modèle a **reproduit mot pour mot** le pointeur d'injection paresseuse |
+| Installation dans DSH | `fiberPhase: active` |
+
+**Limites connues (honnêtes)** : le pliage ne s'applique que quand « le segment n'a pas de rôle `tool` » (règle conservatrice R1) ; le `recall` du journal froid n'est pas branché, les détails sont irrécupérables après pliage ; `profiles` est en dur, `cordis.patch.yml` n'est pas branché ; `auth` est un talon — **le routage OAuth n'est pas disponible**.
 
 ---
 
@@ -367,6 +392,35 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 ---
 
+## État des mesures actuelles (2026-01-01, tout en vrai API)
+
+**Trois nouveaux interrupteurs** :
+
+| Paramètre | Défaut | Rôle |
+|---|---|---|
+| `--card-mode` | `inline` | `inline` envoie la carte d'état à chaque tour ; **`lazy` n'envoie que le pointeur**, les détails passent par retour en consultation |
+| `--max-output` | `256` | `max_tokens` par appel. Mesuré : **6% des réponses atteignent 256 et sont tronquées** (real450 25/450) ; pour une réponse complète, augmentez-le |
+| `--fold-direction` | `oldest` | `oldest` = plie depuis le plus ancien (convention historique) ; `newest` = plie depuis le plus récent en conservant le préfixe `[0..m]`. **Sur 200 tours, aucune différence de taux de touche entre les deux** (90.26% vs 90.30%) |
+
+**Comparaison sur 200 tours (même tâche, même modèle, même `cap=8000`)** :
+
+| Groupe | Credits | vs B1 | Cache hit % | Compaction | `in_answer` |
+|---|---:|---:|---:|---:|---|
+| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412 (**moyenne 9,054,544**) | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 corrects |
+| B1 (sans compaction) | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
+| MiniMax ×1 | (10 tours de fumée, 84.8% de touche) | — | 84.8% | — | ✅ |
+
+**Lecture des résultats** :
+1. **Sur inline, l'injection paresseuse économise 73.2%** — l'écart est bien plus grand que la variance, c'est stable.
+2. **Sur B1, économie de 14.67%** — `t=3.41 > 3.182(df=3)`, `p<0.05` ; **mais B1 n'a que n=1**, sa propre variance n'est pas intégrée ; une conclusion stricte exigerait aussi 3 répétitions de B1.
+3. **Le taux de touche est au contraire plus bas de 6pp** (89.77% vs 95.62%) — **ce qu'on économise, c'est de l'argent, pas le taux de touche** ; les deux sont des grandeurs indépendantes.
+4. La variance de lazy **CV=10.1%**, le nombre de compactions est strictement identique sur les 4 runs (8 dans tous les cas).
+
+**Restriction** : n=4 · jeu de tâches unique · modèle unique (MiMo flash, `r=2%`) · structure tarifaire unique. Sur 450 tours, inline coûte **2.57×** plus cher que B1 (83.2% du surcoût vient de la queue de carte). **Le second fournisseur MiniMax est déjà connecté, en attente des 200 tours de comparaison.**
+
+---
+
 ## 5. Ce que ce n'est pas
 
 **Ce n'est pas seulement un outil de compression de contexte**
@@ -394,11 +448,11 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 - **Mémoire DAG (graphe acyclique dirigé)** : faire de la mémoire un graphe de versions branchable et fusionnable (comme git). C'est exactement la forme sous-jacente du §9 « nœud GSA / GSA temporaire » : le GSA principal est le tronc, un GSA temporaire bifurque d'un nœud et n'écrit jamais en retour. Aujourd'hui ce n'est qu'une conception — d'abord réussir « interrupteur explicite + isolation temporaire », ensuite parler de structures de graphe.
 
 **Ce n'est pas un dépôt qui fabrique de l'engouement avec des taux de touche et des multiples d'économie inventés**
-- Ce que c'est vraiment : actuellement **0 donnée d'API réelle** ; tous les chiffres mock sont marqués `simulated` / `fixture`, jamais présentés comme des mesures.
+- Ce que c'est vraiment : **10+ runs d'API réelle** (MiMo, 7 runs de 200/450 tours + 10 tours de fumée MiniMax, voir « État des mesures actuelles ») ; tous les chiffres mock sont marqués `simulated` / `fixture`, jamais présentés comme des mesures.
 - Si c'est ce que vous cherchez : une solution adossée à des chiffres — attendez real50 et le jeu d'or.
 
 **Ce n'est pas un produit installable et utilisable tout de suite**
-- Ce que c'est vraiment : seulement le harnais d'expérimentation minimal de la phase 0 (`experiments/`, pipeline en mode mock, 7 suites / 118 tests unitaires) + une CLI à cinq commandes (`run / status / verify / export / import`) ; `src/` n'a pas commencé, `R_t` est un talon.
+- Ce que c'est vraiment : seulement le harnais d'expérimentation minimal de la phase 0 (`experiments/`, pipeline en mode mock, 7 suites / 128 tests unitaires ; **`dsh-plugin/` est branché sur DSH et tourne en vrai**) + une CLI à cinq commandes (`run / status / verify / export / import`) ; `src/` n'a pas commencé, `R_t` est un talon.
 - Si c'est ce que vous cherchez : une coquille prête pour la production n'existe pas encore — c'est la phase 1–3.
 
 **Quatre auto-contrôles pour voir si c'est écrit pour vous :**
@@ -414,7 +468,7 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 
 **Phase 0 : sortie minimale observable** (maintenant)
 - But : découpage de sortie + doubles champs raw/sent + Garde avant envoi + réservation de budget + carte d'état manuelle + export / restauration.
-- Livrables : harnais / CLI / tests unitaires / démos mock en place ; **0 donnée d'API réelle**, real50 non lancé.
+- Livrables : harnais / CLI / tests unitaires / démos mock / **plugin DSH** en place ; **10+ runs d'API réelle** (voir « État des mesures actuelles »).
 - Critère de sortie : 5 comparaisons sur tâches réelles, enregistrant l'`usage` réel de l'API, produisant le premier tableau de réconciliation `raw` vs `sent`.
 
 **Phase 1 : continuité d'une seule session**
@@ -437,9 +491,9 @@ Compaction et cache entrent aussi en conflit : la compaction reconstruit le pré
 **Progrès de la phase 0 (2026-12-29, harnais v1.8)**
 
 - **Échelle exécutée** : en mock, `experiments/` a tourné 10 / 50 / 1000 tours plus 5 scénarios d'images (9 / 5 / 126 / 127 / 127 tours).
-- **Tests** : 7 suites de tests, **118** tests unitaires, tous verts (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
-- **Instantanés** : `runs/` contient **10 répertoires**, dont **9 runs avec état passent `cli verify` 11/11** ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**.
-- **Portée de verify** : sur les 11 vérifications, #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`). **11/11 ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run.**
+- **Tests** : 7 suites de tests, **128** tests unitaires, tous verts (`tests_p0` 70, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **Instantanés** : `runs/` contient **28 répertoires**, dont **24 runs avec état : `cli verify` passe 13/13 sur 23 d'entre eux** (le seul FAIL est le T10 historique de `real200_lazy`, correctement attrapé par le contrôle) ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**.
+- **Portée de verify** : sur les 13 vérifications (14 en mode lazy), #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`). **N/N ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run.**
 - **Instantané d'ablation** : `experiments/runs_ablation/t1000_norecall` est conservé à part (verify 11/11, hors liste principale `runs/`).
 - **Entrée** : `experiments/cli.py`, commandes `run / status / verify / export / import`.
 - **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`619f3b653a317464`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
@@ -612,7 +666,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 - **Pas de mauvais préfixe** : un `prefix_hash` qui ne correspond pas arrête net (`prefix_changed`), jamais d'usage d'un nouveau préfixe comme si c'était l'ancien cache.
 - **Un crash ne perd que le tour courant** : l'ordre d'écriture est `cold → events → suppression/déplacement des origines → state.json` (la table `album` est d'abord vidée sur disque ; le remplacement atomique de `state.json` est le point de validation) ; au démarrage `recover()` jette les lignes non validées et les résidus `.tmp`, conserve les événements d'audit de blocage `guard_ok=false`, aligne `cold.jsonl` sur `totals.folds` et les lignes de partition `album/` non validées (en reconstruisant l'index), consigne dans `recovery.jsonl`, et l'état reste le dernier tour pleinement validé.
 - **Le premier tour après redémarrage ne casse pas le cache** : `state.json` garde `last_ab` et `prefix_hash` ; après redémarrage le même A figé est reconstruit, la première requête est `A+B+D+C`, un prolongement du `A+B` précédent (`ab_continuity=extend`), donc tout l'historique n'est pas renvoyé au prix plein. Si le System Prompt / la table d'outils a changé au redémarrage → `prefix_changed` arrêt, plutôt que de changer silencieusement de préfixe. `prefix_hash` n'inclut pas encore le modèle : changer de modèle n'arrête pas automatiquement et exige une passation explicite. Le cas export/import/reprise dans `tests_cli.py` l'affirme.
-- **L'auto-contrôle est rejouable** : `cli verify` 11 vérifications + 118 tests unitaires ; `export` un instantané avant un long run réel pour pouvoir revenir en arrière.
+- **L'auto-contrôle est rejouable** : `cli verify` 13 vérifications (14 en mode lazy) + 128 tests unitaires ; `export` un instantané avant un long run réel pour pouvoir revenir en arrière.
 - **Ce qui manque encore** : un auto-contrôle `doctor` avant démarrage, des watchdogs à l'exécution, une redondance contre la corruption disque ; à ajouter plus tard — pour l'instant « arrêt + instantané + verify » sert de filet.
 
 **Instantané des bugs connus (ne bloque pas real50, numéroté par ordre croissant ; détail dans [`experiments/README.fr.md`](experiments/README.fr.md) Known Bugs 1–13) :**

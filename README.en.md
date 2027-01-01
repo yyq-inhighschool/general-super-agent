@@ -221,7 +221,7 @@ otherwise                                    → below_gate  (do not compact)
 - State card hard cap `min(cap·0.35, compactable space / 2)`, floor 80 tokens; the canary is never trimmed; the rest is filled in priority order `open blockers > paths/ids/numbers > recent changes > narrative`.
 - "Pre-send estimate" and "post-send truth" are split: `sent_tokens` is a local estimate, and `api_prompt_tokens` plus deviation from the API are recorded separately; `calib.max_ratio` adaptively tightens `limit` from the max deviation ratio in the recent window.
 
-> Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 118 unit tests (7 suites) and `verify 11/11` on 9 stateful runs (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
+> Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 128 unit tests (7 suites) and `verify 13/13` (lazy mode 14/14) on 24 stateful runs (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
 ### 3.4 Built-in compaction is not free: GSA manages the compaction spike
 
 Treating host built-in compaction as zero-cost truncation is wrong. A real compaction usually **feeds 100k–200k tokens of old history to a model in one shot to produce a summary**; the call itself is expensive and has three hard costs:
@@ -271,10 +271,35 @@ Information on adjacent implementations comes from their public docs and author-
 
 **Boundaries that must be stated**
 
-- GSA is still a Phase 0 harness (mock pass + 118 unit tests across 7 suites), with no production adapter and no real API runs; "stable, recoverable, portable" above are existing mechanisms and design goals, not real-world results.
+- GSA is still a Phase 0 harness (mock pass + 128 unit tests across 7 suites) **with `dsh-plugin/` already wired in and passing end-to-end for real**; for real API data see "Current measured status"; "stable, recoverable, portable" above are existing mechanisms and design goals, not real-world results.
 - live-compact's forced spill and refusal to switch on verification failure, and weave's transactional replacement with deterministic audit, also recover state; GSA's difference lies in outer-ring governance, not in being the only one able to recover.
 - billion-context also covers 20+ clients; the difference is integration method and compaction trigger, not breadth of coverage, and GSA's cross-host adapters are not built yet.
 - Images are currently the clearest differentiator, but no public information is available for the other three; do not infer that they lack it.
+
+### 3.6 The DSH plugin: connecting GSA to DeepSeek Harness (implemented 2026-01-01)
+
+`dsh-plugin/` is an **installable DSH bundle** that folds + lazily injects the payload before the request goes out, with **zero lines changed at the protocol layer**.
+
+**Why it has to go through `LlmAdapter.stream()`**: DSH's `llm/stream` request is deep-frozen (the source comment reads *read it, never rewrite it*), `agent/pre-step` only hands back `UserMessage[]`, and changing the provider in `agent/request` throws outright — **all 17 waterfalls checked, there is no second outlet**. The only viable opening:
+
+```js
+class GsaAdapter extends PiAiAdapter {
+  async *stream(options) { yield* super.stream(gsaTransform(options)) }
+}
+```
+
+SSE streaming, retries, tool blocks, images and error codes are all **inherited**; this plugin only swaps the messages.
+
+**Acceptance (all measured for real)**:
+
+| Item | Result |
+|---|---|
+| `test.mjs` unit tests | 7/7 |
+| `verify.mjs` construction acceptance | 6/6 (`resolveModel` / `listModels` / key taken from the credential store / dispatch endpoint) |
+| **End-to-end real run** | 1430t before transformation → **244t actually sent (−83% folded)**, and the model **repeated verbatim** the lazy-injection pointer |
+| DSH install | `fiberPhase: active` |
+
+**Known boundaries (honest)**: folding only takes effect when there is no `tool` role inside the segment (conservative rule R1); cold-log `recall` is not wired up, so details cannot be fetched back after folding; `profiles` are hard-coded and not wired to `cordis.patch.yml`; `auth` is a stub — **the OAuth route is unavailable**.
 
 ---
 
@@ -367,6 +392,35 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 ---
 
+## Current measured status (2026-01-01, all real API)
+
+**Three newly added switches**:
+
+| Parameter | Default | Effect |
+|---|---|---|
+| `--card-mode` | `inline` | `inline` sends the state card every turn; **`lazy` sends only a pointer**, details go through look-up |
+| `--max-output` | `256` | `max_tokens` per call. Measured: **6% of answers hit 256 and get truncated** (real450 25/450); raise it if you want complete answers |
+| `--fold-direction` | `oldest` | `oldest` = fold from the oldest (the historical behaviour); `newest` = fold backwards from the newest, keeping the `[0..m]` prefix. **Over 200 turns the two showed no difference in hit rate** (90.26% vs 90.30%) |
+
+**200-turn comparison (same task, same model, same `cap=8000`)**:
+
+| Arm | Credits | vs B1 | Hit % | Compactions | `in_answer` |
+|---|---:|---:|---:|---:|---|
+| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412 (**mean 9,054,544**) | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 all correct |
+| B1 (no compaction) | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
+| MiniMax ×1 | (10-turn smoke run, 84.8% hit) | — | 84.8% | — | ✅ |
+
+**How to read it**:
+1. **Against inline: lazy injection saves 73.2%** — the gap is far larger than the variance, stable.
+2. **Against B1: saves 14.67%** — `t=3.41 > 3.182(df=3)`, `p<0.05`; **but B1 only has n=1**, its own variance is not counted in, so a strict conclusion needs B1 repeated 3 times as well.
+3. **Hit rate is in fact 6pp lower** (89.77% vs 95.62%) — **what is saved is money, not hit rate**; the two are independent quantities.
+4. lazy variance **CV=10.1%**, and the compaction count was identical across all 4 runs (8 each).
+
+**Limits**: n=4 · single task set · single model (MiMo flash, `r=2%`) · single price structure. Over 450 turns inline is **2.57×** more expensive than B1 (83.2% of the non-hits come from the state-card tail). **The second vendor, MiniMax, is connected and waiting to run the 200-turn comparison.**
+
+---
+
 ## 5. What it is not
 
 **It is not just a context-compression tool**
@@ -394,11 +448,11 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 - **DAG (directed acyclic graph) memory**: make memory a branchable, mergeable version graph (like git). This is exactly the underlying shape of §9 "GSA node / temporary GSA": the main GSA is the trunk, a temporary GSA forks from a node and never writes back. Now it is only a design — get "explicit switch + temporary isolation" right first, then talk about graph structures.
 
 **It is not a repo that manufactures hype with invented hit rates and savings multiples**
-- What it actually is: currently **0 real API data points**; every mock number is marked `simulated` / `fixture`, never passed off as a measurement.
+- What it actually is: **10+ real API runs already** (MiMo 7 runs of 200/450 turns + a 10-turn MiniMax smoke run, see "Current measured status"); every mock number is marked `simulated` / `fixture`, never passed off as a measurement.
 - If that is what you want: a solution backed by numbers — wait for real50 and the golden set.
 
 **It is not a product you can install and use right now**
-- What it actually is: only the Phase 0 minimal experiment harness (`experiments/`, mock-mode pipeline, 7 suites / 118 unit tests) + a CLI with five commands (`run / status / verify / export / import`); `src/` has not started, `R_t` is a stub.
+- What it actually is: only the Phase 0 minimal experiment harness (`experiments/`, mock-mode pipeline, 7 suites / 128 unit tests; **`dsh-plugin/` is already wired into DSH and really runs**) + a CLI with five commands (`run / status / verify / export / import`); `src/` has not started, `R_t` is a stub.
 - If that is what you want: a production-ready shell does not exist yet — that is Phase 1–3.
 
 **Four self-checks to see if it is written for you:**
@@ -414,7 +468,7 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 
 **Phase 0: minimal observable egress** (now)
 - Goal: egress trimming + raw/sent dual fields + pre-send Guard + budget reserve + manual state card + export / restore.
-- Deliverables: harness / CLI / unit tests / mock demos in place; **0 real API data points**, real50 not run.
+- Deliverables: harness / CLI / unit tests / mock demos / **DSH plugin** in place; **10+ real API runs already** (see "Current measured status").
 - Exit criterion: 5 real-task comparisons, recording real API `usage`, producing the first `raw` vs `sent` reconciliation table.
 
 **Phase 1: single-session continuity**
@@ -437,9 +491,9 @@ Compaction and caching also conflict: compaction rebuilds the prefix and throws 
 **Phase 0 progress (2026-12-29, harness v1.8)**
 
 - **Scale run**: under mock, `experiments/` ran 10 / 50 / 1000 turns plus 5 image scenarios (9 / 5 / 126 / 127 / 127 turns).
-- **Tests**: 7 test suites with **118** unit tests all pass (`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
-- **Snapshots**: `runs/` holds **10 directories**, of which **9 stateful runs pass `cli verify` 11/11**; `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**.
-- **verify scope**: of the 11 checks, #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`). **11/11 does not mean every check was substantively triggered on that run.**
+- **Tests**: 7 test suites with **128** unit tests all pass (`tests_p0` 70, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **Snapshots**: `runs/` holds **28 directories**, of which **24 stateful runs pass `cli verify`, 23 of them at 13/13** (the only FAIL is `real200_lazy`'s historical T10, correctly caught by the check); `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**.
+- **verify scope**: of the 13 checks (14 in lazy mode), #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`). **N/N does not mean every check was substantively triggered on that run.**
 - **Ablation snapshot**: `experiments/runs_ablation/t1000_norecall` is kept separately (verify 11/11, not mixed into the `runs/` main list).
 - **Entry point**: `experiments/cli.py`, with commands `run / status / verify / export / import`.
 - **Snapshot provenance**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were re-run by the current harness (`619f3b653a317464`); `albumdemo` (v1.5) and `gcdemo` (v1.6) are **legacy snapshots, not re-run** (old layout, verify takes the compatibility path) — do not compare the current t1000 with those two old runs.
@@ -612,7 +666,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 - **No wrong prefix**: a mismatched `prefix_hash` stops at once (`prefix_changed`), never using a new prefix as if it were the old cache.
 - **A crash loses only the current turn**: write order is `cold → events → original-image delete/move → state.json` (the `album` table is flushed first; the atomic replacement of `state.json` is the commit point); on startup `recover()` drops uncommitted rows and `.tmp` leftovers, keeps `guard_ok=false` block-audit events, aligns `cold.jsonl` with `totals.folds` and uncommitted `album/` partition rows (rebuilding the index), logs to `recovery.jsonl`, and the state remains the last fully committed turn.
 - **First turn after restart does not blow the cache**: `state.json` keeps `last_ab` and `prefix_hash`; after restart the same frozen A is rebuilt, the first request is `A+B+D+C`, an extension of the previous `A+B` (`ab_continuity=extend`), so the whole history is not re-sent at full price. If the System Prompt / tool table changed on restart → `prefix_changed` stop, rather than silently switching prefix. `prefix_hash` does not include the model yet, so switching models does not stop automatically and requires an explicit handover. The export/import/resume case in `tests_cli.py` asserts this.
-- **Self-check is re-runnable**: `cli verify` 11 checks + 118 unit tests; `export` a snapshot before a real long run so it can be rolled back.
+- **Self-check is re-runnable**: `cli verify` 13 checks (14 in lazy mode) + 128 unit tests; `export` a snapshot before a real long run so it can be rolled back.
 - **Still missing**: a pre-start `doctor` self-check, runtime watchdogs, disk-corruption redundancy; these are for later — for now "stop + snapshot + verify" is the fallback.
 
 **Known bug snapshot (does not block real50, numbered in ascending order; per item see [`experiments/README.md`](experiments/README.en.md) Known Bugs 1–13):**

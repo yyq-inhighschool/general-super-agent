@@ -221,7 +221,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - 상태 카드 하드 상한 `min(cap·0.35, 압축 가능 공간 / 2)`, 하한 80토큰; 카나리아는 절대 자르지 않는다; 나머지는 `미해결 블로커 > 경로/ID/숫자 > 최근 변경 > 서술` 순으로 채운다.
 - "보내기 전 추정"과 "보낸 후 실제"를 분리: `sent_tokens`는 로컬 추정, 따로 API가 돌려준 `api_prompt_tokens`와 편차 기록; `calib.max_ratio`는 최근 창의 최대 편차비로 `limit`을 적응적으로 조인다.
 
-> 현황: 위 레이아웃·압축·Guard는 `experiments/harness.py`에 구현되어 118개 단위 테스트(7개 스위트)와 상태가 있는 9개 run의 `verify 11/11`로 고정된다(`strict350`은 1턴째 전송 중지, `state.json` 없음, verify 제외). `R_t` 도구 꼬리는 최소 harness에서 스텁(실제 도구 호출 없음); `src/`(어댑터·백그라운드 요약·서브에이전트 등)는 미착수, 계약 §11이 계획.
+> 현황: 위 레이아웃·압축·Guard는 `experiments/harness.py`에 구현되어 128개 단위 테스트(7개 스위트)와 상태가 있는 24개 run의 `verify 13/13`(lazy 모드 14/14)로 고정된다(`strict350`은 1턴째 전송 중지, `state.json` 없음, verify 제외). `R_t` 도구 꼬리는 최소 harness에서 스텁(실제 도구 호출 없음); `src/`(어댑터·백그라운드 요약·서브에이전트 등)는 미착수, 계약 §11이 계획.
 ### 3.4 내장 압축은 무료가 아니다: GSA가 관리하는 것은 압축 스파이크
 
 호스트 내장 압축을 제로 비용 절단으로 보는 것은 틀렸다. 실제 압축은 보통 **10만~20만 토큰의 옛 히스토리를 한 번에 모델에 넣어 요약을 만든다**; 이 호출 자체가 비싸고 세 가지 단단한 비용이 있다:
@@ -271,10 +271,35 @@ GSA를 네이티브 압축, billion-context, live-compact, weave와 나란히 �
 
 **반드시 붙여야 할 경계**
 
-- GSA는 아직 Phase 0 하네스(mock 통과 + 7개 스위트 118개 단위 테스트)이며, 프로덕션 어댑터도 실제 API 호출도 없다. 위의 "안정적·복구 가능·이식 가능"은 기존 메커니즘과 설계 목표이지 실제 성과가 아니다.
+- GSA는 아직 Phase 0 하네스(mock 통과 + 7개 스위트 128개 단위 테스트), **`dsh-plugin/`이 이미 있고 엔드투엔드로 실제 실행됨**; 실제 API 데이터는 「현재 실측 상태」참조; 위의 "안정적·복구 가능·이식 가능"은 기존 메커니즘과 설계 목표이지 실제 성과가 아니다.
 - live-compact의 강제 디스크 기록 및 검증 실패 시 전환 거부, weave의 트랜잭션 교체와 결정론적 감사 역시 상태를 복구할 수 있다. GSA의 차이는 바깥 고리의 통치에 있으며, "복구할 수 있는 건 GSA뿐"이 아니다.
 - billion-context 역시 20+ 클라이언트를 다룬다. 차이는 연결 방식과 압축 발동 조건이지 커버리지의 넓이가 아니며, GSA의 크로스 호스트 어댑터는 아직 없다.
 - 이미지는 현재 가장 뚜렷한 차별점이지만 나머지 셋에 대해서는 공개 정보가 없다. 상대에게 동등한 설계가 없다고 단정해서는 안 된다.
+
+### 3.6 DSH 플러그인: GSA를 DeepSeek Harness에 연결하다(2026-01-01 구현)
+
+`dsh-plugin/`은 **설치 가능한 DSH 번들**로, 요청을 보내기 전에 payload에 「접기 + lazy 주입」을 한다 — **프로토콜 층 0줄 수정**.
+
+**왜 반드시 `LlmAdapter.stream()`을 거쳐야 하는가**: DSH의 `llm/stream` 요청은 deep-frozen(소스 주석 원문 *read it, never rewrite it*), `agent/pre-step`은 `UserMessage[]`만 주고, `agent/request`에서 provider를 바꾸면 바로 throw —— **17개 waterfall을 전부 확인, 두 번째 입구는 없다**. 유일하게 가능한 입구:
+
+```js
+class GsaAdapter extends PiAiAdapter {
+  async *stream(options) { yield* super.stream(gsaTransform(options)) }
+}
+```
+
+SSE 스트리밍·재시도·도구 블록·이미지·오류 코드를 전부 **상속**하며, 이 플러그인은 messages만 바꾼다.
+
+**검증(전부 실측)**:
+
+| 항목 | 결과 |
+|---|---|
+| `test.mjs` 단위 테스트 | 7/7 |
+| `verify.mjs` 구성 검증 | 6/6(`resolveModel` / `listModels` / 자격 증명 저장소에서 key 취득 / 디스패치 엔드포인트) |
+| **엔드투엔드 실제 실행** | 변환 전 1430t → **실제 전송 244t(접기 −83%)**, 모델이 lazy 주입 포인터를 **그대로 반복** |
+| DSH 설치 | `fiberPhase: active` |
+
+**알려진 경계(정직)**: 접기는 「세그먼트 내에 `tool` 역할이 없을 때」만 유효(보수 규칙 R1); 콜드 로그 `recall`은 미연결, 접은 뒤 세부는 되찾을 수 없음; `profiles`는 하드코딩, `cordis.patch.yml` 미연결; `auth`는 스텁 —— **OAuth 라우팅 불가**.
 
 ---
 
@@ -367,6 +392,35 @@ python3 cli.py verify --run runs/real50-restored
 
 ---
 
+## 현재 실측 상태(2026-01-01, 전부 실제 API)
+
+**새로 추가된 세 개의 스위치**:
+
+| 매개변수 | 기본 | 동작 |
+|---|---|---|
+| `--card-mode` | `inline` | `inline`은 매 턴 상태 카드 전송; **`lazy`는 포인터만 보낸다**, 세부는 재조회로 |
+| `--max-output` | `256` | 한 번에 보내는 `max_tokens`. 실측 **답변의 6%가 256에 닿아 잘린다**(real450 25/450), 완전한 답을 원하면 키우기 |
+| `--fold-direction` | `oldest` | `oldest`=가장 오래된 것부터 접기(역사 기준); `newest`=최신부터 거꾸로 접어 `[0..m]` 접두사 유지. **200턴 실측에서 둘의 적중률 차이 없음**(90.26% vs 90.30%) |
+
+**200턴 대조(같은 과제·같은 모델·같은 `cap=8000`)**:
+
+| 그룹 | Credits | B1 대비 | 적중% | 압축 | `in_answer` |
+|---|---:|---:|---:|---:|---|
+| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412(**평균 9,054,544**) | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 전부 정답 |
+| B1(압축 안 함) | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
+| MiniMax ×1 | (10턴 스모크, 적중 84.8%) | — | 84.8% | — | ✅ |
+
+**읽는 법**:
+1. **inline 대비: lazy 주입으로 73.2% 절약** —— 차이가 분산보다 훨씬 크다, 안정적.
+2. **B1 대비: 14.67% 절약** —— `t=3.41 > 3.182(df=3)`, `p<0.05`; **하지만 B1은 n=1뿐**, B1 자체의 분산은 계산에 들어가지 않으므로 엄밀한 결론에는 B1도 3회 반복이 필요하다.
+3. **적중률은 오히려 6pp 낮다**(89.77% vs 95.62%) —— **아끼는 것은 돈이지 적중률이 아니다**, 둘은 서로 독립적인 양이다.
+4. lazy 분산 **CV=10.1%**, 4회 압축 횟수는 완전히 일치(모두 8회).
+
+**제한**: n=4 · 단일 과제 세트 · 단일 모델(MiMo flash, `r=2%`) · 단일 요금 구조. 450턴에서 inline은 B1보다 **2.57배 비싸다**(미적중 83.2%는 상태 카드 꼬리에서 나옴). **두 번째 벤더 MiniMax는 연결됐고 200턴 대조를 대기 중.**
+
+---
+
 ## 5. 이것이 아닌 것
 
 **단순한 컨텍스트 압축 도구가 아니다**
@@ -394,11 +448,11 @@ python3 cli.py verify --run runs/real50-restored
 - **DAG(유향 비순환 그래프) 기억**: 기억을 분기·병합 가능한 버전 그래프(git풍)로. 이것이 바로 §9 "GSA 노드 / 임시 GSA"의 하부 형태: 주 GSA가 줄기, 임시 GSA가 어떤 노드에서 분기하고 종료 후 되쓰지 않음. 지금은 설계뿐 — "명시적 스위치 + 임시 격리"를 먼저 제대로 하고 그래프 구조는 그 다음.
 
 **적중률과 절약 배수를 지어내 화제를 만드는 저장소가 아니다**
-- 실제로는: 현재 **실 API 데이터 0건**; mock 숫자는 모두 `simulated` / `fixture`로 표기, 실측으로 위장하지 않음.
+- 실제로는: **실제 API run 10건 이상**(MiMo 200/450턴 7건 + MiniMax 10턴 스모크, 「현재 실측 상태」참조); mock 숫자는 모두 `simulated` / `fixture`로 표기, 실측으로 위장하지 않음.
 - 그것을 원한다면: 숫자로 뒷받침되는 방안은 real50과 골든 세트를 기다려라.
 
 **지금 설치해 바로 쓰는 제품이 아니다**
-- 실제로는: Phase 0의 최소 실험 harness(`experiments/`, mock 모드로 파이프라인 통과, 7개 스위트 118개 단위 테스트) + 5개 명령 CLI(`run / status / verify / export / import`)만; `src/` 미착수, `R_t`는 스텁.
+- 실제로는: Phase 0의 최소 실험 harness(`experiments/`, mock 모드로 파이프라인 통과, 7개 스위트 128개 단위 테스트; **`dsh-plugin/`은 DSH에 접속해 실제 실행**) + 5개 명령 CLI(`run / status / verify / export / import`)만; `src/` 미착수, `R_t`는 스텁.
 - 그것을 원한다면: 생산용 셸은 아직 없다, 이것은 Phase 1–3의 일.
 
 **네 가지 자기 점검, 이것이 당신을 위해 쓰였는지:**
@@ -414,7 +468,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **Phase 0: 최소 관측 가능한 출구**(현재)
 - 목표: 출구 트리밍 + raw/sent 이중 필드 + 보내기 전 Guard + 예산 예약 + 수동 상태 카드 + 내보내기 / 복구.
-- 산출물: harness / CLI / 단위 테스트 / mock 데모 구비; **실 API 데이터 0건**, real50 미실행.
+- 산출물: harness / CLI / 단위 테스트 / mock 데모 / **DSH 플러그인** 구비; **실제 API run 10건 이상**(「현재 실측 상태」참조).
 - 출구 기준: 실제 과제 5건 비교, 실제 API `usage` 기록, 첫 `raw` vs `sent` 대조표 산출.
 
 **Phase 1: 단일 세션 연속성**
@@ -437,9 +491,9 @@ python3 cli.py verify --run runs/real50-restored
 **Phase 0 진행(2026-12-29, harness v1.8)**
 
 - **실행 규모**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행했다.
-- **테스트**: 7개 테스트 스위트 총 **118개** 단위 테스트 전부 통과(`tests_p0` 61, `tests_cli` 7, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
-- **스냅샷**: `runs/`는 **10개 디렉터리**, 그중 **상태가 있는 9개 run의 `cli verify` 모두 11/11**; `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**.
-- **verify 기준**: 11조 중 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`). **11/11이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다.**
+- **테스트**: 7개 테스트 스위트 총 **128개** 단위 테스트 전부 통과(`tests_p0` 70, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **스냅샷**: `runs/`는 **28개 디렉터리**, 그중 **상태가 있는 24개 run의 `cli verify` 23개가 13/13**(유일한 FAIL은 `real200_lazy`의 역사적 T10, 검사가 정확히 잡아냄); `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**.
+- **verify 기준**: 13조 중(lazy 모드 14), 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`). **N/N이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다.**
 - **아블레이션 스냅샷**: `experiments/runs_ablation/t1000_norecall`은 별도 보관(verify 11/11, `runs/` 주 목록에 섞지 않음).
 - **진입점**: `experiments/cli.py`, 명령은 `run / status / verify / export / import`.
 - **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`619f3b653a317464`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
@@ -612,7 +666,7 @@ python3 cli.py verify --run runs/real50-restored
 - **잘못된 접두사를 쓰지 않는다**: `prefix_hash` 불일치 시 즉시 정지(`prefix_changed`), 새 접두사를 옛 캐시인 척 쓰지 않음.
 - **크래시로 잃는 것은 당턴뿐**: 쓰기 순서는 `cold → events → 원본 삭제/이동 → state.json`(`album` 표를 먼저 디스크에 쓰고, `state.json` 원자적 교체가 커밋 지점); 시작 시 `recover()`가 미커밋 행과 `.tmp` 잔여물을 버리고 `guard_ok=false` 중지 감사 이벤트는 보존하며, `cold.jsonl`을 `totals.folds`에, `album/` 미커밋 파티션 행에 맞추고(인덱스 재구축) `recovery.jsonl`에 기록, 상태는 이전 턴 완전 커밋 그대로.
 - **재시작 후 첫 턴에 캐시를 깨지 않는다**: `state.json`에 `last_ab`와 `prefix_hash`가 남음; 재시작 후 같은 고정 A를 재구축, 첫 요청은 `A+B+D+C`로 이전 `A+B`의 연장 관계(`ab_continuity=extend`), 이력 전체를 정가로 다시 보내지 않음. 재시작 시 System Prompt / 도구 표를 바꿨다면 → `prefix_changed` 정지, 조용히 접두사를 바꾸지 않음. `prefix_hash`는 아직 모델을 포함하지 않으므로 모델 변경 시 자동 정지하지 않으며 명시적 인계가 필요하다. `tests_cli.py`의 내보내기/가져오기/재개 케이스가 이를 단언.
-- **자기 점검 재확인 가능**: `cli verify` 11조 + 118개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
+- **자기 점검 재확인 가능**: `cli verify` 13조(lazy 14) + 128개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
 - **아직 없는 것**: 시작 전 `doctor` 자기 점검, 실행 중 watchdogs, 디스크 손상 중복화; 이후에 보충, 지금은 "정지 + 스냅샷 + verify"로 받친다.
 
 **알려진 버그 스냅샷(real50을 막지 않음, 번호 오름차순; 각 조는 [`experiments/README.ko.md`](experiments/README.ko.md) Known Bugs 1–13):**

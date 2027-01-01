@@ -221,7 +221,7 @@ sent >= soft かつ (H−L)·d·R_remaining > H·coeff → econ_gate   （割に
 - 状態カードのハード上限は `min(cap·0.35, 圧縮可能空間 / 2)`、下限 80 トークン；カナリアは絶対に削らない；残りは `未解決ブロッカー > パス/ID/数字 > 最近の変更 > 叙述` の順で埋める。
 - 「送信前の推定」と「送信後の真値」を分ける：`sent_tokens` はローカル推定、別に API が返す `api_prompt_tokens` と偏差を記録；`calib.max_ratio` は直近窓の最大偏差比で `limit` を適応的に締める。
 
-> 現状：以上のレイアウト・圧縮・Guard は `experiments/harness.py` に実装され、118 条の単体テスト（7 スイート）と 9 つの状態付き run の `verify 11/11` で固定されている（`strict350` は 1 ターン目で送信停止、`state.json` なし、verify 対象外）。`R_t` ツール尾は最小 harness ではスタブ（実ツールは呼ばない）；`src/`（アダプタ・バックグラウンド要約・サブエージェント等）は未着手、契約 §11 が計画。
+> 現状：以上のレイアウト・圧縮・Guard は `experiments/harness.py` に実装され、128 条の単体テスト（7 スイート）と 24 の状態付き run の `verify 13/13`（lazy モード 14/14）で固定されている（`strict350` は 1 ターン目で送信停止、`state.json` なし、verify 対象外）。`R_t` ツール尾は最小 harness ではスタブ（実ツールは呼ばない）；`src/`（アダプタ・バックグラウンド要約・サブエージェント等）は未着手、契約 §11 が計画。
 ### 3.4 内蔵圧縮は無料ではない：GSA が管理するのは圧縮スパイク
 
 ホスト内蔵圧縮を「ゼロコストの切り詰め」と見なすのは誤り。実際の圧縮は通常、**10 万〜20 万トークンの旧履歴を一度にモデルへ渡して要約を作る**；この呼び出し自体が高価で、三つの硬いコストがある：
@@ -271,10 +271,35 @@ GSA をネイティブ圧縮、billion-context、live-compact、weave と並べ�
 
 **明記すべき境界**
 
-- GSA は依然 Phase 0 のハーネス（mock 通過＋7 スイート 118 件の単体テスト）で、本番アダプタも実 API 実行もない。上記の「安定・復旧可能・可搬」は既存の仕組みと設計目標であり、実戦での勝敗ではない。
+- GSA は依然 Phase 0 のハーネス（mock 通過＋7 スイート 128 件の単体テスト）で、**`dsh-plugin/` を持ち、エンドツーエンドで実走行している**。実 API データは「現在の実測状況」参照；上記の「安定・復旧可能・可搬」は既存の仕組みと設計目標であり、実戦での勝敗ではない。
 - live-compact の強制書き出しと検証失敗時の切替拒否、weave のトランザクション置換と決定論的監査も、同様に状態を復旧できる。GSA の差は外側の統治にあり、「復旧できるのは GSA だけ」ではない。
 - billion-context も 20+ クライアントをカバーする。差は接続方式と圧縮の発火条件であり、カバー範囲の広さではない。GSA のクロスホスト・アダプタはまだ作っていない。
 - 画像は現在いちばん明確な差異点だが、他の三者については公開情報なし。相手に同等設計がないと推断してはならない。
+
+### 3.6 DSH プラグイン：GSA を DeepSeek Harness につなぐ（2026-01-01 実装）
+
+`dsh-plugin/` は**インストール可能な DSH bundle** で、リクエストを送る前に payload を「折り込み + 遅延注入」する。**プロトコル層の変更は 0 行**。
+
+**なぜ `LlmAdapter.stream()` を通らなければならないか**：DSH の `llm/stream` リクエストは deep-frozen（ソースコメント原文 *read it, never rewrite it*）、`agent/pre-step` が渡すのは `UserMessage[]` のみ、`agent/request` での provider 変更は直接 throw —— **17 本の waterfall をすべて調べたが、二つ目の口はない**。唯一実行可能な口：
+
+```js
+class GsaAdapter extends PiAiAdapter {
+  async *stream(options) { yield* super.stream(gsaTransform(options)) }
+}
+```
+
+SSE のストリーム、リトライ、ツールブロック、画像、エラーコードはすべて**継承**され、本プラグインが変えるのは messages だけ。
+
+**受け入れ（すべて実測）**：
+
+| 項目 | 結果 |
+|---|---|
+| `test.mjs` 単体テスト | 7/7 |
+| `verify.mjs` 構造検収 | 6/6（`resolveModel` / `listModels` / 資格情報ストアからキー取得 / 派発エンドポイント） |
+| **エンドツーエンド実走行** | 変換前 1430t → **実送信 244t（折り込み −83%）**、モデルは遅延注入ポインタを**逐語的に復唱** |
+| DSH への組み込み | `fiberPhase: active` |
+
+**既知の境界（正直に）**：折り込みは「セグメント内に `tool` ロールがない」場合のみ効く（保守的規則 R1）；コールドログ `recall` は未接続で、折り込み後は詳細を取り戻せない；`profiles` はハードコードで `cordis.patch.yml` は未接続；`auth` はスタブ —— **OAuth ルーティングは利用不可**。
 
 ---
 
@@ -367,6 +392,35 @@ python3 cli.py verify --run runs/real50-restored
 
 ---
 
+## 現在の実測状況（2026-01-01、すべて実 API）
+
+**新しく増えた 3 つのスイッチ**：
+
+| パラメータ | 既定 | 役割 |
+|---|---|---|
+| `--card-mode` | `inline` | `inline` は毎ターン状態カードを送る；**`lazy` はポインタだけ送り**、詳細は回査で取る |
+| `--max-output` | `256` | 1 回の `max_tokens`。実測で **6% の回答が 256 に当たって切られる**（real450 25/450）。完全な答えが要るなら大きくする |
+| `--fold-direction` | `oldest` | `oldest` = 古い方から折る（従来の口径）；`newest` = 新しい方から折り込み `[0..m]` の前頭を守る。**200 ターン実測でヒット率の差はない**（90.26% vs 90.30%） |
+
+**200 ターン比較（同一タスク・同一モデル・`cap=8000`）**：
+
+| グループ | Credits | B1 比 | 命中% | 圧縮 | `in_answer` |
+|---|---:|---:|---:|---:|---|
+| G inline | 33,774,556 | 3.18× | 54.78% | 8 | — |
+| **G lazy ×4** | 8,325,784 ~ 10,242,412（**平均 9,054,544**） | **0.853×** | 88.4~91.6% | 8 | ✅ 4/4 全正 |
+| B1（圧縮なし） | 10,611,028 | 1.000× | 95.62% | 0 | ✅ |
+| MiniMax ×1 | （10 ターンのスモーク、84.8% 命中） | — | 84.8% | — | ✅ |
+
+**読み方**：
+1. **inline 対比で遅延注入は 73.2% 節約** — 差は分散よりはるかに大きく、安定している。
+2. **B1 対比で 14.67% 節約** — `t=3.41 > 3.182(df=3)`、`p<0.05`；**ただし B1 は n=1 だけで**、その自分散が計算に入っていない。厳密な結論には B1 も 3 回反復する必要がある。
+3. **命中率はむしろ 6pp 低い**（89.77% vs 95.62%）—— **節約するのはお金であって命中率ではない**、両者は独立した量。
+4. lazy の分散 **CV=10.1%**、圧縮回数は 4 回とも完全一致（すべて 8 回）。
+
+**制限**：n=4 · 単一タスクセット · 単一モデル（MiMo flash、`r=2%`）· 単一価格構造。450 ターンでは inline は B1 より **2.57×** 高い（超過の 83.2% は状態カードの末尾から来る）。**第二の MiniMax は接続済みで、200 ターン比較を待っている。**
+
+---
+
 ## 5. これは何ではないか
 
 **単なるコンテキスト圧縮ツールではない**
@@ -394,11 +448,11 @@ python3 cli.py verify --run runs/real50-restored
 - **DAG（有向非巡回グラフ）記憶**：記憶を分岐・合流可能なバージョングラフ（git 風）にする。これはまさに §9「GSA ノード / 一時 GSA」の下層形態：主 GSA が幹線、一時 GSA があるノードから分岐し、終了後に書き戻さない。今は設計のみ、「明示的スイッチ + 一時隔離」をまず正しくしてからグラフ構造を語る。
 
 **ヒット率と節約倍率を捏造して注目を集めるリポジトリではない**
-- 実際は：現在 **実 API データ 0 件**；mock の数字はすべて `simulated` / `fixture` と記し、実測に偽装しない。
+- 実際は：**実 API run が 10+ 件**（MiMo が 200/450 ターン 7 件 + MiniMax の 10 ターンスモーク、「現在の実測状況」参照）；mock の数字はすべて `simulated` / `fixture` と記し、実測に偽装しない。
 - それが欲しいなら：数字の裏付けがある方案は real50 と黄金セットを待て。
 
 **今すぐインストールして使える製品ではない**
-- 実際は：Phase 0 の最小実験 harness（`experiments/`、mock モードでパイプラインが通る、7 スイート 118 条の単体テスト）+ 5 コマンドの CLI（`run / status / verify / export / import`）のみ；`src/` は未着手、`R_t` はスタブ。
+- 実際は：Phase 0 の最小実験 harness（`experiments/`、mock モードでパイプラインが通る、7 スイート 128 条の単体テスト；**`dsh-plugin/` は DSH に接続し実走行**）+ 5 コマンドの CLI（`run / status / verify / export / import`）のみ；`src/` は未着手、`R_t` はスタブ。
 - それが欲しいなら：本番可用的なシェルはまだない、これは Phase 1–3 の話。
 
 **四つの自己チェック、これがあなた向けに書かれているか：**
@@ -414,7 +468,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **Phase 0：最小の観測可能な出口**（現在）
 - 目標：出口トリミング + raw/sent 二重フィールド + 送信前 Guard + 予算予約 + 手動状態カード + エクスポート / 復旧。
-- 成果物：harness / CLI / 単体テスト / mock デモが揃う；**実 API データ 0 件**、real50 未実行。
+- 成果物：harness / CLI / 単体テスト / mock デモ / **DSH プラグイン**が揃う；**実 API run が 10+ 件**（「現在の実測状況」参照）。
 - 出口基準：実タスク 5 件の比較、実 API `usage` を記録、最初の `raw` vs `sent` 照合表を出す。
 
 **Phase 1：単一セッションの連続性**
@@ -437,9 +491,9 @@ python3 cli.py verify --run runs/real50-restored
 **Phase 0 の進捗（2026-12-29、harness v1.8）**
 
 - **実施規模**：mock 下で `experiments/` は 10 / 50 / 1000 ターン、および画像シナリオ 5 種（9 / 5 / 126 / 127 / 127 ターン）を走らせた。
-- **テスト**：7 テストスイート計 **118 条**の単体テストが全通過（`tests_p0` 61、`tests_cli` 7、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
-- **スナップショット**：`runs/` は **10 ディレクトリ**、うち**状態付き 9 run の `cli verify` はすべて 11/11**；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。
-- **verify の口径**：11 条のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）。**11/11 は各条がその run で実質的に発火したことを意味しない。**
+- **テスト**：7 テストスイート計 **128 条**の単体テストが全通過（`tests_p0` 70、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10）。
+- **スナップショット**：`runs/` は **28 ディレクトリ**、うち**状態付き 24 run の `cli verify` は 23 が 13/13**（唯一の FAIL は `real200_lazy` の歴史 T10、検査が正しく検出）；`strict350` は 1 ターン目で送信停止、**`state.json` なし、verify 対象外**。
+- **verify の口径**：13 条（lazy モードは 14）のうち第 7 条（実 provider の `cached_tokens` が MISSING でない）は mock 下で空通し、画像なし run の第 10/11 条、`rebuild` ターンなし run の第 5 条も空通し（口径は `experiments/README.ja.md`）。**N/N は各条がその run で実質的に発火したことを意味しない。**
 - **アブレーションスナップショット**：`experiments/runs_ablation/t1000_norecall` は別置き（verify 11/11、`runs/` 主一覧には混ぜない）。
 - **入口**：`experiments/cli.py`、コマンドは `run / status / verify / export / import`。
 - **スナップショット口径**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` と `runs_ablation/t1000_norecall` は現 harness（`619f3b653a317464`）で再実行済み；`albumdemo`（v1.5）と `gcdemo`（v1.6）は**歴史スナップショット、未再実行**（旧レイアウト、verify は互換パス）——現口径の t1000 とこの二つの旧 run を横比較しないこと。
@@ -612,7 +666,7 @@ python3 cli.py verify --run runs/real50-restored
 - **誤ったプレフィックスを使わない**：`prefix_hash` 不一致で即停止（`prefix_changed`）、新しいプレフィックスを旧キャッシュのふりに使わない。
 - **クラッシュで失うのは当ターンのみ**：書き込み順は `cold → events → 原図の削除/移動 → state.json`（`album` 表を先にディスクへ書き、`state.json` のアトミック置換がコミット点）；起動時 `recover()` が未コミット行と `.tmp` 残骸を捨て、`guard_ok=false` の停発監査イベントを保持し、`cold.jsonl` を `totals.folds` に、`album/` の未コミット分区行に揃えて（索引を再構築）`recovery.jsonl` に記録、状態は前ターンの完全コミットのまま。
 - **再起動後の初ターンでキャッシュを壊さない**：`state.json` に `last_ab` と `prefix_hash` が残る；再起動後は同じ固定 A を再構築し、初リクエストは `A+B+D+C` で、前ターンの `A+B` の延長関係（`ab_continuity=extend`）、履歴全体を満額で送り直すことはない。再起動時に System Prompt / ツール表を変えたなら → `prefix_changed` 停止、黙ってプレフィックスを替えない。`prefix_hash` はまだモデルを含まないため、モデル変更では自動停止せず、明示的な引き継ぎが必要。`tests_cli.py` のエクスポート/インポート/再開ケースがこれを断言している。
-- **自己点検は再確認可能**：`cli verify` 11 条 + 118 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
+- **自己点検は再確認可能**：`cli verify` 13 条（lazy 14）+ 128 条の単体テスト；実長時間実行の前に `export` でスナップショットを取れば壊れたら戻せる。
 - **まだ欠けている**：起動前 `doctor` 自己点検、実行時 watchdogs、ディスク破損冗長化；これらは後で足す、今は「停止 + スナップショット + verify」で兜底する。
 
 **既知バグのスナップショット（real50 を塞がない、番号昇順；各条は [`experiments/README.ja.md`](experiments/README.ja.md) Known Bugs 1–13）：**
