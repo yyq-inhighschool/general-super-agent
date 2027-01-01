@@ -435,16 +435,35 @@ class Cold:
         return bool(self.search(fact))
 
 
-_MD_NOISE = re.compile(r"[`*_~\[\]()（）【】\s]+")
+_MD_NOISE = re.compile(r"[`*_~\[\]()（）【】\s、，,：:；;]+")
+_PART_MIN = 2          # 短于 2 字的片段不参与比对（容易误命中）
 
 def _strip_md(s):
-    """比对前去掉 markdown 格式符与空白。
+    """比对前去掉 markdown 格式符、标点与空白。
 
-    实测假阴性（2026-01-01 体检 P1）：fact="备份根目录 /srv/backup-2026Q4"，
-    模型答 "备份根目录 `/srv/backup-2026Q4`（T1 约定）" —— 一个反引号就让
-    `fact in reply` 变 False，导致 real450 T110/T310 全部记成没答对。
+    两轮实测假阴性：
+      ① 2026-01-01 体检 P1 —— fact="备份根目录 /srv/backup-2026Q4"，
+         模型答 "备份根目录 `/srv/backup-2026Q4`（T1 约定）"，一个反引号就 False。
+      ② 2027-01-01 rep1 T10 —— 模型答 "**/srv/backup-2026Q4**（备份根目录）"，
+         **顺序反了**（值在前标签在后），整串子串匹配仍 False，可它明明答对了。
     """
     return _MD_NOISE.sub("", s or "")
+
+
+def fact_in_reply(fact, reply):
+    """事实是否在回答里 —— **顺序无关**：拆片段后要求全部出现。
+
+    fact 形如 `<标签> <值>`（"备份根目录 /srv/backup-2026Q4"、"主库端口 54329"），
+    模型可能只给值、或把标签值换个说法，整串 `in` 必然假阴性。
+    这里按标点/空白切成片段，**每个 ≥2 字的片段都得在回答里**才算答对。
+    """
+    if not fact:
+        return False
+    parts = [x for x in _MD_NOISE.split(fact) if len(x) >= _PART_MIN]
+    if not parts:
+        return False
+    hay = _strip_md(reply)
+    return all(p in hay for p in parts)
 
 
 def priority(line):
@@ -2501,7 +2520,7 @@ def main():
                     "in_cold": cold.has_fact(fact),
                     "recalled": rec is not None,
                     "recall_pointer": rec["pointer"] if rec else None,
-                    "in_answer": bool(fact and _strip_md(fact) in _strip_md(reply)),
+                    "in_answer": fact_in_reply(fact, reply),
                 }
 
         if img_ev.get("album"):
