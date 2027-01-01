@@ -66,7 +66,13 @@ Paramètres : `--cap`, `--margin` (0.10), `--soft-pct` (0.75), `--low-pct` (0.55
 `--album-find-top-k` (5), `--album-find-max-tokens` (160), `--album-find-line-tokens` (30),
 `--album-hot-max` (64, nombre d'entrées de la zone chaude de state), `--album-keep-blobs` (96, nombre d'originaux en cache), `--image-sets-keep` (64, conservation circulaire des enregistrements d'ensembles),
 `--album-cat-max-tokens` (120, plafond du bloc catalogue), `--album-cat-max-rows` (8, nombre max de catégories listées dans le catalogue, le reste seulement compté),
-`--album-purge-mode` (`delete` par défaut = supprime les vieux originaux au-delà du cache ; `archive` = déplace vers `images/archive/` sans supprimer).
+`--album-purge-mode` (`delete` par défaut = supprime les vieux originaux au-delà du cache ; `archive` = déplace vers `images/archive/` sans supprimer),
+`--card-mode` (`inline` par défaut = publie une carte d'état à chaque tour ; `lazy` = n'envoie qu'un pointeur, les détails passent par le rappel),
+`--max-output` (256, `max_tokens` par appel ; mesuré : 6% des réponses atteignent 256 et sont tronquées),
+`--fold-direction` (`oldest` par défaut = plie depuis le plus ancien ; `newest` = replie depuis le plus récent, en conservant le prefix `[0..m]` ; mesuré sur 200 tours, aucun écart de taux de réussite entre les deux).
+
+**Barrière avant de lancer l'API réelle** : `python3 quota_guard.py --model <modèle> --turns <N>` — parcourt `runs/*/events.jsonl`
+pour cumuler les tokens par modèle et les comparer au quota gratuit connu ; **quota inconnu = rejet systématique**, un `--limit` explicite est requis pour passer.
 
 ## Entrée CLI (v0.1)
 

@@ -66,7 +66,13 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--album-find-top-k`（5）、`--album-find-max-tokens`（160）、`--album-find-line-tokens`（30）、
 `--album-hot-max`（64，state 熱區條數）、`--album-keep-blobs`（96，原圖快取張數）、`--image-sets-keep`（64，圖集記錄環形保留數）、
 `--album-cat-max-tokens`（120，分類目錄塊上限）、`--album-cat-max-rows`（8，分類目錄最多列幾類，其餘只計數）、
-`--album-purge-mode`（`delete` 預設=刪超出快取的舊原圖；`archive`=移入 `images/archive/` 不刪）。
+`--album-purge-mode`（`delete` 預設=刪超出快取的舊原圖；`archive`=移入 `images/archive/` 不刪）、
+`--card-mode`（`inline` 預設=每輪發狀態卡；`lazy`=只發 pointer、細節走回查）、
+`--max-output`（256，單次 `max_tokens`；實測 6% 的回答會頂到 256 被截斷）、
+`--fold-direction`（`oldest` 預設=從最舊摺；`newest`=從最新往回摺、保住 prefix `[0..m]`；200 輪實測兩者命中率無差異）。
+
+**跑真實 API 前的閘門**：`python3 quota_guard.py --model <模型> --turns <N>` —— 掃 `runs/*/events.jsonl`
+累積各模型 token 並與已知免費額度比對；**額度未知一律拒絕**，需顯式 `--limit` 才放行。
 
 ## CLI 入口（v0.1）
 

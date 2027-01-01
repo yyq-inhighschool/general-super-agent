@@ -66,7 +66,13 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--album-find-top-k`（5）、`--album-find-max-tokens`（160）、`--album-find-line-tokens`（30）、
 `--album-hot-max`（64、state ホット領域の件数）、`--album-keep-blobs`（96、原図キャッシュ枚数）、`--image-sets-keep`（64、画像セット記録のリング保持数）、
 `--album-cat-max-tokens`（120、分類目録ブロック上限）、`--album-cat-max-rows`（8、分類目録に列挙する最大分類数、残りは計数のみ）、
-`--album-purge-mode`（`delete` 既定=キャッシュ超過の旧原図を削除；`archive`=`images/archive/` に移して削除しない）。
+`--album-purge-mode`（`delete` 既定=キャッシュ超過の旧原図を削除；`archive`=`images/archive/` に移して削除しない）、
+`--card-mode`（`inline` 既定=毎ターン状態カードを送る；`lazy`=pointer のみ送り、詳細は回顧に依る）、
+`--max-output`（256、1 回の `max_tokens`；実測 6% の回答が 256 に達して切り詰められる）、
+`--fold-direction`（`oldest` 既定=最古から折る；`newest`=最新から逆に折り、prefix `[0..m]` を保つ；200 ターンの実測で両者の的中率に差なし）。
+
+**実 API を回す前のゲート**：`python3 quota_guard.py --model <モデル> --turns <N>` —— `runs/*/events.jsonl` を走査して
+モデルごとに token を累積し、既知の無料クォータと照合する；**クォータ不明は一律拒否**、明示的な `--limit` がないと通さない。
 
 ## CLI 入口（v0.1）
 

@@ -66,7 +66,13 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--album-find-top-k`(5), `--album-find-max-tokens`(160), `--album-find-line-tokens`(30),
 `--album-hot-max`(64, state 핫 영역 조 수), `--album-keep-blobs`(96, 원본 캐시 장수), `--image-sets-keep`(64, 이미지 세트 기록 링 보존 수),
 `--album-cat-max-tokens`(120, 분류 목록 블록 상한), `--album-cat-max-rows`(8, 분류 목록 최대 나열 분류 수, 나머지는 계수만),
-`--album-purge-mode`(`delete` 기본=캐시 초과 오래된 원본 삭제; `archive`=`images/archive/`로 이동, 삭제 안 함).
+`--album-purge-mode`(`delete` 기본=캐시 초과 오래된 원본 삭제; `archive`=`images/archive/`로 이동, 삭제 안 함),
+`--card-mode`(`inline` 기본=매 턴 상태 카드 발행; `lazy`=포인터만 발행, 상세는 회고로),
+`--max-output`(256, 호출당 `max_tokens`; 실측 6%의 답변이 256에 닿아 잘림),
+`--fold-direction`(`oldest` 기본=가장 오래된 것부터 접기; `newest`=최신부터 거꾸로 접어 prefix `[0..m]` 유지; 200턴 실측에서 둘의 적중률 차이 없음).
+
+**실제 API 돌리기 전 게이트**: `python3 quota_guard.py --model <모델> --turns <N>` — `runs/*/events.jsonl`를 스캔해
+모델별 token을 누적하고 알려진 무료 쿼터와 비교한다; **쿼터 미상은 일률 거부**, 명시적 `--limit`이 있어야 통과.
 
 ## CLI 진입점(v0.1)
 
