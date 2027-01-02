@@ -72,7 +72,7 @@ Paramètres : `--cap`, `--margin` (0.10), `--soft-pct` (0.75), `--low-pct` (0.55
 `--fold-direction` (`oldest` par défaut = plie depuis le plus ancien ; `newest` = replie depuis le plus récent, en conservant le prefix `[0..m]` ; mesuré sur 200 tours, aucun écart de taux de réussite entre les deux).
 
 **Barrière avant de lancer l'API réelle** : `python3 quota_guard.py --model <modèle> --turns <N>` — parcourt `runs/*/events.jsonl`
-pour cumuler les tokens par modèle et les comparer au quota gratuit connu ; **quota inconnu = rejet systématique**, un `--limit` explicite est requis pour passer. Les quotas sont typés : seuls les `tokens` se soustraient du registre ; les `credits` sont refusés sans `--credits-per-token` (plus de faux pourcentage token/Credits).
+pour cumuler les tokens par modèle et les comparer au quota gratuit connu ; **quota inconnu = rejet systématique**, un `--limit` explicite est requis pour passer. Les quotas sont typés : les `tokens` se soustraient directement ; les `credits` se calculent par la grille (2/100/200) depuis `cached_tokens` ; seul un quota credits sans grille exige `--credits-per-token`, sinon refus.
 
 ## Entrée CLI (v0.1)
 

@@ -72,7 +72,7 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--fold-direction`(`oldest` 기본=가장 오래된 것부터 접기; `newest`=최신부터 거꾸로 접어 prefix `[0..m]` 유지; 200턴 실측에서 둘의 적중률 차이 없음).
 
 **실제 API 돌리기 전 게이트**: `python3 quota_guard.py --model <모델> --turns <N>` — `runs/*/events.jsonl`를 스캔해
-모델별 token을 누적하고 알려진 무료 쿼터와 비교한다; **쿼터 미상은 일률 거부**, 명시적 `--limit`이 있어야 통과. 쿼터는 단위가 있어 `tokens`만 원장에서 뺄 수 있고, `credits`는 `--credits-per-token`이 없으면 거부한다(토큰÷Credits 가짜 퍼센트 폐지).
+모델별 token을 누적하고 알려진 무료 쿼터와 비교한다; **쿼터 미상은 일률 거부**, 명시적 `--limit`이 있어야 통과. 쿼터는 단위가 있어 `tokens`는 바로 빼고, `credits`는 가격표(2/100/200)로 `cached_tokens`에서 실산한다. 가격표 없는 credits만 `--credits-per-token`이 필요하고 없으면 거부한다.
 
 ## CLI 진입점(v0.1)
 

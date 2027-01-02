@@ -222,7 +222,7 @@ sent >= soft 且 (H−L)·d·R_剩餘 > H·coeff    → econ_gate   （划算才
 - 狀態卡硬上限 `min(cap·0.35, 可壓縮空間 / 2)`，下限 80 tokens；金絲雀永不裁；其餘按 `未決阻塞 > 路徑/ID/數字 > 最近變更 > 敘述` 填滿。
 - 拆分“傳送前估算”與“傳送後真實”：`sent_tokens` 是本地估算，另記 API 返回的 `api_prompt_tokens` 與偏差；`calib.max_ratio` 用最近視窗內的最大偏差比自適應收緊 `limit`。
 
-> 現狀：以上佈局、壓縮、Guard 在 `experiments/harness.py` 裡已實現，並由 143 條單測（8 個套件）與 35 個有狀態 run 的 `verify 34 個通過`（1 個 FAIL 是 `real200_lazy` 的歷史 T10 缺陷，檢查正確抓到）鎖住（`strict350` 第 1 輪停發、無 `state.json`，不計入 verify）。`R_t` 工具尾在最小 harness 中留樁（不調真實工具）；`src/` 目錄（適配器、後台摘要、子代理等）尚未開始，契約 §11 是規劃。
+> 現狀：以上佈局、壓縮、Guard 在 `experiments/harness.py` 裡已實現，並由 145 條單測（8 個套件）與 35 個有狀態 run 的 `verify 34 個通過`（1 個 FAIL 是 `real200_lazy` 的歷史 T10 缺陷，檢查正確抓到）鎖住（`strict350` 第 1 輪停發、無 `state.json`，不計入 verify）。`R_t` 工具尾在最小 harness 中留樁（不調真實工具）；`src/` 目錄（適配器、後台摘要、子代理等）尚未開始，契約 §11 是規劃。
 ### 3.4 自帶壓縮不是零成本：GSA 管的是壓縮尖峰
 
 把「宿主自帶壓縮」理解成零成本截斷是錯的。一次真正的壓縮，通常是**把十幾二十萬 token 的舊歷史一次性餵給模型產出摘要**；它本身就是一次昂貴呼叫，帶來三個硬代價：
@@ -272,7 +272,7 @@ GSA 不冒充壓縮器，也不把壓縮當成截斷；它把這個事件管住�
 
 **必須說明的邊界**
 
-- GSA 目前是 Phase 0 harness（mock 跑通 + 8 個套件 143 條單測），**已有 `dsh-plugin/` 並端到端真跑通**；真實 API 資料見「目前實測狀態」；上面的「穩、可恢復、可遷移」是已有機制與設計目標，不是實戰勝負。
+- GSA 目前是 Phase 0 harness（mock 跑通 + 8 個套件 145 條單測），**已有 `dsh-plugin/` 並端到端真跑通**；真實 API 資料見「目前實測狀態」；上面的「穩、可恢復、可遷移」是已有機制與設計目標，不是實戰勝負。
 - live-compact 的強制落盤、校驗失敗拒絕切換，以及 weave 的事務替換與確定性審計同樣能恢復狀態；GSA 的差異在外圈治理，不是「只有 GSA 能恢復」。
 - billion-context 同樣覆蓋 20+ 客戶端；差別在接入方式與壓縮觸發方式，不是「誰覆蓋更廣」，而且 GSA 的跨宿主適配器還沒做。
 - 圖片是目前較清楚的差異點，但公開資料對三家暫無消息；不能據此推斷對方沒有。
@@ -426,7 +426,7 @@ python3 cli.py verify --run runs/real50-restored
    **兩個價目結構方向一致。**
 
 **跑之前的閘門**：`experiments/quota_guard.py` —— 掃 `runs/*/events.jsonl` 累計每模型 token，與已知免費額度比對；**額度未知一律拒絕**（需顯式 `--limit` 才放行）。
-額度**按單位分開**：只有 `tokens` 類額度（如 glm 的 100 萬）能與台賬直接相減；`credits` 類（如 MiMo 的 40 億 Credits）量綱不同，未顯式給 `--credits-per-token` 就拒絕、台賬裡也不印百分比 —— **不再拿 token 除 Credits 編出一個百分比**。
+額度**按單位分開**：`tokens` 類（如 glm 的 100 萬）直接與台賬相減；`credits` 類（如 MiMo 的 40 億 Credits）**不拿 token 硬除**，而是按價目表 `未命中×100 + 命中×2 + 輸出×200`、用 `api_usage.cached_tokens` **實算**（22,204,851 token 實為 3.9 億 Credits = **10%**，舊口徑那個 1% 作廢）；沒價目表的 credits 額度要 `--credits-per-token`，否則拒絕。
 起因：把阿里百煉 `glm-5.4` 的 100 萬免費額度跑到 113%，超出部分無支付方式 → 帳號判欠費 → 全模型鎖死。
 
 **限制**：lazy n=4、B1 n=3 · 單一任務集 · **價目結構 ×2**（MiMo + MiniMax，方向一致）· 模型 ×3（MiMo / MiniMax / glm-5.4）。450 輪下 inline 比 B1 貴 **2.57×**（未命中 83.2% 來自狀態卡尾巴）。**OpenRouter 免費模型已接通（$0），但免費層限流（HTTP 429，每日請求有上限），撐不住 200 輪；跨價目以 MiMo + MiniMax 兩個結構為準。**
@@ -504,7 +504,7 @@ python3 cli.py verify --run runs/real50-restored
 - 如果你要的是那個：有數字背書的方案，等 real50 和黃金集。
 
 **它不是現在就能裝上用的產品**
-- 實際是：只有 Phase 0 的最小實驗 harness（`experiments/`，mock 模式跑通管道，8 個套件 143 條單測；**`dsh-plugin/` 已接入 DSH 並真跑**）+ 一個 5 個命令的 CLI（`run / status / verify / export / import`）；`src/` 未開始，`R_t` 是樁。
+- 實際是：只有 Phase 0 的最小實驗 harness（`experiments/`，mock 模式跑通管道，8 個套件 145 條單測；**`dsh-plugin/` 已接入 DSH 並真跑**）+ 一個 5 個命令的 CLI（`run / status / verify / export / import`）；`src/` 未開始，`R_t` 是樁。
 - 如果你要的是那個：生產可用的外殼還沒有，這是 Phase 1–3 的事。
 
 **四個自查：這套東西是不是寫給你的？**
@@ -543,7 +543,7 @@ python3 cli.py verify --run runs/real50-restored
 **Phase 0 進展（2026-12-29，harness v1.8）**
 
 - **跑的規模**：`experiments/` 在 mock 下跑通 10 / 50 / 1000 輪，以及 5 個圖片場景（9 / 5 / 126 / 127 / 127 輪）。
-- **測試**：8 個測試套件共 **143 條**單測全過（`tests_p0` 74、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10、`tests_quota` 11）。
+- **測試**：8 個測試套件共 **145 條**單測全過（`tests_p0` 74、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10、`tests_quota` 13）。
 - **快照**：`runs/` 共 **28 個目錄**，其中 **24 個有狀態 run 的 `cli verify` 23 個 13/13**（唯一 FAIL 是 `real200_lazy` 的歷史 T10，檢查正確抓到）；`strict350` 第 1 輪停發、**沒有 `state.json`，不計入 verify**。
 - **verify 口徑**：13 條裡（lazy 模式 14），第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過；無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）。**N/N 不等於每條都在該 run 上被實質觸發。**
 - **消融快照**：`experiments/runs_ablation/t1000_norecall` 單獨存放（verify 11/11，不混入 `runs/` 主清單）。
@@ -696,7 +696,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **實現進度**
 - 邊界：程式碼目前只有 `experiments/` 的 harness 與 CLI；`src/` 適配器、後台摘要、子代理協議、黃金集都還沒開始；工具尾 `R_t` 是樁（`R_TAIL_EST=0`）；`prefix_hash` 只雜湊 SYSTEM + 工具表，尚未併入 `model_profile` / `adapter_version`，換模型不會觸發 `prefix_changed`。
-- **狀態卡是正則截斷，不是摘要**：`fold_line` 抽「編號 XXX」，抽不到就**截原文前 32 字**。這在 `gen_tasks.py` 那種「編號 / 路徑 / 埠 / 數字」高度規整的**合成帳本**上能跑，換成真實對話裡的決定、理由、約束、人物關係，**32 字截斷留不住可用事實**。而 143 條單測與 1000 輪全部壓在**同一個任務生成器**上 —— **記憶有效性的證據面比數字窄得多**。
+- **狀態卡是正則截斷，不是摘要**：`fold_line` 抽「編號 XXX」，抽不到就**截原文前 32 字**。這在 `gen_tasks.py` 那種「編號 / 路徑 / 埠 / 數字」高度規整的**合成帳本**上能跑，換成真實對話裡的決定、理由、約束、人物關係，**32 字截斷留不住可用事實**。而 145 條單測與 1000 輪全部壓在**同一個任務生成器**上 —— **記憶有效性的證據面比數字窄得多**。
 - **經濟學門禁依賴一個現實裡不存在的量**：`remaining = max(1, a.turns - turn)` 取的是**實驗預設的總輪數**。而 GSA 的目標是「一個會話聊一輩子」—— **真實使用沒有已知終點，這個門禁在生產裡算不出來**。另 `--cache-discount` 預設 `0.1` 與價目表實測 `r = 2/100 = 0.02` 不是同一口徑；`R_TAIL_EST = 0` 工具尾仍是樁，接上後預算鏈要重算。
 - 現在怎麼處理：契約 §11 / §12 的規劃與現狀分開寫；`verify` 只查已有 run 的賬本一致性，不代表功能完備。
 
@@ -720,7 +720,7 @@ python3 cli.py verify --run runs/real50-restored
 - **不會用錯字首**：`prefix_hash` 不匹配直接停（`prefix_changed`），不會拿新字首冒舊快取。
 - **崩潰只丟當前一輪**：寫序是 `cold → events → 原圖刪/移 → state.json`（`album` 表先落盤，`state.json` 原子替換才是提交點）；啟動 `recover()` 丟掉未提交行與 `.tmp` 殘留，保留 `guard_ok=false` 停發審計事件；它依 `totals.folds` 對齊 `cold.jsonl`，對齊 `album/` 未提交分區並重建索引，記 `recovery.jsonl`，狀態仍是上一輪完整提交。
 - **重啟後第一輪不炸快取**：`state.json` 裡存著 `last_ab` 與 `prefix_hash`；重啟後重建同一個凍結 A，第一輪請求是 `A+B+D+C`，與上輪 `A+B` 是延長關係（`ab_continuity=extend`），不會把整段歷史重新全價發一遍。若重啟時改了 System Prompt / 工具表 → `prefix_changed` 停，而不是默默換字首。當前 `prefix_hash` 尚未包含模型，換模型不會自動停發，必須顯式交接。`tests_cli.py` 的匯出/匯入/續跑用例已斷言這一條。
-- **自檢可複核**：`cli verify` 13 條（lazy 14）+ 143 條單測；真實長跑前先 `export` 一份快照，壞了可回滾。
+- **自檢可複核**：`cli verify` 13 條（lazy 14）+ 145 條單測；真實長跑前先 `export` 一份快照，壞了可回滾。
 - **仍缺的**：啟動前 `doctor` 自檢、執行時 watchdogs、磁碟損壞冗餘；這些是後續要補的，當前靠“停 + 快照 + verify”兜底。
 
 **已知 bug 快照（不阻塞 real50，按編號遞增；逐條見 [`experiments/README.md`](experiments/README.zh-TW.md) Known Bugs 1–13）：**
