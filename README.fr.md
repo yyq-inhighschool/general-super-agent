@@ -43,6 +43,28 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 
 > Note : chaque document sous `docs/` a une traduction complète à côté de l'original chinois, obtenue en ajoutant un suffixe de langue avant `.md` (ex. `V1_CONTRACT.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`) ; ce fichier pointe vers les versions `.fr.md`. Ce fichier est la traduction complète de `README.md` ; en cas de divergence, l'original chinois fait foi.
 
+<details>
+<summary>Sommaire</summary>
+
+- [D'abord, quelques termes](#dabord-quelques-termes)
+- [1. Pourquoi c'est nécessaire](#1-pourquoi-cest-nécessaire)
+- [2. Pourquoi « General »](#2-pourquoi--general-)
+- [3. Architecture centrale (en un coup d'œil)](#3-architecture-centrale-en-un-coup-dœil)
+- [Export, restauration et reprise après crash : ce qu'on peut vraiment emporter](#export-restauration-et-reprise-après-crash--ce-quon-peut-vraiment-emporter)
+- [4. Cinq principes fondamentaux](#4-cinq-principes-fondamentaux)
+- [État des mesures actuelles (2026-01-01, tout en vrai API)](#état-des-mesures-actuelles-2026-01-01-tout-en-vrai-api)
+- [5. Ce que ce n'est pas](#5-ce-que-ce-nest-pas)
+- [6. Feuille de route](#6-feuille-de-route)
+- [Où sont passées vos images ?](#où-sont-passées-vos-images-)
+- [7. Frontières connues (déclaration honnête)](#7-frontières-connues-déclaration-honnête)
+- [8. Manifeste de conception](#8-manifeste-de-conception)
+- [9. Interrupteur explicite, GSA temporaire et messages d'erreur (conception, non implémenté)](#9-interrupteur-explicite-gsa-temporaire-et-messages-derreur-conception-non-implémenté)
+- [10. FAQ](#10-faq)
+- [License](#license)
+- [En guise de conclusion](#en-guise-de-conclusion)
+
+</details>
+
 ---
 
 ## D'abord, quelques termes
@@ -459,14 +481,14 @@ Origine : le quota gratuit de 1 M de `glm-5.4` sur Bailian a été poussé à 11
 | [`README缺口清单-给WorkBuddy.md`](provenance/2026-01-01-README缺口清单-给WorkBuddy.md) | liste des lacunes et contradictions de ce README |
 
 **Accessibilité réseau (impacte la reproductibilité)** :
-```
+```text
 Depuis la Chine  DeepSeek · Tongyi/DashScope · Zhipu · Kimi · Doubao · Baichuan · StepFun · MiniMax · MiMo
 Étranger OK      Anthropic · OpenRouter · Groq · Together
 Étranger KO      OpenAI · Google Gemini · Mistral · HuggingFace (en plus : pire quand EdgeVPN tombe en panne)
 ```
 
 **Incidents de quota (deux, tous dus à un dépassement par l'IA)** :
-```
+```text
 N° 1  le plan avait omis l'historique 326K → glm-5.4 est monté à 1,125,922/1,000,000 (113%) → compte déclaré impayé → tous les modèles bloqués
 N° 2  la porte a annoncé « quota inconnu → laisser passer » et a pourtant exécuté → deepseek-v4.1 sans quota gratuit, 846K a cramé les ¥1 versés par l'utilisateur → re-blocage
 Correctif  quota_guard.py : quota inconnu toujours refusé, --limit explicite requis ; voir « la porte avant de lancer » ci-dessus
