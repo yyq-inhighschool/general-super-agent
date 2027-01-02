@@ -341,7 +341,7 @@ python3 cli.py verify --run runs/real50-restored
 - 目前是 Phase 0 Python harness 的檔案級匯出／還原，還不是接入 DSH 的宿主級外掛；真實 API 資料仍待 `real50`。
 
 最小還原演練（發布前至少做一次，mock 即可，不耗 API 額度）：
-`export` → 刪除或換目錄 → `import` → 續跑下一輪 → 檢查 `ab_continuity=extend`、`prefix_hash` 一致、金絲雀還在、`cli verify 11/11`。
+`export` → 刪除或換目錄 → `import` → 續跑下一輪 → 檢查 `ab_continuity=extend`、`prefix_hash` 一致、金絲雀還在、`cli verify 13/13`。
 
 ---
 
@@ -546,7 +546,7 @@ python3 cli.py verify --run runs/real50-restored
 - **測試**：8 個測試套件共 **145 條**單測全過（`tests_p0` 74、`tests_cli` 8、`tests_image` 11、`tests_image_set` 8、`tests_image_album` 9、`tests_image_table` 12、`tests_image_cats` 10、`tests_quota` 13）。
 - **快照**：`runs/` 共 **28 個目錄**，其中 **24 個有狀態 run 的 `cli verify` 23 個 13/13**（唯一 FAIL 是 `real200_lazy` 的歷史 T10，檢查正確抓到）；`strict350` 第 1 輪停發、**沒有 `state.json`，不計入 verify**。
 - **verify 口徑**：13 條裡（lazy 模式 14），第 7 條（真實 provider 的 `cached_tokens` 非 MISSING）在 mock 下為空過；無圖 run 的第 10/11 條、無 `rebuild` 輪 run 的第 5 條也為空過（口徑見 `experiments/README.md`）。**N/N 不等於每條都在該 run 上被實質觸發。**
-- **消融快照**：`experiments/runs_ablation/t1000_norecall` 單獨存放（verify 11/11，不混入 `runs/` 主清單）。
+- **消融快照**：`experiments/runs_ablation/t1000_norecall` 單獨存放（verify 13/13，不混入 `runs/` 主清單）。
 - **入口**：`experiments/cli.py`，命令為 `run / status / verify / export / import`。
 - **快照口徑**：`smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` 與 `runs_ablation/t1000_norecall` 由當前 harness（`619f3b653a317464`）重跑；`albumdemo`（v1.5）與 `gcdemo`（v1.6）是**歷史快照、未重跑**（舊佈局，verify 走相容路徑），不要拿當前口徑的 t1000 與這兩個舊 run 橫向對比。
 
@@ -562,7 +562,7 @@ python3 cli.py verify --run runs/real50-restored
 
 1. **造題**：固定種子生成 1000 輪單一長期專案（伺服器遷移臺賬），每行一輪 JSON：`{turn, kind, text, ...}`。其中有 5 條金絲雀埋點（T1 備份目錄、T20 埠、T100 聯絡人、T300 回滾視窗、T500 凍結日），5 個金絲雀查詢輪（**T10/110/310/600/1000**，查詢輪都在對應埋點之後：T110 晚於 T100、T310 晚於 T300，不會同輪既寫卡又作答），4 個冷日誌 probe（T450/700/850/950，問的是早被摺疊、只在 `cold.jsonl` 的舊臺賬編號），其餘是 10 類臺賬欄位迴圈（web 節點、備份任務、nginx 埠……每輪編號唯一）。生成器同時寫 `canary.json`（含 `tasks_sha256`），題目改動即驗出來。
 2. **跑**：`harness.py` 用同一個主迴圈跑 mock provider：`call_mock` 不呼叫任何 API，按本輪實際拿到的片段（狀態卡 / 回查塊）回顯答案；`usage` 由本地估算得出（`usage_source=simulated`），`cached_tokens` 恆 `None`（MISSING）。所以它測的是**管道與賬本**，不是模型能力。
-3. **驗**：每題都落 `events.jsonl`（逐輪 `raw/sent/limit/folds/ab_continuity/recall/probe`）與 `state.json`；`cli verify` 11 條檢查是否超限、是否只在壓縮輪 rebuild、金絲雀是否錨定、圖片/相簿賬本是否一致。
+3. **驗**：每題都落 `events.jsonl`（逐輪 `raw/sent/limit/folds/ab_continuity/recall/probe`）與 `state.json`；`cli verify` 13 條檢查是否超限、是否只在壓縮輪 rebuild、金絲雀是否錨定、圖片/相簿賬本是否一致。
 4. **對照**：`t1000` 1000 輪裡：**摺疊 1994 條、379 次壓縮事件**；`extend` **620** 次、`rebuild` **375** 次（另有 1 次 first、4 次 same）；最大 `sent` **694/727**；冷日誌 probe 開啟注入 4/4 命中、`--recall-max-tokens 0` 時 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**這些全是模擬數字，不是真實 API 證據。**
 
 **下一步是 real50**：在此之前本倉庫沒有任何真實 API 數字，`cached` 與 `api_prompt_tokens` 一律記 MISSING。對照、指標與通過門檻已預註冊在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md)（寫於跑真實 key 之前，外部截圖只作參考案例、不得當 GSA 成績）。
@@ -633,7 +633,7 @@ python3 cli.py verify --run runs/real50-restored
 - 數值：值班 / 告警 / 釋出 / 監控 / 其他。
 - 效果：先 `mode=cats` 看目錄（每類一行），再 `cat=<類>` **只開啟那一個分區檔案**；`rows_scanned` 只計該類。
 
-舊版本 run 相容：v1.6 的單表 `album.tsv` 續跑時自動遷成分區（舊檔案留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的舊 run 也自動遷表；無表的舊快照 `verify` 仍 11/11。
+舊版本 run 相容：v1.6 的單表 `album.tsv` 續跑時自動遷成分區（舊檔案留作 `album_legacy.tsv`），v1.5 只有 `state.images` 的舊 run 也自動遷表；無表的舊快照 `verify` 仍 13/13。
 
 ### 示例：三張圖（mock fixture）
 
@@ -705,7 +705,7 @@ python3 cli.py verify --run runs/real50-restored
 - 現在怎麼處理：契約 §2.4 寫死“模式二選一”；[RELATED_WORK.md](docs/RELATED_WORK.zh-TW.md) 只記 2026-12-28 快照的公開事實。
 
 **自檢範圍**
-- 邊界：`cli verify` 的 11 條查的是賬本一致性（超限、字首、錨定、圖片、相簿等），不證明回答正確，也不替代真實任務評測；mock 下第 7 條、無圖或無 `rebuild` 輪的部分條目仍為空過（11/11 ≠ 每條都被實質觸發）。
+- 邊界：`cli verify` 的 13 條查的是賬本一致性（超限、字首、錨定、圖片、相簿等），不證明回答正確，也不替代真實任務評測；mock 下第 7 條、無圖或無 `rebuild` 輪的部分條目仍為空過（N/N ≠ 每條都被實質觸發）。
 - 現在怎麼處理：真實 `usage` 的 real50 與後續黃金集才算驗收；probe 的 `in_answer` 只查事實串是否出現，仍需人工看 `answer_excerpt`。
 
 **依賴與執行**
@@ -762,7 +762,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **記憶、裁剪、狀態、恢復、審計必須是系統**
 - 落點：摘錄、回查、索引、匯出、恢復都是 harness 的顯式步驟，不靠“模型自己記住”。
-- 怎麼查：`export → import` 往返後 `verify` 仍 11/11。
+- 怎麼查：`export → import` 往返後 `verify` 仍 13/13。
 
 **一個會話聊到底**
 - 落點：單一 `conversation_id`；壓縮、冷熱切換都在內部發生。
@@ -804,6 +804,12 @@ python3 cli.py verify --run runs/real50-restored
 - 從未啟用過、或本工作階段尚無任何 GSA 狀態時可免彈窗——本來就沒有可失效的快取與狀態。
 - 與“取消本輪請求”區分：終止已發出的請求走 `docs/V1_CONTRACT.md` §7 的取消傳播（停後續步驟與重試）；關閉 GSA 開關是本節這條彈窗。
 - 不進“首次必彈”的強制引導；不在使用者拒絕後反覆勸說。預設狀態是關閉（或由宿主顯式選擇），不是靜默開啟。
+  > **兩層別混（2026-01-02 澄清）**：上面這句是**產品層（§9）的設計目標，尚未實現**；
+  > **實驗 harness 目前預設 `--gsa on`**，而且**故意如此** —— `tests_cli.py::test_gsa_switch_off`
+  > 斷言 `gsa_enabled is True`，理由是「否則既有快照全不可比」（`state.json` 已記錄該欄位，
+  > 改預設會讓全部 run 快照失去可比性）。
+  > 要把產品層的「預設關」落到 harness，必須先給出**存量快照的遷移方案**，
+  > 不是改一個預設值就完。
 - 目的：把“用不用 GSA”變成使用者可見的選擇，而不是靠某條預設規則替使用者決定。
 
 **9.2 臨時 GSA**

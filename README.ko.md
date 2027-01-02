@@ -341,7 +341,7 @@ python3 cli.py verify --run runs/real50-restored
 - 현재는 Phase 0 Python harness 의 파일 단위 내보내기/복구이며, DSH 에 물리는 호스트 수준 플러그인이 아닙니다. 실제 API 데이터는 여전히 `real50` 을 기다립니다.
 
 최소 복구 연습(출시 전 최소 1회; mock 으로 충분, API 크레딧 소모 없음):
-`export` → 삭제 또는 다른 디렉터리로 → `import` → 다음 턴 재개 → `ab_continuity=extend`, `prefix_hash` 일치, 카나리아 생존, `cli verify 11/11` 확인.
+`export` → 삭제 또는 다른 디렉터리로 → `import` → 다음 턴 재개 → `ab_continuity=extend`, `prefix_hash` 일치, 카나리아 생존, `cli verify 13/13` 확인.
 
 ---
 
@@ -546,7 +546,7 @@ python3 cli.py verify --run runs/real50-restored
 - **테스트**: 8개 테스트 스위트 총 **145개** 단위 테스트 전부 통과(`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10, `tests_quota` 13).
 - **스냅샷**: `runs/`는 **28개 디렉터리**, 그중 **상태가 있는 24개 run의 `cli verify` 23개가 13/13**(유일한 FAIL은 `real200_lazy`의 역사적 T10, 검사가 정확히 잡아냄); `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**.
 - **verify 기준**: 13조 중(lazy 모드 14), 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`). **N/N이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다.**
-- **아블레이션 스냅샷**: `experiments/runs_ablation/t1000_norecall`은 별도 보관(verify 11/11, `runs/` 주 목록에 섞지 않음).
+- **아블레이션 스냅샷**: `experiments/runs_ablation/t1000_norecall`은 별도 보관(verify 13/13, `runs/` 주 목록에 섞지 않음).
 - **진입점**: `experiments/cli.py`, 명령은 `run / status / verify / export / import`.
 - **스냅샷 기준**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350`과 `runs_ablation/t1000_norecall`은 현 harness(`619f3b653a317464`)로 재실행됨; `albumdemo`(v1.5)와 `gcdemo`(v1.6)는 **역사 스냅샷, 재실행 안 함**(구 레이아웃, verify는 호환 경로) — 현 기준의 t1000과 이 두 오래된 run을 가로 비교하지 말 것.
 
@@ -562,7 +562,7 @@ python3 cli.py verify --run runs/real50-restored
 
 1. **출제**: 고정 시드로 1000턴의 단일 장기 프로젝트(서버 이전 대장)를 생성, 한 줄 한 턴 JSON: `{turn, kind, text, ...}`. 5개 카나리아 매장(T1 백업 디렉터리, T20 포트, T100 연락처, T300 롤백 창, T500 동결일), 5개 카나리아 조회 턴(**T10/110/310/600/1000**, 각각 해당 매장 이후: T110은 T100 이후, T310은 T300 이후, 같은 턴에 카드 쓰기와 답을 하지 않음), 4개 콜드 로그 probe(T450/700/850/950, 오래전에 접혀 `cold.jsonl`에만 있는 옛 대장 번호를 물음), 나머지는 10류 대장 필드 순환(web 노드, 백업 작업, nginx 포트…… 매 턴 번호 고유). 생성기는 `canary.json`(`tasks_sha256` 포함)도 써서 문제를 바꾸면 검출된다.
 2. **실행**: `harness.py`는 같은 메인 루프로 mock provider를 돌린다: `call_mock`은 API를 전혀 호출하지 않고 그 턴 실제로 얻은 조각(상태 카드 / 회조회 블록)에서 답을 되비춘다; `usage`는 로컬 추정(`usage_source=simulated`), `cached_tokens`는 항상 `None`(MISSING). 따라서 테스트하는 것은 **파이프라인과 장부**이지 모델 능력이 아니다.
-3. **검증**: 각 턴이 `events.jsonl`(턴별 `raw/sent/limit/folds/ab_continuity/recall/probe`)과 `state.json`에 떨어진다; `cli verify` 11조가 상한 초과, 압축 턴에서만 rebuild, 카나리아 닻, 이미지/앨범 장부 일치를 검사.
+3. **검증**: 각 턴이 `events.jsonl`(턴별 `raw/sent/limit/folds/ab_continuity/recall/probe`)과 `state.json`에 떨어진다; `cli verify` 13조가 상한 초과, 압축 턴에서만 rebuild, 카나리아 닻, 이미지/앨범 장부 일치를 검사.
 4. **대조**: `t1000` 1000턴: **접기 1994건, 압축 이벤트 379회**; `extend` **620**회, `rebuild` **375**회(별도 first 1, same 4); 최대 `sent` **694/727**; 콜드 로그 probe 주입 시 4/4, `--recall-max-tokens 0`이면 0/4(스냅샷 `experiments/runs_ablation/t1000_norecall`). **이 숫자는 모두 시뮬레이션 숫자이며 실제 API 증거가 아니다.**
 
 **다음 단계는 real50**: 그 전까지 이 저장소에는 실제 API 숫자가 전혀 없고, `cached`와 `api_prompt_tokens`는 일률 MISSING으로 기록한다. 비교군·지표·통과 기준은 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ko.md)에 사전등록되어 있다(실제 키 실행 전 작성; 외부 스크린샷은 참고 사례일 뿐 GSA 성적이 아님).
@@ -633,7 +633,7 @@ python3 cli.py verify --run runs/real50-restored
 - 수치: 당직 / 경보 / 릴리스 / 모니터링 / 기타.
 - 효과: 먼저 `mode=cats`로 목록(클래스당 한 줄), 다음 `cat=<클래스>`로 **그 파티션 파일 하나만 연다**; `rows_scanned`는 그 클래스만 센다.
 
-구버전 run 호환: v1.6 단일 표 `album.tsv`는 재개 시 자동으로 파티션으로 이전(구 파일은 `album_legacy.tsv`로 남김), v1.5의 `state.images`만 있는 구 run도 자동으로 표로 이전; 표 없는 구 스냅샷도 `verify`는 11/11.
+구버전 run 호환: v1.6 단일 표 `album.tsv`는 재개 시 자동으로 파티션으로 이전(구 파일은 `album_legacy.tsv`로 남김), v1.5의 `state.images`만 있는 구 run도 자동으로 표로 이전; 표 없는 구 스냅샷도 `verify`는 13/13.
 
 ### 예시: 세 장의 이미지(mock fixture)
 
@@ -711,7 +711,7 @@ python3 cli.py verify --run runs/real50-restored
 - 현재 대처: 계약 §2.4에 "두 모드 중 하나 선택"을 고정; [RELATED_WORK.md](docs/RELATED_WORK.ko.md)는 2026-12-28 스냅샷의 공개 사실만 기록.
 
 **자기 점검 범위**
-- 경계: `cli verify` 11조는 장부 일치(상한 초과, 접두사, 닻, 이미지, 앨범 등)를 검사하며 답이 옳음을 증명하지 않고 실제 과제 평가를 대체하지도 않는다; mock에서 제7조, 이미지 없는 또는 `rebuild` 턴 없는 일부 조목은 공회전 통과(11/11 ≠ 각 조가 실질 발화).
+- 경계: `cli verify` 13조는 장부 일치(상한 초과, 접두사, 닻, 이미지, 앨범 등)를 검사하며 답이 옳음을 증명하지 않고 실제 과제 평가를 대체하지도 않는다; mock에서 제7조, 이미지 없는 또는 `rebuild` 턴 없는 일부 조목은 공회전 통과(N/N ≠ 각 조가 실질 발화).
 - 현재 대처: 실제 `usage`의 real50과 이후 골든 세트가 진짜 검수; probe의 `in_answer`는 사실 문자열 출현만 검사하며 `answer_excerpt`를 사람이 볼 필요가 남는다.
 
 **의존과 실행**
@@ -768,7 +768,7 @@ python3 cli.py verify --run runs/real50-restored
 
 **기억·트리밍·상태·복구·감사는 시스템이어야 한다**
 - 위치: 추출, 회조회, 인덱스, 내보내기, 복구는 모두 harness의 명시적 단계, "모델이 스스로 기억"에 의존하지 않음.
-- 확인 방법: `export → import` 왕복 후에도 `verify` 11/11.
+- 확인 방법: `export → import` 왕복 후에도 `verify` 13/13.
 
 **하나의 대화를 끝까지**
 - 위치: 단일 `conversation_id`; 압축·핫콜드 전환은 내부에서.
@@ -810,6 +810,12 @@ GSA를 쓰는 사람 중에는 토큰 절약과 연속성 때문인 사람도 �
 - 한 번도 켠 적이 없거나 이 세션에 GSA 상태가 아직 없으면 팝업을 생략할 수 있다——무효화할 캐시도 상태도 없다.
 - "이번 턴 요청 취소"와 구분: 이미 나간 요청 중단은 `docs/V1_CONTRACT.md` §7의 취소 전파(후속 단계와 재시도 중지)를 따르고, GSA 스위치 끄기는 본절의 팝업이다.
 - "첫 실행 필수 팝업"의 강제 유도에 넣지 않는다; 거절 후 반복 설득하지 않는다. 기본 상태는 꺼짐(또는 호스트가 명시적으로 선택), 조용히 켜지 않는다.
+  > **두 층을 섞지 말 것(2026-01-02 명확화)**: 위 문장은 **제품 층(§9)의 설계 목표이며, 아직 구현되지 않았다**;
+  > **실험 harness는 현재 기본이 `--gsa on`이고**, **그렇도록 일부러 설계됐다** — `tests_cli.py::test_gsa_switch_off`
+  >는 `gsa_enabled is True`를 단정하며, 그 근거는 "아니면 기존 스냅샷이 전부 비교 불가능해지기 때문"이다(`state.json`은 이미 이 필드를 기록하고 있고,
+  > 기본값을 바꾸면 모든 run 스냅샷이 비교 가능성을 잃는다).
+  > 제품 층의 "기본 꺼짐"을 harness에 적용하려면 먼저 **기존 스냅샷의 마이그레이션 계획**이 필요하다;
+  > 기본값 하나를 바꾼다고 끝나지 않는다.
 - 목적: "GSA를 쓸지 말지"를 사용자에게 보이는 선택으로 만들고, 어떤 기본 규칙이 대신 결정하는 것을 피한다.
 
 **9.2 임시 GSA**

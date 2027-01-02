@@ -563,7 +563,7 @@ python3 cli.py verify --run runs/real50-restored
 
 1. **造题**：固定种子生成 1000 轮单一长期项目（服务器迁移台账），每行一轮 JSON：`{turn, kind, text, ...}`。其中有 5 条金丝雀埋点（T1 备份目录、T20 端口、T100 联系人、T300 回滚窗口、T500 冻结日），5 个金丝雀查询轮（**T10/110/310/600/1000**，查询轮都在对应埋点之后：T110 晚于 T100、T310 晚于 T300，不会同轮既写卡又作答），4 个冷日志 probe（T450/700/850/950，问的是早被折叠、只在 `cold.jsonl` 的旧台账编号），其余是 10 类台账字段循环（web 节点、备份任务、nginx 端口……每轮编号唯一）。生成器同时写 `canary.json`（含 `tasks_sha256`），题目改动即验出来。
 2. **跑**：`harness.py` 用同一个主循环跑 mock provider：`call_mock` 不调用任何 API，按本轮实际拿到的片段（状态卡 / 回查块）回显答案；`usage` 由本地估算得出（`usage_source=simulated`），`cached_tokens` 恒 `None`（MISSING）。所以它测的是**管道与账本**，不是模型能力。
-3. **验**：每题都落 `events.jsonl`（逐轮 `raw/sent/limit/folds/ab_continuity/recall/probe`）与 `state.json`；`cli verify` 11 条检查是否超限、是否只在压缩轮 rebuild、金丝雀是否锚定、图片/图库账本是否一致。
+3. **验**：每题都落 `events.jsonl`（逐轮 `raw/sent/limit/folds/ab_continuity/recall/probe`）与 `state.json`；`cli verify` 13 条检查是否超限、是否只在压缩轮 rebuild、金丝雀是否锚定、图片/图库账本是否一致。
 4. **对照**：`t1000` 1000 轮里：**折叠 1994 条、379 次压缩事件**；`extend` **620** 次、`rebuild` **375** 次（另有 1 次 first、4 次 same）；最大 `sent` **694/727**；冷日志 probe 开启注入 4/4 命中、`--recall-max-tokens 0` 时 0/4（快照 `experiments/runs_ablation/t1000_norecall`）。**这些全是模拟数字，不是真实 API 证据。**
 
 **real50 已完成**；此后累计 20+ 个真实 API run（MiMo / MiniMax / DashScope / OpenRouter），详见「当前实测状态」。本段保留为历史记录：跑 real50 之前 `cached` 与 `api_prompt_tokens` 一律记 MISSING。对照、指标与通过门槛已预注册在 [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md)（写于跑真实 key 之前，外部截图只作参考案例、不得当 GSA 成绩）。
@@ -811,6 +811,12 @@ python3 cli.py verify --run runs/real50-restored
 - 从未启用过、或本会话尚无任何 GSA 状态时可免弹窗——本来就没有可失效的缓存与状态。
 - 与“取消本轮请求”区分：终止已发出的请求走 `docs/V1_CONTRACT.md` §7 的取消传播（停后续步骤与重试）；关闭 GSA 开关是本节这条弹窗。
 - 不进“首次必弹”的强制引导；不在用户拒绝后反复劝说。默认状态是关闭（或由宿主显式选择），不是静默开启。
+  > **两层别混（2026-01-02 澄清）**：上面这句是**产品层（§9）的设计目标，尚未实现**；
+  > **实验 harness 目前默认 `--gsa on`**，且**故意如此** —— `tests_cli.py::test_gsa_switch_off`
+  > 断言 `gsa_enabled is True`，理由是「否则既有快照全不可比」（`state.json` 已记录该字段，
+  > 改默认会让全部 run 快照失去可比性）。
+  > 要把产品层的「默认关」落到 harness，必须先给出**存量快照的迁移方案**，
+  > 不是改一个默认值就完。
 - 目的：把“用不用 GSA”变成用户可见的选择，而不是靠某条默认规则替用户决定。
 
 **9.2 临时 GSA**

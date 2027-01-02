@@ -341,7 +341,7 @@ Boundaries and non-guarantees:
 - What exists today is file-level export/restore for the Phase 0 Python harness, not a host-level plugin wired into DSH; real API data still awaits `real50`.
 
 Minimal recovery drill (at least once before release; mock is fine, no API quota spent):
-`export` -> delete or move to another directory -> `import` -> resume the next turn -> check `ab_continuity=extend`, `prefix_hash` matches, canary still present, `cli verify 11/11`.
+`export` -> delete or move to another directory -> `import` -> resume the next turn -> check `ab_continuity=extend`, `prefix_hash` matches, canary still present, `cli verify 13/13`.
 
 ---
 
@@ -546,7 +546,7 @@ fix   quota_guard.py: an unknown quota is always rejected, an explicit --limit i
 - **Tests**: 8 test suites with **145** unit tests all pass (`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10, `tests_quota` 13).
 - **Snapshots**: `runs/` holds **28 directories**, of which **24 stateful runs pass `cli verify`, 23 of them at 13/13** (the only FAIL is `real200_lazy`'s historical T10, correctly caught by the check); `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**.
 - **verify scope**: of the 13 checks (14 in lazy mode), #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`). **N/N does not mean every check was substantively triggered on that run.**
-- **Ablation snapshot**: `experiments/runs_ablation/t1000_norecall` is kept separately (verify 11/11, not mixed into the `runs/` main list).
+- **Ablation snapshot**: `experiments/runs_ablation/t1000_norecall` is kept separately (verify 13/13, not mixed into the `runs/` main list).
 - **Entry point**: `experiments/cli.py`, with commands `run / status / verify / export / import`.
 - **Snapshot provenance**: `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` and `runs_ablation/t1000_norecall` were re-run by the current harness (`619f3b653a317464`); `albumdemo` (v1.5) and `gcdemo` (v1.6) are **legacy snapshots, not re-run** (old layout, verify takes the compatibility path) — do not compare the current t1000 with those two old runs.
 
@@ -562,7 +562,7 @@ fix   quota_guard.py: an unknown quota is always rejected, an explicit --limit i
 
 1. **Generate tasks**: a fixed seed generates 1000 turns of one long-running project (a server-migration ledger), one JSON line per turn: `{turn, kind, text, ...}`. It contains 5 canary implants (T1 backup dir, T20 port, T100 contact, T300 rollback window, T500 freeze date), 5 canary query turns (**T10/110/310/600/1000**, each after its implant: T110 after T100, T310 after T300, never writing the card and answering in the same turn), 4 cold-log probes (T450/700/850/950, asking for old ledger ids that were folded long ago and exist only in `cold.jsonl`), and the rest cycle through 10 ledger field classes (web nodes, backup jobs, nginx ports… unique ids per turn). The generator also writes `canary.json` (with `tasks_sha256`), so any task edit is detected.
 2. **Run**: `harness.py` runs the same main loop with the mock provider: `call_mock` calls no API and echoes the answer from the snippets actually available this turn (state card / recall block); `usage` is a local estimate (`usage_source=simulated`), `cached_tokens` is always `None` (MISSING). So it tests the **pipeline and the ledger**, not model capability.
-3. **Verify**: every turn lands in `events.jsonl` (per-turn `raw/sent/limit/folds/ab_continuity/recall/probe`) and `state.json`; `cli verify` runs 11 checks: over-limit, rebuild only on compaction turns, canary anchoring, image/album ledger consistency.
+3. **Verify**: every turn lands in `events.jsonl` (per-turn `raw/sent/limit/folds/ab_continuity/recall/probe`) and `state.json`; `cli verify` runs 13 checks: over-limit, rebuild only on compaction turns, canary anchoring, image/album ledger consistency.
 4. **Compare**: in `t1000`'s 1000 turns: **1994 folds, 379 compaction events**; `extend` **620**, `rebuild` **375** (plus 1 first, 4 same); max `sent` **694/727**; cold-log probe 4/4 with injection, 0/4 with `--recall-max-tokens 0` (snapshot `experiments/runs_ablation/t1000_norecall`). **All of these are simulated numbers, not real API evidence.**
 
 **The next step is real50**: before that, this repository has no real API numbers at all; `cached` and `api_prompt_tokens` are always recorded as MISSING. Arms, metrics and pass gates are pre-registered in [docs/REAL50_PREREG.md](docs/REAL50_PREREG.en.md) (written before running the real key; the external screenshot is only a reference case, never a GSA result).
@@ -633,7 +633,7 @@ On-demand lookups by the model (host-side tools; no A-segment prefix, TOOLS unch
 - Numbers: on-call / alert / release / monitor / other.
 - Effect: first `mode=cats` for the index (one line per category), then `cat=<category>` **opens only that partition file**; `rows_scanned` counts only that category.
 
-Compatibility with old runs: a v1.6 single-table `album.tsv` is auto-migrated to partitions on resume (old file kept as `album_legacy.tsv`); a v1.5 run with only `state.images` is auto-migrated to a table too; old snapshots without a table still pass `verify` 11/11.
+Compatibility with old runs: a v1.6 single-table `album.tsv` is auto-migrated to partitions on resume (old file kept as `album_legacy.tsv`); a v1.5 run with only `state.images` is auto-migrated to a table too; old snapshots without a table still pass `verify` 13/13.
 
 ### Example: three images (mock fixture)
 
@@ -705,7 +705,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 - How it is handled now: contract §2.4 hard-codes "pick one of two modes"; [RELATED_WORK.md](docs/RELATED_WORK.en.md) records only the public facts of the 2026-12-28 snapshot.
 
 **Self-check scope**
-- Boundary: `cli verify`'s 11 checks look at ledger consistency (over-limit, prefix, anchoring, images, album…); they do not prove answers are correct and do not replace real-task evaluation; under mock, #7 and parts of #10/11 or #5 pass vacuously on runs without images or `rebuild` turns (11/11 ≠ every check substantively triggered).
+- Boundary: `cli verify`'s 13 checks look at ledger consistency (over-limit, prefix, anchoring, images, album…); they do not prove answers are correct and do not replace real-task evaluation; under mock, #7 and parts of #10/11 or #5 pass vacuously on runs without images or `rebuild` turns (N/N ≠ every check substantively triggered).
 - How it is handled now: real-`usage` real50 and the later golden set are the real acceptance; probe `in_answer` only checks whether the fact string appears and still needs a human look at `answer_excerpt`.
 
 **Dependencies and running**
@@ -762,7 +762,7 @@ Three non-negotiable promises:
 
 **Memory, trimming, state, recovery, audit must be a system**
 - Where: extraction, recall, index, export and restore are explicit harness steps, not "the model remembers".
-- How to check: after an `export → import` round trip, `verify` is still 11/11.
+- How to check: after an `export → import` round trip, `verify` is still 13/13.
 
 **One conversation all the way**
 - Where: a single `conversation_id`; compaction and hot-cold switching happen inside.
@@ -804,6 +804,12 @@ Some people use GSA to save tokens and keep continuity; others **just do not wan
 - If GSA was never enabled, or this session has no GSA state yet, the dialog can be skipped — there is no cache or state to invalidate.
 - Distinct from "cancel this turn's request": stopping an in-flight request follows the cancel propagation of §7 in `docs/V1_CONTRACT.md` (stop later steps and retries); closing the GSA switch is the dialog described here.
 - No forced first-run onboarding; no repeated nagging after a refusal. The default state is off (or explicitly chosen by the host), never silently on.
+  > **Don't mix up the two layers (clarified 2026-01-02)**: the sentence above is a **product-layer (§9) design goal, not yet implemented**;
+  > **the experimental harness currently defaults to `--gsa on`**, and **deliberately so** — `tests_cli.py::test_gsa_switch_off`
+  > asserts `gsa_enabled is True`, on the grounds that "otherwise every existing snapshot would become incomparable" (`state.json` already records this field,
+  > changing the default would cost every run snapshot its comparability).
+  > To land the product-layer "default off" in the harness, a **migration plan for the existing snapshots** must come first;
+  > it is not a matter of flipping one default.
 - Purpose: make "use GSA or not" a user-visible choice, not a decision some default rule makes for them.
 
 **9.2 Temporary GSA**

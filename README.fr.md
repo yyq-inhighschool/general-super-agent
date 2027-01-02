@@ -341,7 +341,7 @@ Limites et non-garanties :
 - Ce qui existe aujourd'hui est une export/restauration au niveau fichier du harness Python de la Phase 0, pas un plugin au niveau hôte branché sur DSH ; les vraies données API attendent encore `real50`.
 
 Exercice de restauration minimal (au moins une fois avant publication ; le mock suffit, aucune quota API dépensée) :
-`export` -> supprimer ou changer de répertoire -> `import` -> reprendre le tour suivant -> vérifier `ab_continuity=extend`, `prefix_hash` identique, canary toujours là, `cli verify 11/11`.
+`export` -> supprimer ou changer de répertoire -> `import` -> reprendre le tour suivant -> vérifier `ab_continuity=extend`, `prefix_hash` identique, canary toujours là, `cli verify 13/13`.
 
 ---
 
@@ -546,7 +546,7 @@ Correctif  quota_guard.py : quota inconnu toujours refusé, --limit explicite re
 - **Tests** : 8 suites de tests, **145** tests unitaires, tous verts (`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10, `tests_quota` 13).
 - **Instantanés** : `runs/` contient **28 répertoires**, dont **24 runs avec état : `cli verify` passe 13/13 sur 23 d'entre eux** (le seul FAIL est le T10 historique de `real200_lazy`, correctement attrapé par le contrôle) ; `strict350` s'arrête au tour 1 et n'a **pas de `state.json`, donc hors verify**.
 - **Portée de verify** : sur les 13 vérifications (14 en mode lazy), #7 (`cached_tokens` non MISSING chez un vrai fournisseur) passe à vide en mock, de même #10/11 sur les runs sans image et #5 sur les runs sans tour `rebuild` (voir `experiments/README.fr.md`). **N/N ne veut pas dire que chaque vérification a été réellement déclenchée sur ce run.**
-- **Instantané d'ablation** : `experiments/runs_ablation/t1000_norecall` est conservé à part (verify 11/11, hors liste principale `runs/`).
+- **Instantané d'ablation** : `experiments/runs_ablation/t1000_norecall` est conservé à part (verify 13/13, hors liste principale `runs/`).
 - **Entrée** : `experiments/cli.py`, commandes `run / status / verify / export / import`.
 - **Provenance des instantanés** : `smoke10 / tight500 / t50 / t1000 / imgdemo / setdemo / catsdemo / strict350` et `runs_ablation/t1000_norecall` ont été relancés par le harnais courant (`619f3b653a317464`) ; `albumdemo` (v1.5) et `gcdemo` (v1.6) sont des **instantanés historiques, non relancés** (ancienne disposition, verify par chemin de compatibilité) — ne comparez pas le t1000 courant avec ces deux anciens runs.
 
@@ -562,7 +562,7 @@ Correctif  quota_guard.py : quota inconnu toujours refusé, --limit explicite re
 
 1. **Générer les tâches** : une graine fixe génère 1000 tours d'un seul projet au long cours (un registre de migration de serveurs), une ligne JSON par tour : `{turn, kind, text, ...}`. Il y a 5 implants de canari (T1 répertoire de sauvegarde, T20 port, T100 contact, T300 fenêtre de retour arrière, T500 date de gel), 5 tours de requête canari (**T10/110/310/600/1000**, chacun après son implant : T110 après T100, T310 après T300, jamais écriture de carte et réponse dans le même tour), 4 sondes de journal froid (T450/700/850/950, qui demandent des identifiants de registre repliés depuis longtemps et présents seulement dans `cold.jsonl`), et le reste alterne 10 classes de champs de registre (nœuds web, tâches de sauvegarde, ports nginx… identifiants uniques par tour). Le générateur écrit aussi `canary.json` (avec `tasks_sha256`), donc toute modification des tâches est détectée.
 2. **Lancer** : `harness.py` exécute la même boucle principale avec le fournisseur mock : `call_mock` n'appelle aucune API et renvoie la réponse à partir des extraits réellement disponibles ce tour (carte d'état / bloc de rappel) ; `usage` est une estimation locale (`usage_source=simulated`), `cached_tokens` vaut toujours `None` (MISSING). Il teste donc le **pipeline et le registre**, pas la capacité du modèle.
-3. **Vérifier** : chaque tour atterrit dans `events.jsonl` (par tour `raw/sent/limit/folds/ab_continuity/recall/probe`) et `state.json` ; `cli verify` fait 11 vérifications : dépassement, rebuild seulement aux tours de compaction, ancrage du canari, cohérence du registre images/album.
+3. **Vérifier** : chaque tour atterrit dans `events.jsonl` (par tour `raw/sent/limit/folds/ab_continuity/recall/probe`) et `state.json` ; `cli verify` fait 13 vérifications : dépassement, rebuild seulement aux tours de compaction, ancrage du canari, cohérence du registre images/album.
 4. **Comparer** : sur les 1000 tours de `t1000` : **1994 pliages, 379 événements de compaction** ; `extend` **620**, `rebuild` **375** (plus 1 first, 4 same) ; `sent` max **694/727** ; sonde journal froid 4/4 avec injection, 0/4 avec `--recall-max-tokens 0` (instantané `experiments/runs_ablation/t1000_norecall`). **Tous ces chiffres sont simulés, pas des preuves d'API réelle.**
 
 **La prochaine étape est real50** : avant cela, ce dépôt n'a aucun chiffre d'API réelle ; `cached` et `api_prompt_tokens` sont toujours consignés MISSING. Les bras, métriques et seuils sont pré-enregistrés dans [docs/REAL50_PREREG.md](docs/REAL50_PREREG.fr.md) (écrit avant de lancer la vraie clé ; la capture externe n'est qu'un cas de référence, jamais un résultat GSA).
@@ -633,7 +633,7 @@ Consultations à la demande par le modèle (outils côté hôte ; pas de préfix
 - Chiffres : astreinte / alerte / release / surveillance / autre.
 - Effet : d'abord `mode=cats` pour l'index (une ligne par catégorie), puis `cat=<catégorie>` **n'ouvre que ce fichier de partition** ; `rows_scanned` ne compte que cette catégorie.
 
-Compatibilité avec les anciens runs : un `album.tsv` à table unique v1.6 est migré automatiquement en partitions à la reprise (l'ancien fichier reste en `album_legacy.tsv`) ; un run v1.5 avec seulement `state.images` est aussi migré en table ; les vieux instantanés sans table passent toujours `verify` 11/11.
+Compatibilité avec les anciens runs : un `album.tsv` à table unique v1.6 est migré automatiquement en partitions à la reprise (l'ancien fichier reste en `album_legacy.tsv`) ; un run v1.5 avec seulement `state.images` est aussi migré en table ; les vieux instantanés sans table passent toujours `verify` 13/13.
 
 ### Exemple : trois images (fixture mock)
 
@@ -710,7 +710,7 @@ Les trois envoyées ensemble forment l'ensemble `set-1` (voir `runs/setdemo`, bl
 - Traitement actuel : contrat §2.4 fixe « choisir l'un des deux modes » ; [RELATED_WORK.md](docs/RELATED_WORK.fr.md) ne consigne que les faits publics de l'instantané du 2026-12-28.
 
 **Portée de l'auto-contrôle**
-- Frontière : les 11 vérifications de `cli verify` regardent la cohérence du registre (dépassement, préfixe, ancrage, images, album…) ; elles ne prouvent pas que les réponses sont justes et ne remplacent pas une évaluation sur tâche réelle ; en mock, #7 et une partie de #10/11 ou #5 passent à vide sur les runs sans images ou sans tour `rebuild` (11/11 ≠ chaque vérification réellement déclenchée).
+- Frontière : les 13 vérifications de `cli verify` regardent la cohérence du registre (dépassement, préfixe, ancrage, images, album…) ; elles ne prouvent pas que les réponses sont justes et ne remplacent pas une évaluation sur tâche réelle ; en mock, #7 et une partie de #10/11 ou #5 passent à vide sur les runs sans images ou sans tour `rebuild` (N/N ≠ chaque vérification réellement déclenchée).
 - Traitement actuel : real50 avec `usage` réel et le jeu d'or ultérieur sont la vraie acceptation ; le `in_answer` de la sonde ne vérifie que la présence de la chaîne de fait et demande encore un regard humain sur `answer_excerpt`.
 
 **Dépendances et exécution**
@@ -767,7 +767,7 @@ Trois promesses non négociables :
 
 **Mémoire, découpage, état, reprise, audit doivent être un système**
 - Où : extraction, rappel, index, export et restauration sont des étapes explicites du harnais, pas « le modèle s'en souvient ».
-- Comment vérifier : après un aller-retour `export → import`, `verify` reste 11/11.
+- Comment vérifier : après un aller-retour `export → import`, `verify` reste 13/13.
 
 **Une conversation jusqu'au bout**
 - Où : un seul `conversation_id` ; compaction et bascule chaud-froid se font à l'intérieur.
@@ -809,6 +809,12 @@ Certains utilisent GSA pour économiser des tokens et garder la continuité ; d'
 - Si GSA n'a jamais été activé, ou si la session n'a encore aucun état GSA, on peut se passer du dialogue — il n'y a ni cache ni état à invalider.
 - À distinguer de « annuler la requête de ce tour » : interrompre une requête en vol suit la propagation d'annulation du §7 de `docs/V1_CONTRACT.md` (arrêter les étapes suivantes et les tentatives) ; fermer l'interrupteur GSA est le dialogue décrit ici.
 - Pas d'introduction forcée au premier lancement ; pas d'insistance répétée après un refus. L'état par défaut est désactivé (ou choisi explicitement par l'hôte), jamais activé en silence.
+  > **Ne pas confondre les deux couches (clarification du 2026-01-02)** : la phrase ci-dessus est un **objectif de conception de la couche produit (§9), pas encore implémenté** ;
+  > **le harness d'expérimentation a actuellement `--gsa on` par défaut**, et **c'est volontaire** — `tests_cli.py::test_gsa_switch_off`
+  > affirme `gsa_enabled is True`, au motif que « sinon tous les instantanés existants deviendraient incomparables » (`state.json` enregistre déjà ce champ,
+  > changer le défaut priverait tous les instantanés de run de leur comparabilité).
+  > Pour appliquer le « désactivé par défaut » de la couche produit au harness, il faut d'abord fournir **un plan de migration des instantanés existants** ;
+  > ce n'est pas une simple inversion d'une valeur par défaut.
 - But : faire de « utiliser GSA ou non » un choix visible de l'utilisateur, pas une décision prise pour lui par une règle par défaut.
 
 **9.2 GSA temporaire**
