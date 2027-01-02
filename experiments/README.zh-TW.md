@@ -8,7 +8,7 @@
 |---|---|
 | `gen_tasks.py` | 生成 1000 輪單一長期專案任務（伺服器遷移臺賬）+ 5 條金絲雀 + 查詢輪次，確定性可復現 |
 | `harness.py` | 最小出口治理：A 字首凍結 / B 只追加 / C 在尾部 + 經濟學門禁 + 真實 usage 對賬 + 冷日誌回查 + 降級階梯 + 斷點續跑 + 預算上限（輪前閘） |
-| `tests_p0.py` | P0 / v1.1.1 細目 / provider 對映的確定性單測（**64 條**，不調 API） |
+| `tests_p0.py` | P0 / v1.1.1 細目 / provider 對映的確定性單測（**74 條**，不調 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，見下節 |
 | `tests_cli.py` | CLI 的確定性單測（8 條，全 mock） |
 | `gen_image_tasks.py` | 生成圖片場景任務（單圖 9 輪 + 圖片集 5 輪）+ 三張示意圖（`data/images/`），與 1000 輪主任務集分開 |
@@ -18,6 +18,8 @@
 | `tests_image_album.py` | v1.5 圖片庫的確定性單測（**9 條**，全 mock；臨時目錄裡現造 100–120 張圖） |
 | `tests_image_table.py` | v1.6/v1.7/v1.8 相簿有界 + 分割槽語義表 + 歸檔模式的確定性單測（**12 條**，全 mock；熱區/原圖 GC、錶轉述、重傳補回、續跑/遷移、journal 壓實、verify 抓篡改、archive 不刪原圖） |
 | `tests_image_cats.py` | v1.7 相簿分類分割槽的確定性單測（**10 條**，全 mock；分類規則、分割槽+索引、分類目錄塊、按類檢索/列最近、分佈提示、多分類截斷、v1.6 遷移、verify 抓篡改、匯出匯入） |
+| `tests_quota.py` | 額度閘門的確定性單測（**13 條**，不調 API；單位不混算、額度未知即拒、依價目表實算 Credits、`--limit` 明確放行） |
+| `tests_foldsum.py` | 折疊摘要 `--fold-summarize` 的確定性單測（**8 條**，不調 API；無 key 告警一次、批次一次調用、`sent ≤ target` 不發、非 OpenAI 協議明確拒絕、1-based 編號契約） |
 | `data/image_tasks.jsonl` | 圖片場景 9 輪：2 次傳圖（含 1 次同圖重複上傳）+ 2 次原圖細讀（`image_probe`）+ 文字輪 |
 | `data/image_set_tasks.jsonl` | 圖片集場景 5 輪：1 輪一次傳 3 張（`set-1`）+ 2 次原圖細讀（`image_probe`）+ 文字輪 |
 | `data/images/` | 三張示意圖（img1 監控面板 / img2 釋出單 / img3 值班表），sha256 與摘要賬本對應 |
@@ -266,7 +268,7 @@ T123 釋出檢索（156/160，掃 50 行）、T124 告警最近（124/160，掃 
 - **相簿原圖可歸檔**：`--album-purge-mode archive`（預設 `delete`）：超出 `--album-keep-blobs` 的舊圖從 `images/blobs/` 移到
   `images/archive/`（不刪）；錶行仍標 `purged`（不在原圖快取）；`image_probe` 能讀歸檔（`source=original`）；`export` 打包 archive；
   `verify` 在 archive 模式查歸檔檔案在盤。
-- 單測：`tests_p0` 64 條（新增 OpenAI/Anthropic payload、vision block、usage 歸一、cache MISSING 斷言）；`tests_image_table` 12 條；
+- 單測：`tests_p0` 74 條（新增 OpenAI/Anthropic payload、vision block、usage 歸一、cache MISSING 斷言）；`tests_image_table` 12 條；
   `tests_cli` 續跑用例加斷言“恢復後首輪 `ab_continuity=extend`、`prefix_hash` 與上輪一致”。
 - 9 個**有狀態** run 複驗 `verify 11/11`（albumdemo / gcdemo 保留為 v1.5/v1.6 歷史快照，走相容路徑；其餘用 v1.8 重跑）；`strict350` 第 1 輪即停、無 `state.json`，不計入 verify。
 - **審閱修訂（2026-12-29 二審）**：`R_t` 以 `R_TAIL_EST=0` 顯式計入 `sent_now/plan_fold/Guard`（接工具後須改 real 估算）；視覺摘要 / probe 若走真實視覺模型，是獨立請求，圖片位元組與 usage 單記 `events.vision` / `state.totals.vision_*`，不混入主對話 cap；金絲雀查詢輪錯開埋點輪（T110/T310，重新生成 `tasks.jsonl` 與 `canary.json`，`tasks_sha256=e043393038d92a11…`）。
@@ -314,7 +316,7 @@ T123 釋出檢索（156/160，掃 50 行）、T124 告警最近（124/160，掃 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 快照（舊單表 `album.tsv`）：表 120 行，熱區 64 / 冷 32 / purged 24；檢索同上；T125 原圖回看（56 tokens）、T127 已 GC 的 `img-1` 走錶轉述（120/200 tokens）；狀態卡 0 條 `att://`；最大 sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7：3 類分割槽（釋出 50 / 值班 45 / 告警 25）；T121 目錄 99/120、T122 類內 159/160（掃 45 行）、T123 類內 156/160（掃 50 行）、T124 類內列表 124/160、T125 全庫 141/160（分佈 3 類）；T126 回看 `img-97` |
 
-`tests_p0.py`：**64 條全過**（v1.1 原有的卡預算 / 優先順序 / 對賬 / 標定門檻與滾動視窗 / 快取欄位 5 種對映 /
+`tests_p0.py`：**74 條全過**（v1.1 原有的卡預算 / 優先順序 / 對賬 / 標定門檻與滾動視窗 / 快取欄位 5 種對映 /
 升級硬頂 / 佈局與 AB 連續性 / 回查上限與 untrusted 標記 / 摺疊水位 / 經濟學門禁，+ v1.2 的錨定 5 條 /
 恢復 4 條 / 分詞器 3 條 / 冷 probe 資料 1 條 / v1.8 provider 6 條 / R_t 與視覺獨立賬 5 條）。
 `tests_cli.py`：8 條全過（含 `cli verify` 現在 13 條檢查；金絲雀已在卡內時不重複注入 1 條）。

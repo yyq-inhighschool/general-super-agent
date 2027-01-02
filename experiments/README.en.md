@@ -8,7 +8,7 @@ Corresponding protocol: [../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TUR
 |---|---|
 | `gen_tasks.py` | Generates 1000 turns of a single long-running project task (server migration ledger) + 5 canaries + query turns, deterministic and reproducible |
 | `harness.py` | Minimal egress governance: A prefix frozen / B append-only / C at the tail + economics gate + real usage reconciliation + cold-log recall + degradation ladder + resume + budget ceiling (pre-turn gate) |
-| `tests_p0.py` | Deterministic unit tests for P0 / v1.1.1 details / provider mapping (**64 cases**, no API calls) |
+| `tests_p0.py` | Deterministic unit tests for P0 / v1.1.1 details / provider mapping (**74 cases**, no API calls) |
 | `cli.py` | **First CLI entry (`gsa run/status/verify/export/import`)**, see below |
 | `tests_cli.py` | Deterministic unit tests for the CLI (8 cases, all mock) |
 | `gen_image_tasks.py` | Generates image-scenario tasks (single image 9 turns + image set 5 turns) + three sample images (`data/images/`), separate from the 1000-turn main task set |
@@ -18,6 +18,8 @@ Corresponding protocol: [../docs/THOUSAND_TURN_PROTOCOL.md](../docs/THOUSAND_TUR
 | `tests_image_album.py` | Deterministic unit tests for v1.5 album (**9 cases**, all mock; creates 100–120 images in a temp directory on the fly) |
 | `tests_image_table.py` | Deterministic unit tests for v1.6/v1.7/v1.8 bounded album + partitioned semantic table + archive mode (**12 cases**, all mock; hot-zone/original GC, table paraphrase, re-upload restore, resume/migration, journal compaction, verify catching tampering, archive not deleting originals) |
 | `tests_image_cats.py` | Deterministic unit tests for v1.7 album category partitions (**10 cases**, all mock; category rules, partitions+index, category index block, per-category search/list recent, distribution hint, many-category truncation, v1.6 migration, verify catching tampering, export/import) |
+| `tests_quota.py` | Deterministic unit tests for the quota gate (**13 cases**, no API calls; no unit mixing, unknown quota → reject, Credits computed from the price table, explicit pass via `--limit`) |
+| `tests_foldsum.py` | Deterministic unit tests for fold summarisation `--fold-summarize` (**8 cases**, no API calls; missing-key warning once, single batched call, no send when `sent ≤ target`, explicit rejection of non-OpenAI protocols, 1-based numbering contract) |
 | `data/image_tasks.jsonl` | Image scenario 9 turns: 2 image uploads (including 1 duplicate upload of the same image) + 2 original detail reads (`image_probe`) + text turns |
 | `data/image_set_tasks.jsonl` | Image set scenario 5 turns: 1 turn uploading 3 images at once (`set-1`) + 2 original detail reads (`image_probe`) + text turns |
 | `data/images/` | Three sample images (img1 monitor dashboard / img2 release ticket / img3 on-call rota), sha256 matches the summary ledger |
@@ -266,7 +268,7 @@ T123 release search (156/160, scans 50 rows), T124 alert recent (124/160, scans 
 - **album originals archivable**: `--album-purge-mode archive` (default `delete`): old images beyond `--album-keep-blobs` are moved from `images/blobs/` to
   `images/archive/` (not deleted); table rows still `purged` (not in original cache); `image_probe` can read the archive (`source=original`); `export` packs archive;
   `verify` in archive mode checks archive files on disk.
-- unit tests: `tests_p0` 64 cases (added OpenAI/Anthropic payload, vision block, usage normalisation, cache MISSING assertions); `tests_image_table` 12 cases;
+- unit tests: `tests_p0` 74 cases (added OpenAI/Anthropic payload, vision block, usage normalisation, cache MISSING assertions); `tests_image_table` 12 cases;
   `tests_cli` resume case adds the assertion "after restore, first turn `ab_continuity=extend`, `prefix_hash` same as previous turn".
 - 9 **stateful** runs re-verified `verify 11/11` (albumdemo / gcdemo kept as v1.5/v1.6 historical snapshots, compatibility path; the rest rerun with v1.8); `strict350` stops at turn 1, no `state.json`, not counted in verify.
 - **review revision (2026-12-29 second review)**: `R_t` explicitly counted as `R_TAIL_EST=0` in `sent_now/plan_fold/Guard` (must become a real estimate once tools are attached); vision summaries / probes, if using a real vision model, are independent requests, image bytes and usage recorded separately in `events.vision` / `state.totals.vision_*`, not mixed into the main-conversation cap; canary query turns staggered from implant turns (T110/T310, regenerated `tasks.jsonl` and `canary.json`, `tasks_sha256=e043393038d92a11…`).
@@ -314,7 +316,7 @@ T123 release search (156/160, scans 50 rows), T124 alert recent (124/160, scans 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 snapshot (old single table `album.tsv`): table 120 rows, hot 64 / cold 32 / purged 24; searches same as above; T125 original look-back (56 tokens), T127 GC'd `img-1` goes through table paraphrase (120/200 tokens); state card 0 `att://`; max sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7: 3 category partitions (release 50 / on-call 45 / alert 25); T121 index 99/120, T122 in-category 159/160 (scan 45 rows), T123 in-category 156/160 (scan 50 rows), T124 in-category list 124/160, T125 whole library 141/160 (3 categories in distribution); T126 look-back `img-97` |
 
-`tests_p0.py`: **64 all pass** (v1.1's original card budget / priority / reconciliation / calibration threshold and rolling window / 5 cached field mappings /
+`tests_p0.py`: **74 all pass** (v1.1's original card budget / priority / reconciliation / calibration threshold and rolling window / 5 cached field mappings /
 escalation hard ceiling / layout and AB continuity / recall cap and untrusted marking / fold watermarks / economics gate, + v1.2's 5 anchoring /
 4 recovery / 3 tokenizer / 1 cold probe data / 6 v1.8 provider / 5 R_t and vision separate ledger).
 `tests_cli.py`: 8 all pass (including `cli verify` now 13 checks; 1 case canary in card not re-injected).

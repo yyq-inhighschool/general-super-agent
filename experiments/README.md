@@ -8,7 +8,7 @@
 |---|---|
 | `gen_tasks.py` | 生成 1000 轮单一长期项目任务（服务器迁移台账）+ 5 条金丝雀 + 查询轮次，确定性可复现 |
 | `harness.py` | 最小出口治理：A 前缀冻结 / B 只追加 / C 在尾部 + 经济学门禁 + 真实 usage 对账 + 冷日志回查 + 降级阶梯 + 断点续跑 + 预算上限（轮前闸） |
-| `tests_p0.py` | P0 / v1.1.1 细目 / provider 映射的确定性单测（**64 条**，不调 API） |
+| `tests_p0.py` | P0 / v1.1.1 细目 / provider 映射的确定性单测（**74 条**，不调 API） |
 | `cli.py` | **第一版 CLI 入口（`gsa run/status/verify/export/import`）**，见下节 |
 | `tests_cli.py` | CLI 的确定性单测（8 条，全 mock） |
 | `gen_image_tasks.py` | 生成图片场景任务（单图 9 轮 + 图片集 5 轮）+ 三张示意图（`data/images/`），与 1000 轮主任务集分开 |
@@ -18,6 +18,8 @@
 | `tests_image_album.py` | v1.5 图片库的确定性单测（**9 条**，全 mock；临时目录里现造 100–120 张图） |
 | `tests_image_table.py` | v1.6/v1.7/v1.8 图库有界 + 分区语义表 + 归档模式的确定性单测（**12 条**，全 mock；热区/原图 GC、表转述、重传补回、续跑/迁移、journal 压实、verify 抓篡改、archive 不删原图） |
 | `tests_image_cats.py` | v1.7 图库分类分区的确定性单测（**10 条**，全 mock；分类规则、分区+索引、分类目录块、按类检索/列最近、分布提示、多分类截断、v1.6 迁移、verify 抓篡改、导出导入） |
+| `tests_quota.py` | 额度闸门的确定性单测（**13 条**，不调 API；单位不混算、额度未知即拒、按价目表实算 Credits、`--limit` 显式放行） |
+| `tests_foldsum.py` | 折叠摘要 `--fold-summarize` 的确定性单测（**8 条**，不调 API；无 key 告警一次、批量一次调用、`sent ≤ target` 不发、非 OpenAI 协议显式拒绝、1-based 编号契约） |
 | `data/image_tasks.jsonl` | 图片场景 9 轮：2 次传图（含 1 次同图重复上传）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/image_set_tasks.jsonl` | 图片集场景 5 轮：1 轮一次传 3 张（`set-1`）+ 2 次原图细读（`image_probe`）+ 文本轮 |
 | `data/images/` | 三张示意图（img1 监控面板 / img2 发布单 / img3 值班表），sha256 与摘要账本对应 |
@@ -266,7 +268,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 - **图库原图可归档**：`--album-purge-mode archive`（默认 `delete`）：超出 `--album-keep-blobs` 的旧图从 `images/blobs/` 移到
   `images/archive/`（不删）；表行仍标 `purged`（不在原图缓存）；`image_probe` 能读归档（`source=original`）；`export` 打包 archive；
   `verify` 在 archive 模式查归档文件在盘。
-- 单测：`tests_p0` 64 条（新增 OpenAI/Anthropic payload、vision block、usage 归一、cache MISSING 断言）；`tests_image_table` 12 条；
+- 单测：`tests_p0` 74 条（新增 OpenAI/Anthropic payload、vision block、usage 归一、cache MISSING 断言）；`tests_image_table` 12 条；
   `tests_cli` 续跑用例加断言“恢复后首轮 `ab_continuity=extend`、`prefix_hash` 与上轮一致”。
 - 9 个**有状态** run 复验 `verify 11/11`（albumdemo / gcdemo 保留为 v1.5/v1.6 历史快照，走兼容路径；其余用 v1.8 重跑）；`strict350` 第 1 轮即停、无 `state.json`，不计入 verify。
 - **审阅修订（2026-12-29 二审）**：`R_t` 以 `R_TAIL_EST=0` 显式计入 `sent_now/plan_fold/Guard`（接工具后须改 real 估算）；视觉摘要 / probe 若走真实视觉模型，是独立请求，图片字节与 usage 单记 `events.vision` / `state.totals.vision_*`，不混入主对话 cap；金丝雀查询轮错开埋点轮（T110/T310，重新生成 `tasks.jsonl` 与 `canary.json`，`tasks_sha256=e043393038d92a11…`）。
@@ -314,7 +316,7 @@ T123 发布检索（156/160，扫 50 行）、T124 告警最近（124/160，扫 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 快照（旧单表 `album.tsv`）：表 120 行，热区 64 / 冷 32 / purged 24；检索同上；T125 原图回看（56 tokens）、T127 已 GC 的 `img-1` 走表转述（120/200 tokens）；状态卡 0 条 `att://`；最大 sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7：3 类分区（发布 50 / 值班 45 / 告警 25）；T121 目录 99/120、T122 类内 159/160（扫 45 行）、T123 类内 156/160（扫 50 行）、T124 类内列表 124/160、T125 全库 141/160（分布 3 类）；T126 回看 `img-97` |
 
-`tests_p0.py`：**64 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
+`tests_p0.py`：**74 条全过**（v1.1 原有的卡预算 / 优先级 / 对账 / 标定门槛与滚动窗口 / 缓存字段 5 种映射 /
 升级硬顶 / 布局与 AB 连续性 / 回查上限与 untrusted 标记 / 折叠水位 / 经济学门禁，+ v1.2 的锚定 5 条 /
 恢复 4 条 / 分词器 3 条 / 冷 probe 数据 1 条 / v1.8 provider 6 条 / R_t 与视觉独立账 5 条）。
 `tests_cli.py`：8 条全过（含 `cli verify` 现在 13 条检查；金丝雀已在卡内时不重复注入 1 条）。

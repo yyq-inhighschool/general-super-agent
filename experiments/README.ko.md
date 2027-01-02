@@ -8,7 +8,7 @@
 |---|---|
 | `gen_tasks.py` | 1000턴 단일 장기 프로젝트 작업(서버 마이그레이션 대장) + 카나리아 5개 + 조회 턴을 결정적·재현 가능하게 생성 |
 | `harness.py` | 최소 출구 관리: A 프리픽스 동결 / B 추가만 / C를 꼬리 + 경제 게이트 + 실제 usage 대조 + 콜드 로그 회고 + 강등 계단 + 중단점 재개 + 예산 상한(턴 전 게이트) |
-| `tests_p0.py` | P0 / v1.1.1 세부 / provider 매핑의 결정적 단위 테스트(**64조**, API 호출 없음) |
+| `tests_p0.py` | P0 / v1.1.1 세부 / provider 매핑의 결정적 단위 테스트(**74조**, API 호출 없음) |
 | `cli.py` | **제1판 CLI 진입점(`gsa run/status/verify/export/import`)**, 아래 절 참조 |
 | `tests_cli.py` | CLI의 결정적 단위 테스트(8조, 모두 mock) |
 | `gen_image_tasks.py` | 이미지 시나리오 작업(단일 이미지 9턴 + 이미지 세트 5턴) + 3장의 모식도(`data/images/`) 생성, 1000턴 주 작업 세트와 분리 |
@@ -18,6 +18,8 @@
 | `tests_image_album.py` | v1.5 이미지 앨범의 결정적 단위 테스트(**9조**, 모두 mock; 임시 디렉터리에 100–120장 즉석 생성) |
 | `tests_image_table.py` | v1.6/v1.7/v1.8 앨범 유계 + 파티션 의미 표 + 아카이브 모드의 결정적 단위 테스트(**12조**, 모두 mock; 핫 영역/원본 GC, 표 전달, 재전송 복구, 재개/이행, journal 압축, verify 변조 탐지, archive 원본 미삭제) |
 | `tests_image_cats.py` | v1.7 앨범 분류 파티션의 결정적 단위 테스트(**10조**, 모두 mock; 분류 규칙, 파티션+인덱스, 분류 목록 블록, 분류별 검색/최근 나열, 분포 힌트, 다중 분류 절단, v1.6 이행, verify 변조 탐지, 내보내기/가져오기) |
+| `tests_quota.py` | 쿼터 게이트의 결정적 단위 테스트(**13조**, API 호출 없음; 단위 혼산 없음, 쿼터 미상이면 거부, 가격표로 Credits 실산, `--limit`으로 명시적 통과) |
+| `tests_foldsum.py` | 접기 요약 `--fold-summarize`의 결정적 단위 테스트(**8조**, API 호출 없음; 키 없음 경고 1회, 배치 1회 호출, `sent ≤ target`이면 미발송, 비 OpenAI 프로토콜 명시적 거부, 1-based 번호 계약) |
 | `data/image_tasks.jsonl` | 이미지 시나리오 9턴: 이미지 전송 2회(같은 이미지 중복 전송 1회 포함) + 원본 정독 2회(`image_probe`) + 텍스트 턴 |
 | `data/image_set_tasks.jsonl` | 이미지 세트 시나리오 5턴: 1턴에 3장 동시 전송(`set-1`) + 원본 정독 2회(`image_probe`) + 텍스트 턴 |
 | `data/images/` | 모식도 3장(img1 모니터링 패널 / img2 릴리스 전표 / img3 당직표), sha256과 요약 대장 대응 |
@@ -266,7 +268,7 @@ T123 릴리스 검색(156/160, 50행 스캔), T124 알림 최근(124/160, 25행 
 - **앨범 원본 아카이브 가능**: `--album-purge-mode archive`(기본 `delete`): `--album-keep-blobs`를 넘은 오래된 이미지를 `images/blobs/`에서
   `images/archive/`로 이동(삭제 안 함); 표 행은 `purged` 유지(원본 캐시 밖); `image_probe`가 아카이브 읽기 가능(`source=original`); `export`가 archive 패키징;
   `verify`는 archive 모드에서 아카이브 파일 디스크 존재 확인.
-- 단위 테스트: `tests_p0` 64조(OpenAI/Anthropic payload, vision block, usage 정규화, cache MISSING 단언 추가); `tests_image_table` 12조;
+- 단위 테스트: `tests_p0` 74조(OpenAI/Anthropic payload, vision block, usage 정규화, cache MISSING 단언 추가); `tests_image_table` 12조;
   `tests_cli` 재개 케이스에 「복구 후 첫 턴 `ab_continuity=extend`, `prefix_hash`가 전 턴과 일치」 단언 추가.
 - 상태가 있는 run 9개 재검증 `verify 11/11`(albumdemo / gcdemo는 v1.5/v1.6 역사 스냅샷으로 보존, 호환 경로; 나머지는 v1.8로 재실행); `strict350`은 제1턴 즉시 정지, `state.json` 없음, verify 미포함.
 - **리뷰 개정(2026-12-29 2차 리뷰)**: `R_t`를 `R_TAIL_EST=0`으로 명시적으로 `sent_now/plan_fold/Guard`에 계상(도구 연결 후 실제 추정으로 변경 필수); 시각 요약 / probe가 실제 시각 모델을 통하면 독립 요청으로 이미지 바이트와 usage를 별도 기록 `events.vision` / `state.totals.vision_*`, 메인 대화 cap에 안 섞음; 카나리아 조회 턴을 심기 턴에서 어긋나게(T110/T310, `tasks.jsonl`과 `canary.json` 재생성, `tasks_sha256=e043393038d92a11…`).
@@ -314,7 +316,7 @@ T123 릴리스 검색(156/160, 50행 스캔), T124 알림 최근(124/160, 25행 
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | v1.6 스냅샷(구 단일 표 `album.tsv`): 표 120행, 핫 64 / 콜드 32 / purged 24; 검색 동일; T125 원본 회고(56 tokens), T127 GC 완료 `img-1`은 표 전달(120/200 tokens); 카드 `att://` 0조; 최대 sent 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7: 3분류 파티션(릴리스 50 / 당직 45 / 알림 25); T121 목록 99/120, T122 분류 내 159/160(45행 스캔), T123 분류 내 156/160(50행 스캔), T124 분류 내 목록 124/160, T125 전체 141/160(분포 3분류); T126 `img-97` 회고 |
 
-`tests_p0.py`: **64조 모두 통과**(v1.1 기존 카드 예산 / 우선순위 / 대조 / 보정 임계값과 롤링 창 / 캐시 필드 5종 매핑 /
+`tests_p0.py`: **74조 모두 통과**(v1.1 기존 카드 예산 / 우선순위 / 대조 / 보정 임계값과 롤링 창 / 캐시 필드 5종 매핑 /
 승격 하드톱 / layout과 AB 연속성 / 회고 상한과 untrusted 표시 / 접기 수위 / 경제 게이트, + v1.2 고정 5조 /
 복구 4조 / 토크나이저 3조 / 콜드 probe 데이터 1조 / v1.8 provider 6조 / R_t와 시각 독립 장부 5조).
 `tests_cli.py`: 8조 모두 통과(`cli verify` 13조 검사 포함; 카나리아가 이미 카드 내면 재주입 안 함 1조).

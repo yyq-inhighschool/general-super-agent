@@ -109,7 +109,7 @@ def test_key_present_parses_and_fold_line_uses_fact():
     H.RUN_PROVIDER = "openai"
     os.environ["OPENAI_API_KEY"] = "sk-test"
     try:
-        fake = _FakeRequests(content="0. 决定：预算定 800\n1. 理由：上轮超了\n")
+        fake = _FakeRequests(content="1. 决定：预算定 800\n2. 理由：上轮超了\n")
         with _fake_requests(fake):
             msgs = [
                 {"role": "user", "text": "决定把预算定在 800 这件事今天定了", "turn": 1},
@@ -120,7 +120,7 @@ def test_key_present_parses_and_fold_line_uses_fact():
         assert len(fake.calls) == 1, fake.calls       # 一次批量，不是逐条
         assert fake.calls[0]["url"] == "https://api.openai.com/v1/chat/completions", fake.calls[0]["url"]
         assert fake.calls[0]["headers"]["Authorization"] == "Bearer sk-test"
-        assert "0. " in fake.calls[0]["json"]["messages"][0]["content"][0]["text"]
+        assert "1. " in fake.calls[0]["json"]["messages"][0]["content"][0]["text"]
         l1 = H.fold_line(msgs[0], "p")
         assert l1 == "T1: 决定：预算定 800（冷t1）", l1
         assert "截" not in l1
@@ -164,10 +164,11 @@ def test_plan_fold_calls_prefold_when_over_target():
     assert out[3] >= 1, out[3]          # folds >= 1
 
 
-def test_newest_short_history_KNOWN_GAP():
-    """已知残留口子：direction=newest 且历史 ≤ keep_recent → 折不动，但仍发了调用。
+def test_newest_short_history_skips_call():
+    """direction=newest 且历史 ≤ keep_recent → 一条不折，**也不该发摘要调用**。
 
-    修掉这个口子时，把这里的 == 1 改成 == 0 即可（断言即规格）。
+    原先是口子（折不动却白发一次）；已按核审建议补
+    `and not (direction == "newest" and len(hist) <= keep_recent)`，断言即规格。
     """
     _reset()
     H.FOLD_SUMMARIZE = "model"
@@ -182,7 +183,7 @@ def test_newest_short_history_KNOWN_GAP():
     finally:
         H.prefold_summarize, H._summarize_batch = old, old_b
     assert out[3] == 0, out[3]          # 一条都没折
-    assert len(calls) == 1, calls       # 但摘要调用已经发出去了
+    assert len(calls) == 0, calls       # 修好后：不发调用（原先是 1）
 
 
 def test_http_error_swallowed_returns_empty():
@@ -202,12 +203,12 @@ def test_http_error_swallowed_returns_empty():
         os.environ.pop("OPENAI_API_KEY", None)
 
 
-def test_anthropic_provider_KNOWN_GAP():
-    """已知残留口子：anthropic 走的是同一段 OpenAI Chat Completions 代码。
+def test_anthropic_provider_refused():
+    """anthropic 走 Messages API，本实现只发 OpenAI Chat Completions → **显式拒绝**。
 
-    断言的是**现状**：URL 打到 api.anthropic.com/chat/completions、头是 Bearer
-    （真实 anthropic 会 404 → 异常吞掉 → {} → 截 32 字，静默失效）。
-    修掉后把这里改成断言 Messages API（/v1/messages + x-api-key）。
+    原先是静默失效（打到 /chat/completions → 404 → 吞成 {} → 悄悄截 32 字）；
+    现在**不发任何请求**、打一条 ❌ 告警、返回 {}，让「摘要没生效」可见。
+    （补 Messages API 支持是另一件事，不在本测试范围。）
     """
     _reset()
     H.FOLD_SUMMARIZE = "model"
@@ -216,20 +217,19 @@ def test_anthropic_provider_KNOWN_GAP():
     try:
         fake = _FakeRequests(content="1. 事实")
         with _fake_requests(fake):
-            H._summarize_batch(["没有编号的一条原文"])
-        c = fake.calls[0]
-        assert c["url"] == "https://api.anthropic.com/chat/completions", c["url"]
-        assert c["headers"]["Authorization"] == "Bearer ak-test", c["headers"]
+            got = H._summarize_batch(["没有编号的一条原文"])
+        assert got == {}, got              # 拒绝 → {} → fold_line 回落截 32 字
+        assert fake.calls == [], fake.calls  # **一次请求都不发**（原先是打到 anthropic 端点）
     finally:
         os.environ.pop("ANTHROPIC_API_KEY", None)
 
 
-def test_one_based_model_reply_KNOWN_GAP():
-    """已知残留口子：prompt 里的序号是 **0 起**，模型若按 1 起回，事实**错位一格**。
+def test_one_based_model_reply():
+    """提示词与解析统一成 **1-based**（按人类/模型的自然编号习惯）。
 
-    现状：`1. 事实甲` 被写到第 2 条上，`2.` 越界被丢 —— 不报错、只是错配。
-    修法二选一：prompt 改成 1 起并同步解析；或解析时校验行数/首尾号。
-    修掉后把这里的断言改成「按 0 起回则全对、按 1 起回要报错」。
+    原先 prompt 给 `0.` 起头、模型按习惯从 `1.` 回 → 整体错位一格、最后一条越界被丢；
+    现在 prompt 明确「严格原样回显编号（从 1 开始，不要重新编号）」，解析取 i-1。
+    `1. 事实甲` → texts[0]、`2. 事实乙` → texts[1]，两条都对。
     """
     _reset()
     H.FOLD_SUMMARIZE = "model"
@@ -239,7 +239,8 @@ def test_one_based_model_reply_KNOWN_GAP():
         with _fake_requests(fake):
             texts = ["甲" * 10, "乙" * 10]
             got = H._summarize_batch(texts)
-        assert got == {H._fold_digest(texts[1]): "事实甲"}, got
+        assert got == {H._fold_digest(texts[0]): "事实甲",
+                       H._fold_digest(texts[1]): "事实乙"}, got
     finally:
         os.environ.pop("OPENAI_API_KEY", None)
 

@@ -548,12 +548,28 @@ def _summarize_batch(texts, provider=None):
     换成真实对话的决定/理由/关系就留不住（《机制评估》问题 2）。
     逐条调太慢（几百条 × 0.5s），所以批量。
     """
+    global _SUM_WARNED          # 告警只打一次，必须在任何使用之前声明
     if not texts:
         return {}
-    key, base, model = provider_env(provider or RUN_PROVIDER)
+    prov = provider or RUN_PROVIDER
+    # anthropic 走 Messages API（x-api-key + anthropic-version + /messages），
+    # 而这里发的是 OpenAI Chat Completions（/chat/completions + Bearer）。
+    # 原先打过去会 404、被 except 吞成 {}，**悄悄退化回截 32 字** ——
+    # 正是「参数挂上 ≠ 生效」那类静默失效，必须炸出来而不是降级。
+    if prov == "anthropic" or prov not in OPENAI_COMPAT and prov != "openai":
+        if not _SUM_WARNED:
+            _SUM_WARNED = True
+            import sys as _sys
+            print(f"[gsa] ❌ --fold-summarize=model 不支持 provider={prov}："
+                  f"本实现只发 OpenAI Chat Completions，{prov} 走的是别的协议。"
+                  f"本 run 回落「截 32 字」—— 摘要功能未生效，请改用 "
+                  f"openai 兼容端点，或等补上该协议的实现。",
+                  file=_sys.stderr)
+        return {}
+    key, base, model = provider_env(prov)
     if not key:
         # ❗ 静默回落是本轮核审点名的问题：model 模式下"看起来开了、其实没生效"。
-        global _SUM_WARNED
+        # global 已在函数顶部声明（Python 要求先声明后使用，否则 SyntaxError）。
         if not _SUM_WARNED:
             _SUM_WARNED = True
             import sys as _sys
@@ -562,11 +578,14 @@ def _summarize_batch(texts, provider=None):
                   f"若你以为在用模型摘要，这是静默失效，请先检查端点/密钥。",
                   file=_sys.stderr)
         return {}
-    idx = list(range(len(texts)))
-    lines = [f"{i}. {t}" for i, t in zip(idx, texts)]
+    # 编号从 **1** 开始（人类与模型的自然习惯），解析也按 1-based 取 i-1。
+    # 原先提示词给 0. 起头、模型按习惯从 1. 回 → 整体错位一格，
+    # 最后一条因越界被静默丢掉（问题在提示词与解析的约定，不在模型）。
+    lines = [f"{i}. {t}" for i, t in zip(range(1, len(texts) + 1), texts)]
     prompt = (
         "把下面每条对话历史压成**一句事实**，保留「谁、什么、决定、理由、数字、时间」，"
-        "不超过 40 字。只输出 `序号. 事实`，每行一条，不要解释。\n\n"
+        "不超过 40 字。**严格原样回显每行开头的编号**（从 1 开始，不要重新编号），"
+        "只输出 `序号. 事实`，每行一条，不要解释。\n\n"
         + "\n".join(lines)
     )
     import requests
@@ -583,7 +602,7 @@ def _summarize_batch(texts, provider=None):
     for line in content.splitlines():
         m = re.match(r"\s*(\d+)\.\s*(.+)", line)
         if m:
-            i = int(m.group(1))
+            i = int(m.group(1)) - 1      # 提示词 1-based → 数组下标
             if 0 <= i < len(texts):
                 out[_fold_digest(texts[i])] = m.group(2).strip()[:80]
     return out
@@ -1563,6 +1582,10 @@ def plan_fold(history, card, prefix_est, D, target, seed_turns, card_cap, r_est=
     # 判据与下面的 sent 计算同式；此时 card2 还是旧卡，估的是「现在会不会超」。
     if FOLD_SUMMARIZE == "model" and (
         prefix_est + est(render_b(hist)) + est(render_card(card2)) + est(D) + r_est > target
+        # direction=newest 且历史 ≤ keep_recent 时，下面 while 的第一句就会 break
+        # （只剩最近 keep_recent 条、不再折），一条都不折却已经把摘要调用发出去了。
+        # 补这一条：那种情形下不发，省一次白花的 API 调用。
+        and not (direction == "newest" and len(hist) <= keep_recent)
     ):
         prefold_summarize(hist)
     while hist:

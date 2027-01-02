@@ -8,7 +8,7 @@ Protocole correspondant : [../docs/THOUSAND_TURN_PROTOCOL.fr.md](../docs/THOUSAN
 |---|---|
 | `gen_tasks.py` | Génère 1000 tours de tâches d'un seul projet long terme (registre de migration de serveurs) + 5 canaris + tours de requête, déterministe et reproductible |
 | `harness.py` | Gouvernance minimale de sortie : gel du préfixe A / B en ajout seul / C en queue + porte économique + réconciliation de l'usage réel + rappel du journal froid + échelle de dégradation + reprise après coupure + plafond budgétaire (vanne pré-tour) |
-| `tests_p0.py` | Tests unitaires déterministes P0 / détails v1.1.1 / mapping provider (**64 tests**, sans appel API) |
+| `tests_p0.py` | Tests unitaires déterministes P0 / détails v1.1.1 / mapping provider (**74 tests**, sans appel API) |
 | `cli.py` | **Première version de l'entrée CLI (`gsa run/status/verify/export/import`)**, voir section suivante |
 | `tests_cli.py` | Tests unitaires déterministes du CLI (8 tests, tout en mock) |
 | `gen_image_tasks.py` | Génère les tâches de scénario image (9 tours image unique + 5 tours ensemble d'images) + trois images schématiques (`data/images/`), séparées du jeu principal de 1000 tours |
@@ -18,6 +18,8 @@ Protocole correspondant : [../docs/THOUSAND_TURN_PROTOCOL.fr.md](../docs/THOUSAN
 | `tests_image_album.py` | Tests unitaires déterministes de la galerie d'images v1.5 (**9 tests**, tout en mock ; 100–120 images créées à la volée dans un répertoire temporaire) |
 | `tests_image_table.py` | Tests unitaires déterministes v1.6/v1.7/v1.8 galerie bornée + table sémantique partitionnée + mode archive (**12 tests**, tout en mock ; zone chaude/GC des originaux, transcription par table, récupération par réenvoi, reprise/migration, compactage du journal, verify détecte les altérations, archive ne supprime pas l'original) |
 | `tests_image_cats.py` | Tests unitaires déterministes de la partition par catégories v1.7 (**10 tests**, tout en mock ; règles de catégorie, partition+index, bloc catalogue, recherche par catégorie/lister les récents, indication de distribution, troncature multi-catégories, migration v1.6, verify détecte les altérations, export/import) |
+| `tests_quota.py` | Tests unitaires déterministes de la porte de quota (**13 tests**, sans appel API ; pas de mélange d'unités, quota inconnu → refus, crédits calculés selon la grille tarifaire, passage explicite via `--limit`) |
+| `tests_foldsum.py` | Tests unitaires déterministes du résumé plié `--fold-summarize` (**8 tests**, sans appel API ; alerte clé manquante une seule fois, un seul appel groupé, pas d'envoi si `sent ≤ target`, refus explicite des protocoles non OpenAI, contrat de numérotation 1-based) |
 | `data/image_tasks.jsonl` | Scénario image 9 tours : 2 envois d'image (dont 1 renvoi de la même image) + 2 lectures fines d'original (`image_probe`) + tours texte |
 | `data/image_set_tasks.jsonl` | Scénario ensemble d'images 5 tours : 1 tour avec 3 images à la fois (`set-1`) + 2 lectures fines d'original (`image_probe`) + tours texte |
 | `data/images/` | Trois images schématiques (img1 panneau de supervision / img2 bon de publication / img3 tableau de garde), sha256 en correspondance avec le registre des résumés |
@@ -266,7 +268,7 @@ T123 recherche publication (156/160, balaie 50 lignes), T124 récents alerte (12
 - **Les originaux de la galerie peuvent être archivés** : `--album-purge-mode archive` (défaut `delete`) : les vieilles images au-delà de `--album-keep-blobs` sont déplacées de `images/blobs/` vers
   `images/archive/` (sans suppression) ; la ligne de table reste marquée `purged` (hors cache d'originaux) ; `image_probe` peut lire l'archive (`source=original`) ; `export` empaquette archive ;
   `verify` en mode archive vérifie la présence des fichiers d'archive sur disque.
-- Tests unitaires : `tests_p0` 61 (ajout payload OpenAI/Anthropic, bloc vision, normalisation usage, assertion cache MISSING) ; `tests_image_table` 12 ;
+- Tests unitaires : `tests_p0` 74 (ajout payload OpenAI/Anthropic, bloc vision, normalisation usage, assertion cache MISSING) ; `tests_image_table` 12 ;
   `tests_cli` cas de reprise avec assertion « après restauration, premier tour `ab_continuity=extend`, `prefix_hash` identique au tour précédent ».
 - 9 runs **avec état** revérifiés `verify 11/11` (albumdemo / gcdemo conservés comme instantanés historiques v1.5/v1.6, chemin compatible ; les autres réexécutés en v1.8) ; `strict350` s'arrête au tour 1, sans `state.json`, non compté dans verify.
 - **Révision de relecture (2026-12-29, deuxième relecture)** : `R_t` entre explicitement dans `sent_now/plan_fold/Guard` avec `R_TAIL_EST=0` (à remplacer par une estimation réelle après branchement des outils) ; si le résumé visuel / probe passe par un vrai modèle visuel, c'est une requête indépendante, octets d'image et usage comptés à part dans `events.vision` / `state.totals.vision_*`, hors du cap du dialogue principal ; les tours de requête canari sont décalés des tours d'implantation (T110/T310, régénération de `tasks.jsonl` et `canary.json`, `tasks_sha256=e043393038d92a11…`).
@@ -314,7 +316,7 @@ T123 recherche publication (156/160, balaie 50 lignes), T124 récents alerte (12
 | gcdemo | 127 | 800 | 244 / 37 | 89 / 37 | 0 | instantané v1.6 (ancienne table unique `album.tsv`) : table 120 lignes, zone chaude 64 / froid 32 / purged 24 ; recherches idem ; T125 consultation original (56 tokens), T127 `img-1` déjà GC par transcription de table (120/200 tokens) ; carte 0 `att://` ; sent max 714/727 |
 | catsdemo | 127 | 800 | 246 / 38 | 88 / 38 | 0 | v1.7 : 3 partitions (publication 50 / garde 45 / alerte 25) ; T121 catalogue 99/120, T122 intra-classe 159/160 (balaie 45 lignes), T123 intra-classe 156/160 (balaie 50 lignes), T124 liste intra-classe 124/160, T125 globale 141/160 (distribution 3 classes) ; T126 consultation `img-97` |
 
-`tests_p0.py` : **64 tous passés** (budget de carte / priorité / réconciliation / seuil de calibrage et fenêtre glissante / 5 mappings de champ cache /
+`tests_p0.py` : **74 tous passés** (budget de carte / priorité / réconciliation / seuil de calibrage et fenêtre glissante / 5 mappings de champ cache /
 plafond dur de montée / disposition et continuité AB / plafond de rappel et marquage untrusted / niveau de pliage / porte économique, + v1.2 ancrage 5 /
 récupération 4 / tokenizer 3 / données probe froid 1 / v1.8 provider 6 / R_t et compte visuel indépendant 5).
 `tests_cli.py` : 8 tous passés (dont `cli verify` 13 contrôles maintenant ; 1 test canari déjà dans la carte non réinjecté).
