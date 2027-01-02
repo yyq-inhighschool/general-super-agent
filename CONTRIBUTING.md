@@ -90,7 +90,10 @@ PYTHONPATH=. python3 tests_foldsum.py     # 11
 cd ../tests-fork && ./run.sh               # 21 + 30
 
 # 插件自测
-cd ../dsh-plugin && node test.mjs && node verify.mjs   # 7/7 + 6/6
+cd ../dsh-plugin
+node test.mjs     # 7/7（自包含，干净克隆也能跑）
+node verify.mjs   # 工作区 6/6；**干净克隆会打 SKIP** —— 它要 DSH 运行时的
+                  # @deepseek-ai/*（仓库不带），缺依赖时 exit 0 并说明原因，不是失败
 ```
 
 **跑真 API 前必须过闸门**（会锁号）：
