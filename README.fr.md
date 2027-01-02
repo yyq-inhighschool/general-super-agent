@@ -35,6 +35,7 @@ Côté utilisateur, il n'y a qu'une session continue ; en interne, chaque requê
 | Comment l'expérience des mille tours est vérifiée, ce que chaque version a changé (annexe A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.fr.md](docs/THOUSAND_TURN_PROTOCOL.fr.md) |
 | Harnais exécutable, tests unitaires, runs de démonstration, paramètres | [experiments/](experiments/) |
 | Adaptateurs de benchmark externe (LongMemEval, 1500 questions de référence face à billion-context) | [benchmarks/](benchmarks/) |
+| **Guide contributeur (à faire / à éviter / comment lancer)** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | La ligne images (résumé / ensemble d'images / album / partitions par catégorie) | la section « Où sont passées vos images ? » ci-dessous + protocole A.10–A.14 |
 | Commentaires de relecture point par point et réponses (2026-12-29) | [docs/REVIEW-2026-12-29.fr.md](docs/REVIEW-2026-12-29.fr.md) |
 | Plan de validation pré-enregistré real50 (cas externe, trois bras, seuils) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.fr.md) |

@@ -35,6 +35,7 @@
 | 千轮实验怎么验、每个版本改了什么（附录 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.md) |
 | 可运行的 harness、单测、演示 run、参数 | [experiments/](experiments/) |
 | 外部基准适配器（LongMemEval，对标 billion-context 的 1500 题） | [benchmarks/](benchmarks/) |
+| **接手指南（能做什么 / 别碰什么 / 怎么跑）** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 图片这条线（摘要 / 图片集 / 图库 / 分类分区） | 本文件「你的图片去了哪里？」一节 + 协议 A.10–A.14 |
 | 逐条审阅意见与回应（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.md) |
 | real50 预注册验证方案（外部参考案例、三组对照、通过门槛） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.md) |

@@ -35,6 +35,7 @@
 | 千ターン実験の検証方法・各バージョンの変更（付録 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.ja.md](docs/THOUSAND_TURN_PROTOCOL.ja.md) |
 | 実行可能な harness・単体テスト・デモ run・パラメータ | [experiments/](experiments/) |
 | 外部ベンチマーク用アダプタ（LongMemEval、billion-context 対抗の 1500 問） | [benchmarks/](benchmarks/) |
+| **受け引き継ぎガイド（できること / 触らないこと / 実行方法）** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 画像の線（要約 / 画像セット / アルバム / 分類パーティション） | 下の「画像はどこへ行った？」節 + プロトコル A.10–A.14 |
 | レビューコメントと逐条回答（2026-12-29） | [docs/REVIEW-2026-12-29.ja.md](docs/REVIEW-2026-12-29.ja.md) |
 | real50 事前登録検証プラン（外部参考事例・三群比較・合格基準） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ja.md) |

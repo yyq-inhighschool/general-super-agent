@@ -35,6 +35,7 @@ Externally, the user sees one continuous session; internally, every request sent
 | How the thousand-turn experiment is verified, what each version changed (Appendix A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.en.md) |
 | The runnable harness, unit tests, demo runs, parameters | [experiments/](experiments/) |
 | External benchmark adapter (LongMemEval, the 1500-question set benchmarked against billion-context) | [benchmarks/](benchmarks/) |
+| **Contributor guide (what to do / avoid / how to run)** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | The image line (summary / image set / album / category partitions) | the "Where did your images go?" section below + protocol A.10–A.14 |
 | Point-by-point review comments and responses (2026-12-29) | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.en.md) |
 | real50 pre-registered validation plan (external reference, three arms, pass gates) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.en.md) |

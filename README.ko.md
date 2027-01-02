@@ -35,6 +35,7 @@
 | 천 턴 실험 검증 방법·버전별 변경(부록 A.1–A.15) | [docs/THOUSAND_TURN_PROTOCOL.ko.md](docs/THOUSAND_TURN_PROTOCOL.ko.md) |
 | 실행 가능한 harness·단위 테스트·데모 run·파라미터 | [experiments/](experiments/) |
 | 외부 벤치마크 어댑터(LongMemEval, billion-context 대비 1500문항) | [benchmarks/](benchmarks/) |
+| **기여 가이드 (할 일 / 피할 일 / 실행 방법)** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 이미지 라인(요약 / 이미지 세트 / 앨범 / 분류 파티션) | 아래 "이미지는 어디로 갔나?" 절 + 프로토콜 A.10–A.14 |
 | 리뷰 코멘트와 조목별 응답(2026-12-29) | [docs/REVIEW-2026-12-29.ko.md](docs/REVIEW-2026-12-29.ko.md) |
 | real50 사전등록 검증 계획(외부 참고 사례·세 비교군·통과 기준) | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.ko.md) |

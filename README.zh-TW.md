@@ -35,6 +35,7 @@
 | 千輪實驗怎麼驗、每個版本改了什麼（附錄 A.1–A.15） | [docs/THOUSAND_TURN_PROTOCOL.md](docs/THOUSAND_TURN_PROTOCOL.zh-TW.md) |
 | 可執行的 harness、單測、演示 run、引數 | [experiments/](experiments/) |
 | 外部基準適配器（LongMemEval，對標 billion-context 的 1500 題） | [benchmarks/](benchmarks/) |
+| **接手指南（能做什麼 / 別碰什麼 / 怎麼跑）** | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | 圖片這條線（摘要 / 圖片集 / 相簿 / 分類分區） | 本檔案「你的圖片去了哪裡？」一節 + 協議 A.10–A.14 |
 | 逐條審閱意見與回應（2026-12-29） | [docs/REVIEW-2026-12-29.md](docs/REVIEW-2026-12-29.zh-TW.md) |
 | real50 預註冊驗證方案（外部參考案例、三組對照、通過門檻） | [docs/REAL50_PREREG.md](docs/REAL50_PREREG.zh-TW.md) |
