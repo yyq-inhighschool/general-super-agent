@@ -16,9 +16,26 @@
  * `/root/projects/.dsh/.credentials.yaml` —— 不是替身、不是 env。
  * key 的值全程不打印、不进断言文案。
  */
-import apply, { createGsaAdapter, ROUTE, resolvedProfiles } from "./index.js";
-import { Context, Service } from "@deepseek-ai/cordis";
-import { LocalCredentialProvider } from "@deepseek-ai/dsh-credentials-local";
+// 依赖在 **DSH 运行时**里（@deepseek-ai/*），仓库本身不带 ——
+// 干净克隆下会 ERR_MODULE_NOT_FOUND。原先是静态 import，直接崩栈，
+// 看起来像脚本坏了；实际只是「这个环境没有 DSH 运行时」。
+// 改为动态加载：缺依赖 → 打明确的 SKIP 并 exit 0，不冒充通过也不冒充失败。
+let apply, createGsaAdapter, ROUTE, resolvedProfiles, Context, Service, LocalCredentialProvider;
+try {
+  ({ default: apply, createGsaAdapter, ROUTE, resolvedProfiles } = await import("./index.js"));
+  ({ Context, Service } = await import("@deepseek-ai/cordis"));
+  ({ LocalCredentialProvider } = await import("@deepseek-ai/dsh-credentials-local"));
+} catch (e) {
+  if (e && (e.code === "ERR_MODULE_NOT_FOUND" || /Cannot find package/.test(String(e.message)))) {
+    const missing = String(e.message).match(/Cannot find package '([^']+)'/);
+    console.log("SKIP: 需要 DSH 运行时依赖"
+      + (missing ? `（缺 ${missing[1]}）` : "")
+      + " —— 本仓库不带 @deepseek-ai/*，干净克隆里跑不了。");
+    console.log("      这不是失败：在装有 DSH 的机器上（或工作区）再跑一次即可。");
+    process.exit(0);
+  }
+  throw e;
+}
 
 const CRED_REF = "XIAOMI_TOKEN_PLAN_CN_API_KEY";
 const CRED_FILE = "/root/projects/.dsh/.credentials.yaml";
