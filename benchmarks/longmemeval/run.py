@@ -34,6 +34,16 @@ DATA = os.path.join(HERE, "data", "longmemeval_oracle.json")
 
 
 def load(n=None):
+    """读数据集。缺失时报带下载指引的错 —— data/*.json 被 gitignore（15MB），
+    干净克隆里一定没有，裸 FileNotFoundError 会让接手的人以为是代码坏了。"""
+    if not os.path.exists(DATA):
+        raise SystemExit(
+            f"数据集缺失：{DATA}\n"
+            f"  它被 gitignore（15MB），需自行下载：\n"
+            f"  curl -sSL -o data/longmemeval_oracle.json \\\n"
+            f"    'https://hf-mirror.com/datasets/xiaowu0162/longmemeval-cleaned/"
+            f"resolve/main/longmemeval_oracle.json'\n"
+            f"  （HuggingFace 直连不通，用 hf-mirror；详见本目录 README.md）")
     d = json.load(open(DATA, encoding="utf-8"))
     return d[:n] if n else d
 
