@@ -223,7 +223,7 @@ otherwise                                    → below_gate  (do not compact)
 - State card hard cap `min(cap·0.35, compactable space / 2)`, floor 80 tokens; the canary is never trimmed; the rest is filled in priority order `open blockers > paths/ids/numbers > recent changes > narrative`.
 - "Pre-send estimate" and "post-send truth" are split: `sent_tokens` is a local estimate, and `api_prompt_tokens` plus deviation from the API are recorded separately; `calib.max_ratio` adaptively tightens `limit` from the max deviation ratio in the recent window.
 
-> Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 153 unit tests (9 suites) and `verify` passing on 34 of the 35 stateful runs (the 1 FAIL is a historical T10 defect in `real200_lazy`, which the check caught correctly) (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
+> Status: the layout, compaction and Guard above are implemented in `experiments/harness.py` and pinned by 156 unit tests (9 suites) and `verify` passing on 34 of the 35 stateful runs (the 1 FAIL is a historical T10 defect in `real200_lazy`, which the check caught correctly) (`strict350` stops at turn 1 with no `state.json` and is not counted in verify). The `R_t` tool tail is a stub in the minimal harness (no real tools are called); `src/` (adapters, background summarisation, sub-agents) has not started — contract §11 is the plan.
 ### 3.4 Built-in compaction is not free: GSA manages the compaction spike
 
 Treating host built-in compaction as zero-cost truncation is wrong. A real compaction usually **feeds 100k–200k tokens of old history to a model in one shot to produce a summary**; the call itself is expensive and has three hard costs:
@@ -273,7 +273,7 @@ Information on adjacent implementations comes from their public docs and author-
 
 **Boundaries that must be stated**
 
-- GSA is still a Phase 0 harness (mock pass + 153 unit tests across 9 suites) **with `dsh-plugin/` already wired in and passing end-to-end for real**; for real API data see "Current measured status"; "stable, recoverable, portable" above are existing mechanisms and design goals, not real-world results.
+- GSA is still a Phase 0 harness (mock pass + 156 unit tests across 9 suites) **with `dsh-plugin/` already wired in and passing end-to-end for real**; for real API data see "Current measured status"; "stable, recoverable, portable" above are existing mechanisms and design goals, not real-world results.
 - live-compact's forced spill and refusal to switch on verification failure, and weave's transactional replacement with deterministic audit, also recover state; GSA's difference lies in outer-ring governance, not in being the only one able to recover.
 - billion-context also covers 20+ clients; the difference is integration method and compaction trigger, not breadth of coverage, and GSA's cross-host adapters are not built yet.
 - Images are currently the clearest differentiator, but no public information is available for the other three; do not infer that they lack it.
@@ -505,7 +505,7 @@ fix   quota_guard.py: an unknown quota is always rejected, an explicit --limit i
 - If that is what you want: a solution backed by numbers — wait for real50 and the golden set.
 
 **It is not a product you can install and use right now**
-- What it actually is: only the Phase 0 minimal experiment harness (`experiments/`, mock-mode pipeline, 9 suites / 153 unit tests; **`dsh-plugin/` is already wired into DSH and really runs**) + a CLI with five commands (`run / status / verify / export / import`); `src/` has not started, `R_t` is a stub.
+- What it actually is: only the Phase 0 minimal experiment harness (`experiments/`, mock-mode pipeline, 9 suites / 156 unit tests; **`dsh-plugin/` is already wired into DSH and really runs**) + a CLI with five commands (`run / status / verify / export / import`); `src/` has not started, `R_t` is a stub.
 - If that is what you want: a production-ready shell does not exist yet — that is Phase 1–3.
 
 **Four self-checks to see if it is written for you:**
@@ -544,7 +544,7 @@ fix   quota_guard.py: an unknown quota is always rejected, an explicit --limit i
 **Phase 0 progress (2026-12-29, harness v1.8)**
 
 - **Scale run**: under mock, `experiments/` ran 10 / 50 / 1000 turns plus 5 image scenarios (9 / 5 / 126 / 127 / 127 turns).
-- **Tests**: 9 test suites with **153** unit tests all pass (`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10, `tests_quota` 13, `tests_foldsum` 8).
+- **Tests**: 9 test suites with **156** unit tests all pass (`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10, `tests_quota` 13, `tests_foldsum` 8).
 - **Snapshots**: `runs/` holds **28 directories**, of which **24 stateful runs pass `cli verify`, 23 of them at 13/13** (the only FAIL is `real200_lazy`'s historical T10, correctly caught by the check); `strict350` stops at turn 1 and has **no `state.json`, so it is not counted in verify**.
 - **verify scope**: of the 13 checks (14 in lazy mode), #7 (real-provider `cached_tokens` not MISSING) passes vacuously under mock, as do #10/11 on image-less runs and #5 on runs with no `rebuild` turn (see `experiments/README.md`). **N/N does not mean every check was substantively triggered on that run.**
 - **Ablation snapshot**: `experiments/runs_ablation/t1000_norecall` is kept separately (verify 13/13, not mixed into the `runs/` main list).
@@ -697,7 +697,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 
 **Implementation progress**
 - Boundary: the code is currently only the harness and CLI in `experiments/`; `src/` adapters, background summarisation, sub-agent protocol and golden set have not started; the tool tail `R_t` is a stub (`R_TAIL_EST=0`); `prefix_hash` hashes only SYSTEM + the tool table, not yet `model_profile` / `adapter_version`, so changing model does not trigger `prefix_changed`.
-- **The state card is a regex truncation, not a summary**: `fold_line` extracts "id XXX" patterns and, when it finds none, **truncates the original to its first 32 characters**. On highly regular **synthetic ledgers** of the `gen_tasks.py` kind ("id / path / port / numbers") this works; on real conversation — decisions, reasons, constraints, relationships — **a 32-character truncation cannot retain usable facts**. And all 153 unit tests plus the 1000 turns rest on **the same task generator** — **the evidence base for memory validity is far narrower than those numbers suggest**.
+- **The state card is a regex truncation, not a summary**: `fold_line` extracts "id XXX" patterns and, when it finds none, **truncates the original to its first 32 characters**. On highly regular **synthetic ledgers** of the `gen_tasks.py` kind ("id / path / port / numbers") this works; on real conversation — decisions, reasons, constraints, relationships — **a 32-character truncation cannot retain usable facts**. And all 156 unit tests plus the 1000 turns rest on **the same task generator** — **the evidence base for memory validity is far narrower than those numbers suggest**.
 - **The economics gate depends on a quantity that does not exist in reality**: `remaining = max(1, a.turns - turn)` takes the **total number of turns preset by the experiment**. Yet GSA's goal is "one session that lasts a lifetime" — **real use has no known end point, so this gate cannot be computed in production**. Also `--cache-discount` default `0.1` and the measured price-list `r = 2/100 = 0.02` are not the same metric; `R_TAIL_EST = 0` means the tool tail is still a stub, and once it is wired in the budget chain has to be recomputed.
 - How it is handled now: contract §11 / §12 keep plan and status separate; `verify` only checks ledger consistency of existing runs, not feature completeness.
 
@@ -721,7 +721,7 @@ Uploading all three together merges them into image set `set-1` (see `runs/setde
 - **No wrong prefix**: a mismatched `prefix_hash` stops at once (`prefix_changed`), never using a new prefix as if it were the old cache.
 - **A crash loses only the current turn**: write order is `cold → events → original-image delete/move → state.json` (the `album` table is flushed first; the atomic replacement of `state.json` is the commit point); on startup `recover()` drops uncommitted rows and `.tmp` leftovers, keeps `guard_ok=false` block-audit events, aligns `cold.jsonl` with `totals.folds` and uncommitted `album/` partition rows (rebuilding the index), logs to `recovery.jsonl`, and the state remains the last fully committed turn.
 - **First turn after restart does not blow the cache**: `state.json` keeps `last_ab` and `prefix_hash`; after restart the same frozen A is rebuilt, the first request is `A+B+D+C`, an extension of the previous `A+B` (`ab_continuity=extend`), so the whole history is not re-sent at full price. If the System Prompt / tool table changed on restart → `prefix_changed` stop, rather than silently switching prefix. `prefix_hash` does not include the model yet, so switching models does not stop automatically and requires an explicit handover. The export/import/resume case in `tests_cli.py` asserts this.
-- **Self-check is re-runnable**: `cli verify` 13 checks (14 in lazy mode) + 153 unit tests; `export` a snapshot before a real long run so it can be rolled back.
+- **Self-check is re-runnable**: `cli verify` 13 checks (14 in lazy mode) + 156 unit tests; `export` a snapshot before a real long run so it can be rolled back.
 - **Still missing**: a pre-start `doctor` self-check, runtime watchdogs, disk-corruption redundancy; these are for later — for now "stop + snapshot + verify" is the fallback.
 
 **Known bug snapshot (does not block real50, numbered in ascending order; per item see [`experiments/README.md`](experiments/README.en.md) Known Bugs 1–13):**
