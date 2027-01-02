@@ -73,6 +73,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { defineTool } from "@deepseek-ai/dsh-tools";
+import { gsaFork } from "./gsaFork.js";
 
 /**
  * 显式开关的持久状态（§9.1「点就生效」的最小实现）。
@@ -310,6 +311,49 @@ export default function apply(ctx) {
         },
       }));
       logger?.info?.("gsa-egress: registered tool gsa_switch");
+
+      // ── gsa_fork：按「第 N 轮结束」分叉当前会话（§9 插件级轻量实现）──
+      // 走 ctx.remote.session.fork（controller 层），**不走 store 层的 data.fork** ——
+      // 后者绕过 allowMigration 检查、workspace.attachSession、meta 归一化。
+      ctx.tools.register(defineTool({
+        name: "gsa_fork",
+        description:
+          "把当前会话按「第 N 轮结束」分叉出一个新会话（只读继承，不回写源）。"
+          + "只接受**已闭合**的轮：会先在源会话事件里找该轮的 `turn/end`，"
+          + "轮未闭合、seq 不连续、或源会话需要迁移时直接拒绝，**不会**调用 fork。"
+          + "继承区间是**闭区间** `[0..atSeq]`；显式传 allowMigration=false，"
+          + "因此不做迁移、子前缀与父逐字节一致。"
+          + "注意：宿主对 mid-turn 切点是「接受 + 合成收尾」，而合成收尾会补出 "
+          + "`tool/result` 并改掉子会话 prompt —— 所以本工具自己卡死 turn-end，不交给宿主。",
+        parameters: {
+          turn: { type: "integer", description: "目标轮号（1-based，与 turn/start {turn:1} 对齐）。" },
+        },
+        output: {
+          schema: {
+            type: "object", additionalProperties: false,
+            properties: {
+              ok: { type: "boolean", required: true, description: "是否成功分叉。" },
+              forked: { type: "boolean", required: true, description: "是否真的产生了子会话。" },
+              childId: { type: "string", required: true, description: "子会话 id；失败为空串。" },
+              sessionId: { type: "string", required: true, description: "源会话 id（溯源）。" },
+              turn: { type: "integer", required: true, description: "请求的轮号。" },
+              atSeq: { type: "integer", required: true, description: "实际切点事件 seq（-1=未到映射阶段）。" },
+              code: { type: "string", required: true, description: "失败错误码；成功为空串。" },
+              text: { type: "string", required: true, description: "人类可读摘要与拒绝原因。" },
+            },
+          },
+          render: (_a, v) => [{ type: "text", text: v.text }],
+        },
+        execute: async (args) => {
+          // 当前会话 id：从 live initiator 拿（工具在会话内执行）
+          const agents = typeof ctx.get === "function" ? ctx.get("agents") : undefined;
+          const agent = agents && typeof agents.currentInitiator === "function"
+            ? agents.currentInitiator() : undefined;
+          const sessionId = agent && agent.session && agent.session.id;
+          return gsaFork({ ctx, sessionId, turn: args && args.turn });
+        },
+      }));
+      logger?.info?.("gsa-egress: registered tool gsa_fork");
     } catch (e) {
       logger?.warn?.(`gsa-egress: gsa_switch 工具注册失败（不影响路由）: ${String((e && e.message) || e)}`);
     }

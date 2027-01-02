@@ -5,11 +5,13 @@
   "type": "module",
   "description": "GSA 出口治理插件：注册 gsa-* provider 路由，继承 PiAiAdapter，在 stream() 里对 payload 做 A→B→D→C 重排、折叠裁剪与状态卡懒注入。协议层与映射层全部复用 @deepseek-ai/dsh-llm-pi-ai，本包只写 transform。",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./gsaFork.js": "./gsaFork.js"
   },
   "files": [
     "index.js",
     "tsLoader.js",
+    "gsaFork.js",
     "gsaTransform.js",
     "cordis.patch.yml",
     "README.md"
