@@ -324,7 +324,7 @@ Flux SSE, reprises, blocs d'outils, images et codes d'erreur sont tous **hérit�
 | **De bout en bout, en vrai** | avant transformation 1430t → **244t réellement envoyés (pliage −83%)**, le modèle a **reproduit mot pour mot** le pointeur d'injection paresseuse |
 | Installation dans DSH | `fiberPhase: active` |
 
-**Limites connues (honnêtes)** : le pliage ne s'applique que quand « le segment n'a pas de rôle `tool` » (règle conservatrice R1) ; le `recall` du journal froid n'est pas branché, les détails sont irrécupérables après pliage ; `profiles` est en dur, `cordis.patch.yml` n'est pas branché ; `auth` est un talon — **le routage OAuth n'est pas disponible**.
+**Limites connues (honnêtes)** : le pliage ne coupe qu'aux frontières de paires complètes `tool_call` ↔ `tool`, avec vérification bidirectionnelle des orphelins (R1), et son texte fixe n'entre jamais dans le préfixe gelé A (R3) ; le `recall` du journal froid n'est pas branché, les résultats d'outils pliés ne peuvent être que relancés ; `profiles` est en dur, `cordis.patch.yml` n'est pas branché ; `auth` est un talon — **le routage OAuth n'est pas disponible**.
 
 ---
 

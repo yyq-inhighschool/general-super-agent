@@ -324,7 +324,7 @@ SSE streaming, retries, tool blocks, images and error codes are all **inherited*
 | **End-to-end real run** | 1430t before transformation → **244t actually sent (−83% folded)**, and the model **repeated verbatim** the lazy-injection pointer |
 | DSH install | `fiberPhase: active` |
 
-**Known boundaries (honest)**: folding only takes effect when there is no `tool` role inside the segment (conservative rule R1); cold-log `recall` is not wired up, so details cannot be fetched back after folding; `profiles` are hard-coded and not wired to `cordis.patch.yml`; `auth` is a stub — **the OAuth route is unavailable**.
+**Known boundaries (honest)**: folding cuts only at complete `tool_call` ↔ `tool` pair boundaries with two-way orphan checks (R1), and its fixed notice never enters the frozen prefix A (R3); cold-log `recall` is not wired up, so folded tool results can only be re-run per the notice; `profiles` are hard-coded and not wired to `cordis.patch.yml`; `auth` is a stub — **the OAuth route is unavailable**.
 
 ---
 

@@ -61,8 +61,9 @@
  *      没接 Config 服务；正式版应从 cordis.patch.yml 的 providers 读。
  *   B2 OAuth 登录流（`registerPiAiFlows`）没接 —— 本插件不注册 login 流程，
  *      apiKeyEnv 路由不受影响。
- *   B3 折叠只在"段内无 tool 角色"时生效（gsaTransform R1）。
- *   B4 冷日志 recall 没接 —— 折叠后细节取不回，只能靠模型"答未随附"。
+ *   B3 折叠按完整 tool 配对边界切、双向校验无孤儿（gsaTransform R1）；
+ *      折叠说明固定文案且锚点不落进冻结前缀 A，避免打穿 warm cache（R3）。
+ *   B4 冷日志 recall 没接 —— 折叠后细节取不回，只能靠模型重跑或"答未随附"。
  */
 import { PiAiAdapter } from "@deepseek-ai/dsh-llm-pi-ai";
 import { LlmError, resolveImageAttachmentAccess } from "@deepseek-ai/dsh-llm";
