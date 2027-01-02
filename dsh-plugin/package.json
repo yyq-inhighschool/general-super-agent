@@ -14,7 +14,9 @@
     "gsaFork.js",
     "gsaTransform.js",
     "cordis.patch.yml",
-    "README.md"
+    "test.mjs",
+    "verify.mjs",
+    "e2e.mjs"
   ],
   "dsh": {
     "bundle": {
