@@ -1,0 +1,17 @@
+{
+  "name": "gsa-b-profile",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@local/gsa-egress": "file:/root/projects/GSA-repo/dsh-plugin"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-headless",
+        "@local/gsa-egress"
+      ]
+    }
+  }
+}

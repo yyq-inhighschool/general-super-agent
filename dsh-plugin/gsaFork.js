@@ -89,7 +89,7 @@ export function findTurnEndSeq(events, turn) {
  * @returns {Promise<object>} 工具输出
  */
 export async function gsaFork({ ctx, sessionId, turn }) {
-  if (!sessionId) return { ok: false, code: "E_NO_SESSION", forked: false, childId: "",
+  if (!sessionId) return { ok: false, code: "E_NO_SESSION", forked: false, childId: "", sessionId,
     turn: turn ?? 0, atSeq: -1, text: "拿不到当前会话 id，无法分叉。" };
 
   // ── 读源会话事件（sessionQuery.observeSession，commands.ts:247 同款）──
@@ -97,30 +97,42 @@ export async function gsaFork({ ctx, sessionId, turn }) {
   try {
     const q = typeof ctx.get === "function" ? ctx.get("sessionQuery") : undefined;
     if (!q || typeof q.observeSession !== "function") {
-      return { ok: false, code: "E_NO_SESSION_QUERY", forked: false, childId: "",
+      return { ok: false, code: "E_NO_SESSION_QUERY", forked: false, childId: "", sessionId,
         turn, atSeq: -1, text: "ctx.sessionQuery 不可用，读不到源会话事件。" };
     }
     observation = await q.observeSession(sessionId);
   } catch (e) {
-    return { ok: false, code: "E_OBSERVE_FAILED", forked: false, childId: "",
+    return { ok: false, code: "E_OBSERVE_FAILED", forked: false, childId: "", sessionId,
       turn, atSeq: -1, text: `读取源会话失败：${humanize(e)}` };
   }
 
   const events = observation.events ?? [];
   const mapped = findTurnEndSeq(events, turn);
   if (!mapped.ok) {
-    return { ok: false, code: "E_BAD_BOUNDARY", forked: false, childId: "",
+    return { ok: false, code: "E_BAD_BOUNDARY", forked: false, childId: "", sessionId,
       turn, atSeq: -1, text: mapped.reason };
   }
 
   // ── 走 controller 的 Remote（不走 store 层）──
   try {
-    const remote = ctx.remote && ctx.remote.session;
-    if (!remote || typeof remote.fork !== "function") {
-      return { ok: false, code: "E_NO_REMOTE", forked: false, childId: "",
-        turn, atSeq: mapped.seq, text: "ctx.remote.session.fork 不可用。" };
+    // 取 controller 有两条路，**都不能裸读 ctx.remote**：
+    //   裸读会抛「cannot get property "remote" without inject」（打桩 ctx 看不出来，
+    //   隔离实例真跑才炸 —— B 路径两轮各抓到一次）。
+    //   ① ctx.get('sessionController') —— 服务本体，`@Remote('fork')` 标注的就是它
+    //   ② ctx.remote.session —— 生成的 Remote 命名空间（要 inject，拿不到就跳过）
+    let forkFn;
+    const ctl = typeof ctx.get === "function" ? ctx.get("sessionController") : undefined;
+    if (ctl && typeof ctl.fork === "function") forkFn = ctl.fork.bind(ctl);
+    else {
+      let ns;
+      try { ns = ctx.remote && ctx.remote.session; } catch { ns = undefined; }
+      if (ns && typeof ns.fork === "function") forkFn = ns.fork.bind(ns);
     }
-    const value = await remote.fork({
+    if (!forkFn) {
+      return { ok: false, code: "E_NO_REMOTE", forked: false, childId: "", sessionId,
+        turn, atSeq: mapped.seq, text: "拿不到 sessionController.fork / ctx.remote.session.fork。" };
+    }
+    const value = await forkFn({
       sessionId,
       atSeq: mapped.seq,
       allowMigration: false,     // 恒 false：要「子前缀与父逐字节一致」就不能让它静默迁移
@@ -128,7 +140,7 @@ export async function gsaFork({ ctx, sessionId, turn }) {
     });
     const childId = value && value.sessionId;
     if (!childId) {
-      return { ok: false, code: "E_NO_CHILD", forked: false, childId: "",
+      return { ok: false, code: "E_NO_CHILD", forked: false, childId: "", sessionId,
         turn, atSeq: mapped.seq, text: "fork 调用返回但没有 sessionId。" };
     }
     return {
@@ -139,7 +151,7 @@ export async function gsaFork({ ctx, sessionId, turn }) {
         + `继承 [0..${mapped.seq}]，未做迁移（allowMigration=false），子前缀与父逐字节一致。`,
     };
   } catch (e) {
-    return { ok: false, code: "E_FORK_FAILED", forked: false, childId: "",
+    return { ok: false, code: "E_FORK_FAILED", forked: false, childId: "", sessionId,
       turn, atSeq: mapped.seq, text: `分叉失败：${humanize(e)}` };
   }
 }

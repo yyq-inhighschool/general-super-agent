@@ -269,9 +269,13 @@ export default function apply(ctx) {
 
   // ── 显式开关工具（§9.1「点就生效」）────────────────────────
   // 不带参数 = 查询；带 on = 切换。写状态文件，stream() 下一轮读到即生效。
-  if (ctx.tools && typeof ctx.tools.register === "function") {
+  // 用 ctx.get('tools') 而不是 ctx.tools —— 裸读服务属性在真 Cordis 上下文里会抛
+  // 「cannot get property "tools" without inject」。打桩 ctx 看不出来，
+  // 隔离实例首启才炸（B 路径第一轮就抓到）。
+  const toolsSvc = typeof ctx.get === "function" ? ctx.get("tools") : undefined;
+  if (toolsSvc && typeof toolsSvc.register === "function") {
     try {
-      ctx.tools.register(defineTool({
+      toolsSvc.register(defineTool({
         name: "gsa_switch",
         description:
           "查询或切换 GSA 出口治理开关（§9.1 显式开关）。不带参数=查询当前状态；"
@@ -315,7 +319,7 @@ export default function apply(ctx) {
       // ── gsa_fork：按「第 N 轮结束」分叉当前会话（§9 插件级轻量实现）──
       // 走 ctx.remote.session.fork（controller 层），**不走 store 层的 data.fork** ——
       // 后者绕过 allowMigration 检查、workspace.attachSession、meta 归一化。
-      ctx.tools.register(defineTool({
+      toolsSvc.register(defineTool({
         name: "gsa_fork",
         description:
           "把当前会话按「第 N 轮结束」分叉出一个新会话（只读继承，不回写源）。"

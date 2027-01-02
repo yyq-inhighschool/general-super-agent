@@ -18,6 +18,11 @@ import argparse, glob, json, os, sys, collections
 
 RUNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
 # 实测系数：200 轮 539K~753K → 2,700~3,770 tok/轮，取上限加余量
+# 单位口径（2026-01-01 用户给的数，外部核审要求两套单位不混算）：
+#   月价 ¥40 / 月额度 4,000,000,000 Credits  →  **1 亿 Credits = ¥1**
+#   本文件**只认 Credits**（控制台只给 Credits / 百分比时最可靠）。
+#   ¥ 只出现在本注脚做换算，不进任何判定逻辑。
+CNY_PER_100M_CREDITS = 1.0     # 1 亿 Credits = ¥1
 TOK_PER_TURN = 4000
 # 已知免费额度（/模型）；没有的用 None 表示"未知，不拦"
 FREE_QUOTA = {

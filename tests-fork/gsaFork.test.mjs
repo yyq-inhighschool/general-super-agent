@@ -62,20 +62,17 @@ function fixture() {
 function stubCtx(events, { forkImpl } = {}) {
   const calls = [];
   const ctx = {
+    // 工具优先走 ctx.get('sessionController')（真 Cordis 里 ctx.remote 要 inject）
     get(name) {
-      if (name === "sessionQuery") {
-        return { observeSession: async () => ({ events, header: {} }) };
-      }
-      return undefined;
-    },
-    remote: {
-      session: {
+      if (name === "sessionQuery") return { observeSession: async () => ({ events, header: {} }) };
+      if (name === "sessionController") return {
         fork: async (req) => {
           calls.push(req);
           if (forkImpl) return forkImpl(req);
           return { sessionId: "session-child-0001" };
         },
-      },
+      };
+      return undefined;
     },
   };
   return { ctx, calls };
