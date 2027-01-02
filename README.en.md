@@ -43,6 +43,28 @@ Externally, the user sees one continuous session; internally, every request sent
 
 > Note: every doc under `docs/` has full translations alongside the Chinese original, made by adding a language suffix before `.md` (e.g. `V1_CONTRACT.en.md`, `.zh-TW.md`, `.fr.md`, `.ja.md`, `.ko.md`); this file links to the `.en.md` ones. This file is a full translation of `README.md`; if the two ever disagree, the Chinese original wins.
 
+<details>
+<summary>On this page</summary>
+
+- [Align on a few terms first](#align-on-a-few-terms-first)
+- [1. Why it is needed](#1-why-it-is-needed)
+- [2. Why "General"](#2-why-general)
+- [3. Core architecture (at a glance)](#3-core-architecture-at-a-glance)
+- [Export, restore, and crash resume: what you can actually take with you](#export-restore-and-crash-resume-what-you-can-actually-take-with-you)
+- [4. Five core principles](#4-five-core-principles)
+- [Current measured status (2026-01-01, all real API)](#current-measured-status-2026-01-01-all-real-api)
+- [5. What it is not](#5-what-it-is-not)
+- [6. Roadmap](#6-roadmap)
+- [Where did your images go?](#where-did-your-images-go)
+- [7. Known boundaries (honest declaration)](#7-known-boundaries-honest-declaration)
+- [8. Design manifesto](#8-design-manifesto)
+- [9. Explicit switch, temporary GSA and error prompts (design, not implemented)](#9-explicit-switch-temporary-gsa-and-error-prompts-design-not-implemented)
+- [10. FAQ](#10-faq)
+- [License](#license)
+- [Closing words](#closing-words)
+
+</details>
+
 ---
 
 ## Align on a few terms first
@@ -459,14 +481,14 @@ Origin: ran Bailian's `glm-5.4` 1M free quota up to 113%; the overage had no pay
 | [`README缺口清单-给WorkBuddy.md`](provenance/2026-01-01-README缺口清单-给WorkBuddy.md) | list of this README's gaps and contradictions |
 
 **Network reachability (affects reproduction)**:
-```
+```text
 CN reachable        DeepSeek · Tongyi/DashScope · Zhipu · Kimi · Doubao · Baichuan · StepFun · MiniMax · MiMo
 Abroad reachable    Anthropic · OpenRouter · Groq · Together
 Abroad unreachable  OpenAI · Google Gemini · Mistral · HuggingFace (worse still when EdgeVPN is down)
 ```
 
 **Quota incidents (two, both caused by the AI overrunning)**:
-```
+```text
 #1    planning missed 326K of history → glm-5.4 ran to 1,125,922/1,000,000 (113%) → judged unpaid → all models locked out
 #2    the gate reported "quota unknown → allow" yet execution proceeded → deepseek-v4.1 had no free quota, 846K burned through the user's top-up ¥1 → locked out again
 fix   quota_guard.py: an unknown quota is always rejected, an explicit --limit is required; see the "gate before you run" paragraph above

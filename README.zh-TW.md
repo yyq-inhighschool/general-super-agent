@@ -43,6 +43,28 @@
 
 > 註：`docs/` 下 6 份文件與 `experiments/README.md` 均另有全文翻譯，檔名在 `.md` 前加語言後綴（如 `V1_CONTRACT.en.md`、`.zh-TW.md`、`.fr.md`、`.ja.md`、`.ko.md`）；各語言 README 的連結指向對應語言版本。
 
+<details>
+<summary>本文目錄</summary>
+
+- [先對齊幾個詞](#先對齊幾個詞)
+- [1. 為什麼需要它](#1-為什麼需要它)
+- [2. 為什麼叫 General](#2-為什麼叫-general)
+- [3. 核心架構（一眼版）](#3-核心架構一眼版)
+- [匯出、還原與崩潰續跑：真正能帶走的東西](#匯出還原與崩潰續跑真正能帶走的東西)
+- [4. 五個核心原則](#4-五個核心原則)
+- [目前實測狀態（2026-01-01，全部真 API）](#目前實測狀態2026-01-01全部真-api)
+- [5. 它不是什麼](#5-它不是什麼)
+- [6. Roadmap](#6-roadmap)
+- [你的圖片去了哪裡？](#你的圖片去了哪裡)
+- [7. 已知邊界（誠實宣告）](#7-已知邊界誠實宣告)
+- [8. 設計宣言](#8-設計宣言)
+- [9. 顯式開關、臨時 GSA 與出錯提示（設計，尚未實現）](#9-顯式開關臨時-gsa-與出錯提示設計尚未實現)
+- [10. 常見追問（FAQ）](#10-常見追問faq)
+- [License](#license)
+- [寫在最後](#寫在最後)
+
+</details>
+
 ---
 
 ## 先對齊幾個詞
@@ -459,14 +481,14 @@ python3 cli.py verify --run runs/real50-restored
 | [`README缺口清单-给WorkBuddy.md`](provenance/2026-01-01-README缺口清单-给WorkBuddy.md) | 本 README 的缺口與矛盾清單 |
 
 **網路可達性（影響復現）**：
-```
+```text
 國內通  DeepSeek · 通義/DashScope · 智譜 · Kimi · 豆包 · 百川 · 階躍 · MiniMax · MiMo
 國外通  Anthropic · OpenRouter · Groq · Together
 國外不通 OpenAI · Google Gemini · Mistral · HuggingFace（另：EdgeVPN 故障時更差）
 ```
 
 **額度事故（兩次，均為 AI 跑超）**：
-```
+```text
 第 1 次  排計畫漏算歷史 326K → glm-5.4 跑到 1,125,922/1,000,000（113%）→ 判欠費 → 全模型鎖死
 第 2 次  閘門報「額度未知→放行」仍執行 → deepseek-v4.1 無免費額度，846K 燒穿使用者補的 ¥1 → 再鎖死
 修復    quota_guard.py：額度未知一律拒絕，需顯式 --limit；見 §上方「跑之前的閘門」
