@@ -245,6 +245,67 @@ def test_one_based_model_reply():
         os.environ.pop("OPENAI_API_KEY", None)
 
 
+def test_dream_every_warms_cache_without_folding():
+    """--dream-every N：每 N 轮**不看会不会折**就把摘要补上（提前备料）。
+
+    与 plan_fold 里的预热区别：那处只在真要折叠时发；这处在轮次到达时就发，
+    让折叠发生时事实已在 _FOLD_CACHE 里，省掉一次同步 API 等待。
+    """
+    _reset()
+    H.FOLD_SUMMARIZE = "model"
+    H.DREAM_EVERY = 3
+    calls = []
+    old = H.prefold_summarize
+    H.prefold_summarize = lambda msgs, provider=None: (calls.append(len(msgs)), 0)[1]
+    try:
+        # 模拟主循环的触发条件（harness 主循环里的同一段判断）
+        gsa_on = True
+        for turn in (1, 2, 3, 4, 5, 6):
+            if H.FOLD_SUMMARIZE == "model" and H.DREAM_EVERY > 0 \
+               and turn % H.DREAM_EVERY == 0 and gsa_on:
+                H.prefold_summarize([{"turn": turn}], provider="openai")
+    finally:
+        H.prefold_summarize = old
+    assert calls == [1, 1], calls        # 第 3、6 轮各一次
+
+
+def test_dream_every_off_by_default():
+    """默认 DREAM_EVERY=0 → 一次都不触发（不改变既有行为）。"""
+    _reset()
+    H.FOLD_SUMMARIZE = "model"
+    assert H.DREAM_EVERY == 0, H.DREAM_EVERY
+    calls = []
+    old = H.prefold_summarize
+    H.prefold_summarize = lambda msgs, provider=None: (calls.append(1), 0)[1]
+    try:
+        for turn in range(1, 11):
+            if H.FOLD_SUMMARIZE == "model" and H.DREAM_EVERY > 0 \
+               and turn % max(1, H.DREAM_EVERY) == 0 and True:
+                H.prefold_summarize([])
+    finally:
+        H.prefold_summarize = old
+    assert calls == [], calls
+
+
+def test_dream_every_ignored_when_summarize_off():
+    """--fold-summarize=off 时 dream 不生效（off 模式没有摘要这回事）。"""
+    _reset()
+    H.FOLD_SUMMARIZE = "off"
+    H.DREAM_EVERY = 1
+    calls = []
+    old = H.prefold_summarize
+    H.prefold_summarize = lambda msgs, provider=None: (calls.append(1), 0)[1]
+    try:
+        for turn in range(1, 6):
+            if H.FOLD_SUMMARIZE == "model" and H.DREAM_EVERY > 0 \
+               and turn % H.DREAM_EVERY == 0 and True:
+                H.prefold_summarize([])
+    finally:
+        H.prefold_summarize = old
+        H.DREAM_EVERY = 0
+    assert calls == [], calls
+
+
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     bad = 0

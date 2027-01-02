@@ -533,6 +533,7 @@ def prefold_summarize(msgs, provider=None):
 
 RUN_PROVIDER = "openai"      # 本次 run 的 provider；摘要调用必须跟它走，否则换 anthropic 就静默失效
 FOLD_SUMMARIZE = "off"     # "off"=现状（截 32 字） / "model"=正则失败时调模型摘要
+DREAM_EVERY = 0            # >0 = 每 N 轮后台蒸馏一次：主动把历史里还没摘要的批量压好
 _SUM_WARNED = False          # 「拿不到 key」只告警一次，不刷屏
 _FOLD_CACHE = {}           # sha256(text)[:16] → 一句事实
 
@@ -2058,6 +2059,11 @@ def main():
     ap.add_argument("--cap-hard-max", type=int, default=0, help="升级的全局硬顶，0=2*初始 cap")
     ap.add_argument("--calib-min-samples", type=int, default=10, help="标定生效所需真实响应样本数")
     ap.add_argument("--calib-window", type=int, default=50, help="标定滚动窗口长度")
+    ap.add_argument("--dream-every", type=int, default=0, metavar="N",
+                    help="每 N 轮后台蒸馏一次：主动把历史里还没摘要的批量压好（>0 才生效）。"
+                         "与折叠时的预热不同，这里不看会不会折，纯粹提前备料 —— "
+                         "折叠发生时事实已在缓存里，省掉一次同步 API 等待。"
+                         "只在 --fold-summarize=model 且 GSA 开关打开时有意义；0=关闭（默认）。")
     ap.add_argument("--recall-max-tokens", type=int, default=RECALL_MAX_TOKENS, help="回查片段硬上限")
     ap.add_argument("--image-summary-max-tokens", type=int, default=IMAGE_SUMMARY_MAX_TOKENS, help="每张图的文字摘要上限")
     ap.add_argument("--image-view-max-tokens", type=int, default=IMAGE_VIEW_MAX_TOKENS, help="原图细读片段上限（仅本轮）")
@@ -2132,10 +2138,11 @@ def main():
     global CARD_MODE
     CARD_MODE = a.card_mode
     st["card_mode"] = a.card_mode
-    global MAX_OUTPUT, FOLD_SUMMARIZE, RUN_PROVIDER
+    global MAX_OUTPUT, FOLD_SUMMARIZE, RUN_PROVIDER, DREAM_EVERY
     MAX_OUTPUT = a.max_output
     FOLD_SUMMARIZE = a.fold_summarize
     RUN_PROVIDER = a.provider            # 摘要调用跟本次 run 走，别硬编码 openai
+    DREAM_EVERY = max(0, int(a.dream_every))
     st["max_output"] = a.max_output
     st["fold_direction"] = a.fold_direction
     recovered = writer.recover(st)
@@ -2504,6 +2511,14 @@ def main():
 
         # §9 显式开关：off 时状态卡不进尾部 —— 这正是"每轮尾部固定未命中税"的开关
         gsa_on = (getattr(a, "gsa", "on") == "on")
+
+        # 后台蒸馏（--dream-every N）：每 N 轮主动补摘要，让缓存在**真正需要折叠之前**就热好。
+        # 与 plan_fold 里那次预热的区别：这里**不看会不会折**，纯粹提前备料 ——
+        # 折叠发生时事实已经在 _FOLD_CACHE 里，不用等一次同步的 API 调用。
+        # 只在 model 模式且开关打开时有意义（off 模式没有摘要这回事）。
+        if FOLD_SUMMARIZE == "model" and DREAM_EVERY > 0 and turn % DREAM_EVERY == 0 and gsa_on:
+            prefold_summarize(st["history"], provider=a.provider)
+
         eff_card = st["state_card"] if gsa_on else []
         sent_now = (est(prefix) + est(render_b(st["history"])) + est(render_card(eff_card))
                    + est(D_eff) + R_TAIL_EST)
