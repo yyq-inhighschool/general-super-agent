@@ -72,7 +72,7 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--fold-direction`（`oldest` 既定=最古から折る；`newest`=最新から逆に折り、prefix `[0..m]` を保つ；200 ターンの実測で両者の的中率に差なし）。
 
 **実 API を回す前のゲート**：`python3 quota_guard.py --model <モデル> --turns <N>` —— `runs/*/events.jsonl` を走査して
-モデルごとに token を累積し、既知の無料クォータと照合する；**クォータ不明は一律拒否**、明示的な `--limit` がないと通さない。
+モデルごとに token を累積し、既知の無料クォータと照合する；**クォータ不明は一律拒否**、明示的な `--limit` がないと通さない。クォータは単位つき：`tokens` のみ台帳から引け、`credits` は `--credits-per-token` がなければ拒否（token÷Credits の偽百分比は廃止）。
 
 ## CLI 入口（v0.1）
 

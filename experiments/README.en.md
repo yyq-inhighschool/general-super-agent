@@ -72,7 +72,7 @@ Parameters: `--cap`, `--margin` (0.10), `--soft-pct` (0.75), `--low-pct` (0.55),
 `--fold-direction` (`oldest` default = folds from the oldest; `newest` = folds back from the newest, keeping the prefix `[0..m]`; measured over 200 turns, no difference in hit rate between the two).
 
 **Gate before running the real API**: `python3 quota_guard.py --model <model> --turns <N>` — scans `runs/*/events.jsonl`
-to accumulate tokens per model and compare them against the known free quota; **an unknown quota is always rejected**, an explicit `--limit` is required to pass.
+to accumulate tokens per model and compare them against the known free quota; **an unknown quota is always rejected**, an explicit `--limit` is required to pass. Quotas are unit-typed: only `tokens` can be subtracted from the ledger; `credits` is refused unless `--credits-per-token` is given (no fake percentage from token/Credits any more).
 
 ## CLI entry (v0.1)
 

@@ -72,7 +72,7 @@ python3 harness.py --tasks data/tasks.jsonl --turns 50 --cap 8000 --out runs/rea
 `--fold-direction`（`oldest` 預設=從最舊摺；`newest`=從最新往回摺、保住 prefix `[0..m]`；200 輪實測兩者命中率無差異）。
 
 **跑真實 API 前的閘門**：`python3 quota_guard.py --model <模型> --turns <N>` —— 掃 `runs/*/events.jsonl`
-累積各模型 token 並與已知免費額度比對；**額度未知一律拒絕**，需顯式 `--limit` 才放行。
+累積各模型 token 並與已知免費額度比對；**額度未知一律拒絕**，需顯式 `--limit` 才放行。額度帶單位：`tokens` 才與台賬相減，`credits` 無 `--credits-per-token` 則拒絕（不再用 token 除以 Credits 印假百分比）。
 
 ## CLI 入口（v0.1）
 

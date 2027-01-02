@@ -222,7 +222,7 @@ sent >= soft 그리고 (H−L)·d·R_remaining > H·coeff → econ_gate   (이�
 - 상태 카드 하드 상한 `min(cap·0.35, 압축 가능 공간 / 2)`, 하한 80토큰; 카나리아는 절대 자르지 않는다; 나머지는 `미해결 블로커 > 경로/ID/숫자 > 최근 변경 > 서술` 순으로 채운다.
 - "보내기 전 추정"과 "보낸 후 실제"를 분리: `sent_tokens`는 로컬 추정, 따로 API가 돌려준 `api_prompt_tokens`와 편차 기록; `calib.max_ratio`는 최근 창의 최대 편차비로 `limit`을 적응적으로 조인다.
 
-> 현황: 위 레이아웃·압축·Guard는 `experiments/harness.py`에 구현되어 132개 단위 테스트(7개 스위트)와 상태가 있는 35개 run의 `verify 34개 통과`(FAIL 1개는 `real200_lazy`의 역사적 T10 결함, 검사가 정확히 잡아냄)로 고정된다(`strict350`은 1턴째 전송 중지, `state.json` 없음, verify 제외). `R_t` 도구 꼬리는 최소 harness에서 스텁(실제 도구 호출 없음); `src/`(어댑터·백그라운드 요약·서브에이전트 등)는 미착수, 계약 §11이 계획.
+> 현황: 위 레이아웃·압축·Guard는 `experiments/harness.py`에 구현되어 143개 단위 테스트(8개 스위트)와 상태가 있는 35개 run의 `verify 34개 통과`(FAIL 1개는 `real200_lazy`의 역사적 T10 결함, 검사가 정확히 잡아냄)로 고정된다(`strict350`은 1턴째 전송 중지, `state.json` 없음, verify 제외). `R_t` 도구 꼬리는 최소 harness에서 스텁(실제 도구 호출 없음); `src/`(어댑터·백그라운드 요약·서브에이전트 등)는 미착수, 계약 §11이 계획.
 ### 3.4 내장 압축은 무료가 아니다: GSA가 관리하는 것은 압축 스파이크
 
 호스트 내장 압축을 제로 비용 절단으로 보는 것은 틀렸다. 실제 압축은 보통 **10만~20만 토큰의 옛 히스토리를 한 번에 모델에 넣어 요약을 만든다**; 이 호출 자체가 비싸고 세 가지 단단한 비용이 있다:
@@ -272,7 +272,7 @@ GSA를 네이티브 압축, billion-context, live-compact, weave와 나란히 �
 
 **반드시 붙여야 할 경계**
 
-- GSA는 아직 Phase 0 하네스(mock 통과 + 7개 스위트 132개 단위 테스트), **`dsh-plugin/`이 이미 있고 엔드투엔드로 실제 실행됨**; 실제 API 데이터는 「현재 실측 상태」참조; 위의 "안정적·복구 가능·이식 가능"은 기존 메커니즘과 설계 목표이지 실제 성과가 아니다.
+- GSA는 아직 Phase 0 하네스(mock 통과 + 8개 스위트 143개 단위 테스트), **`dsh-plugin/`이 이미 있고 엔드투엔드로 실제 실행됨**; 실제 API 데이터는 「현재 실측 상태」참조; 위의 "안정적·복구 가능·이식 가능"은 기존 메커니즘과 설계 목표이지 실제 성과가 아니다.
 - live-compact의 강제 디스크 기록 및 검증 실패 시 전환 거부, weave의 트랜잭션 교체와 결정론적 감사 역시 상태를 복구할 수 있다. GSA의 차이는 바깥 고리의 통치에 있으며, "복구할 수 있는 건 GSA뿐"이 아니다.
 - billion-context 역시 20+ 클라이언트를 다룬다. 차이는 연결 방식과 압축 발동 조건이지 커버리지의 넓이가 아니며, GSA의 크로스 호스트 어댑터는 아직 없다.
 - 이미지는 현재 가장 뚜렷한 차별점이지만 나머지 셋에 대해서는 공개 정보가 없다. 상대에게 동등한 설계가 없다고 단정해서는 안 된다.
@@ -426,6 +426,7 @@ python3 cli.py verify --run runs/real50-restored
    **두 가격 구조는 같은 방향이다.**
 
 **실행 전 게이트**: `experiments/quota_guard.py` — `runs/*/events.jsonl`를 스캔해 모델별 토큰을 누적하고 알려진 무료 쿼터와 비교한다. **쿼터 미상은 일괄 거부**(명시적 `--limit`으로만 통과).
+쿼터에는 **단위**가 있다: `tokens`형(예: glm 100만)만 원장(token)에서 직접 뺄 수 있다. `credits`형(예: MiMo 40억 Credits)은 차원이 달라 `--credits-per-token`을 명시하지 않으면 거부하고, 퍼센트도 표시하지 않는다 — **token을 Credits로 나눠 퍼센트를 만드는 짓은 더 이상 하지 않는다**.
 경위: Bailian의 `glm-5.4` 무료 쿼터 100만을 113%까지 소진. 초과분에 결제 수단이 없어 → 계정 연체 판정 → 전체 모델 잠금.
 
 **제한**: lazy n=4, B1 n=3 · 단일 과제 세트 · **가격 구조 ×2**(MiMo + MiniMax, 방향 일치) · **모델 ×3**(MiMo / MiniMax / glm-5.4). 450턴에서 inline은 B1보다 **2.57배 비싸다**(미적중 83.2%는 상태 카드 꼬리에서 나옴). **OpenRouter 무료 모델은 연결됐고($0) 하지만 무료 티어가 레이트리밋(HTTP 429, 일일 요청 상한)이라 200턴을 못 버틴다. 가격 횡단 결론은 MiMo + MiniMax 두 구조에 근거한다.**
@@ -503,7 +504,7 @@ python3 cli.py verify --run runs/real50-restored
 - 그것을 원한다면: 숫자로 뒷받침되는 방안은 real50과 골든 세트를 기다려라.
 
 **지금 설치해 바로 쓰는 제품이 아니다**
-- 실제로는: Phase 0의 최소 실험 harness(`experiments/`, mock 모드로 파이프라인 통과, 7개 스위트 132개 단위 테스트; **`dsh-plugin/`은 DSH에 접속해 실제 실행**) + 5개 명령 CLI(`run / status / verify / export / import`)만; `src/` 미착수, `R_t`는 스텁.
+- 실제로는: Phase 0의 최소 실험 harness(`experiments/`, mock 모드로 파이프라인 통과, 8개 스위트 143개 단위 테스트; **`dsh-plugin/`은 DSH에 접속해 실제 실행**) + 5개 명령 CLI(`run / status / verify / export / import`)만; `src/` 미착수, `R_t`는 스텁.
 - 그것을 원한다면: 생산용 셸은 아직 없다, 이것은 Phase 1–3의 일.
 
 **네 가지 자기 점검, 이것이 당신을 위해 쓰였는지:**
@@ -542,7 +543,7 @@ python3 cli.py verify --run runs/real50-restored
 **Phase 0 진행(2026-12-29, harness v1.8)**
 
 - **실행 규모**: mock에서 `experiments/`는 10 / 50 / 1000턴, 그리고 이미지 시나리오 5종(9 / 5 / 126 / 127 / 127턴)을 실행했다.
-- **테스트**: 7개 테스트 스위트 총 **132개** 단위 테스트 전부 통과(`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10).
+- **테스트**: 8개 테스트 스위트 총 **143개** 단위 테스트 전부 통과(`tests_p0` 74, `tests_cli` 8, `tests_image` 11, `tests_image_set` 8, `tests_image_album` 9, `tests_image_table` 12, `tests_image_cats` 10, `tests_quota` 11).
 - **스냅샷**: `runs/`는 **28개 디렉터리**, 그중 **상태가 있는 24개 run의 `cli verify` 23개가 13/13**(유일한 FAIL은 `real200_lazy`의 역사적 T10, 검사가 정확히 잡아냄); `strict350`은 1턴째 전송 중지, **`state.json` 없음, verify 제외**.
 - **verify 기준**: 13조 중(lazy 모드 14), 제7조(실 provider의 `cached_tokens`가 MISSING 아님)는 mock에서 공회전 통과, 이미지 없는 run의 제10/11조, `rebuild` 턴 없는 run의 제5조도 공회전 통과(기준은 `experiments/README.ko.md`). **N/N이 각 조가 그 run에서 실질적으로 발화했음을 뜻하지 않는다.**
 - **아블레이션 스냅샷**: `experiments/runs_ablation/t1000_norecall`은 별도 보관(verify 11/11, `runs/` 주 목록에 섞지 않음).
@@ -698,7 +699,7 @@ python3 cli.py verify --run runs/real50-restored
 - **상태 카드는 요약이 아니라 정규식 잘라내기다**: `fold_line`은 "번호 XXX"를 뽑아내고, 못 뽑으면 **원문 앞 32자를 잘라낸다**.
   이는 `gen_tasks.py` 같은 "번호 / 경로 / 포트 / 숫자"가 매우 규칙적인 **합성 원장**에서는 통하지만,
   실제 대화의 결정·이유·제약·인물 관계로 바꾸면 **32자 잘라내기는 쓸모있는 사실을 남기지 못한다**.
-  게다가 132개 단위 테스트와 1000턴은 전부 **같은 과제 생성기** 위에 얹혀 있다 —— **기억 유효성의 증거 폭은 숫자보다 훨씬 좁다**.
+  게다가 143개 단위 테스트와 1000턴은 전부 **같은 과제 생성기** 위에 얹혀 있다 —— **기억 유효성의 증거 폭은 숫자보다 훨씬 좁다**.
 - **경제 게이트는 현실에 존재하지 않는 양에 의존한다**: `remaining = max(1, a.turns - turn)`이 취하는 것은
   **실험이 미리 정한 총 턴 수**다. GSA의 목표는 "한 번의 대화를 평생 이어가는 것"이며, **실제 사용에는 알려진 끝이 없어
   이 게이트는 프로덕션에서 계산할 수 없다**. 또한 `--cache-discount` 기본값 `0.1`과 가격표 실측
@@ -725,7 +726,7 @@ python3 cli.py verify --run runs/real50-restored
 - **잘못된 접두사를 쓰지 않는다**: `prefix_hash` 불일치 시 즉시 정지(`prefix_changed`), 새 접두사를 옛 캐시인 척 쓰지 않음.
 - **크래시로 잃는 것은 당턴뿐**: 쓰기 순서는 `cold → events → 원본 삭제/이동 → state.json`(`album` 표를 먼저 디스크에 쓰고, `state.json` 원자적 교체가 커밋 지점); 시작 시 `recover()`가 미커밋 행과 `.tmp` 잔여물을 버리고 `guard_ok=false` 중지 감사 이벤트는 보존하며, `cold.jsonl`을 `totals.folds`에, `album/` 미커밋 파티션 행에 맞추고(인덱스 재구축) `recovery.jsonl`에 기록, 상태는 이전 턴 완전 커밋 그대로.
 - **재시작 후 첫 턴에 캐시를 깨지 않는다**: `state.json`에 `last_ab`와 `prefix_hash`가 남음; 재시작 후 같은 고정 A를 재구축, 첫 요청은 `A+B+D+C`로 이전 `A+B`의 연장 관계(`ab_continuity=extend`), 이력 전체를 정가로 다시 보내지 않음. 재시작 시 System Prompt / 도구 표를 바꿨다면 → `prefix_changed` 정지, 조용히 접두사를 바꾸지 않음. `prefix_hash`는 아직 모델을 포함하지 않으므로 모델 변경 시 자동 정지하지 않으며 명시적 인계가 필요하다. `tests_cli.py`의 내보내기/가져오기/재개 케이스가 이를 단언.
-- **자기 점검 재확인 가능**: `cli verify` 13조(lazy 14) + 132개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
+- **자기 점검 재확인 가능**: `cli verify` 13조(lazy 14) + 143개 단위 테스트; 실 장기 실행 전에 `export`로 스냅샷을 떠 두면 망가졌을 때 되돌릴 수 있음.
 - **아직 없는 것**: 시작 전 `doctor` 자기 점검, 실행 중 watchdogs, 디스크 손상 중복화; 이후에 보충, 지금은 "정지 + 스냅샷 + verify"로 받친다.
 
 **알려진 버그 스냅샷(real50을 막지 않음, 번호 오름차순; 각 조는 [`experiments/README.ko.md`](experiments/README.ko.md) Known Bugs 1–13):**
